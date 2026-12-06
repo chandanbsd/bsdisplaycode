@@ -1,6 +1,8 @@
 # 00001 iPad code reader
 date: 2026-12-06
 
+V1 focuses on C# as the app’s first programming language and supports Markdown for documentation. The product is a general code reader. Additional programming languages will follow after the C# reading and navigation experience is complete.
+
 ## End state
 
 ```mermaid
@@ -30,7 +32,7 @@ flowchart LR
 - [ ] **Pull** is a separate, user-initiated action for the currently selected branch. It mirrors the remote branch tip, including after a force-push, and reports the result. A failed update leaves the last successfully opened revision readable. The file list, open content, and C# definition index reflect the same branch and revision after a successful switch or pull.
 - [ ] C# files display syntax highlighting and line numbers. Users can tap a type or method reference to open the declaration at its source line and use Back to return to the call site.
 - [ ] C# definition lookup uses the active project's language settings and references to resolve overloaded methods and follow references between projects when the required context is available. For a call through an interface, Go to Definition opens the interface member it resolves to. If necessary project context or declaration source is unavailable, the reader stays at the call site and shows why the jump is unavailable.
-- [ ] Markdown opens in a reader with **Source** and **Rendered** views. Source shows the original Markdown text. Rendered displays headings, lists, tables, links, and code blocks. C# and Markdown are the supported reading formats in v1.
+- [ ] Markdown opens in a reader with **Source** and **Rendered** views. Source shows the original Markdown text. Rendered displays headings, lists, tables, links, and code blocks.
 - [ ] Verify on a physical iPad with a public repository that has multiple branches and multiple C# projects. Clone it, switch branches, pull a normal update and a rewritten branch tip, and reopen the clone offline. Verify overload and cross-project definition jumps, return navigation, and both views of its README.
 
 ## Arrival decisions
@@ -46,6 +48,10 @@ A clone exists for reading, so the current remote branch tip is the version the 
 ### D3. Retain multiple offline clones
 
 A repository library lets users move between projects and read downloaded source without repeating a clone. A single retained clone would replace the existing copy when the user opens another repository.
+
+### D4. Launch with C# as the first programming language
+
+Focusing on one programming language gives v1 room to deliver and verify syntax highlighting and project-aware definition navigation end to end. Future languages can reuse the same file browsing, repository, and reading experience. A multi-language launch would spread that work across several language integrations before the C# experience is complete.
 
 ## Settles
 
