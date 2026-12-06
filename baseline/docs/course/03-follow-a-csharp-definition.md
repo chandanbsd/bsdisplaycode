@@ -1,0 +1,48 @@
+# Follow a C# definition
+covers: resolving a C# symbol from the source view to an in-workspace declaration and returning with Back
+
+## The flow
+
+```mermaid
+flowchart LR
+    Parse[Roslyn syntax spans] --> Links[Attributed UIKit text with symbol links]
+    Links --> Offset[Original UTF-16 offset]
+    Offset --> Inputs[Find project and available references]
+    Inputs --> Semantic[Resolve symbol with Roslyn]
+    Semantic --> Location[Relative file path and source offset]
+    Location --> Page[Display declaration and save caller]
+    Page --> Back[Back restores caller offset]
+```
+
+Highlighting is syntax-driven. The active project and compilation are assembled when the reader follows a symbol. [Architecture flow](../architecture/README.md#jump-to-a-c-definition)
+
+## Walkthrough
+
+1. The AOT `reader_highlight` export parses source into Roslyn syntax tokens and trivia. It emits colored ranges and marks simple-name identifiers as links. Swift passes those UTF-16 spans to UIKit as `NSRange` values. The link keeps its source offset even though the view inserts line numbers later. [AOT exports](../../../Native/Semantics/Exports.cs), [code view](../../../App/CodeTextView.swift)
+2. The text delegate handles `reader-symbol` links and invokes **Go to Definition**. The reader actor passes the workspace root, absolute file path, bundled reference directory and 32-bit source offset to `reader_resolve`, another AOT export callable via the C ABI. [Code view](../../../App/CodeTextView.swift), [reader actor](../../../App/ReaderModel.swift), [bridge declaration](../../../Native/ReaderBridge.h)
+3. The managed workspace finds `.csproj` and `.cs` files in the workspace. For a file in several projects it chooses the deepest project directory, with a tie reported as ambiguous. With no matching project, it compiles loose source. Loose source uses all discovered C# files when the workspace has no projects and only the selected file when projects exist. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs)
+4. The project reader applies supported XML properties and items. It uses the nearest `Directory.Build.props` and `Directory.Build.targets` inside the workspace, starts from Debug and AnyCPU, and chooses `TargetFramework` or the first entry of `TargetFrameworks`. It handles basic property expansion and conditions, compile membership, defines, language version, global usings, project references and local assembly hint paths. The compiler adds referenced source projects as Roslyn compilation references and reads metadata for bundled and eligible DLLs. [Project XML reader](../../../Native/Semantics/SourceProject.cs), [managed workspace](../../../Native/Semantics/SourceWorkspace.cs)
+5. A Roslyn semantic model binds simple names. At a call site the resolver binds the complete invocation expression, which lets Roslyn select the invoked overload.
+
+   ```csharp
+   if (expression.Parent is InvocationExpressionSyntax call && call.Expression == expression)
+       symbol = model.GetSymbolInfo(call).Symbol;
+   ```
+
+   It finds a source location on the original definition. Swift checks that the relative path is in the visible workspace, reads it and records the caller's offset. UIKit scrolls the destination line into view. **Back** opens the previous location and removes that history entry after the read succeeds. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs), [reader model](../../../App/ReaderModel.swift), [code view](../../../App/CodeTextView.swift)
+
+## Alternatives and why this one
+
+- A name search could use the syntax tree alone. **Inferred** rationale for semantic binding is that the compiler can use type and call-site information to distinguish candidates with the same name. [Semantic resolver](../../../Native/Semantics/SourceWorkspace.cs)
+
+## Pitfalls and failure modes
+
+- Same-folder project ambiguity, circular project references, unresolved symbols, and references whose source is outside the workspace produce specific alerts. Missing project settings or unavailable assemblies can prevent the semantic model from binding a name. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs), [AOT exports](../../../Native/Semantics/Exports.cs)
+- The visible file index is an additional destination check. For instance, C# files hidden by Swift's file enumeration cannot be opened by a jump. A failed jump leaves the current page and history in place. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
+- Compilation references and caches live for one lookup. Project evaluation uses a bounded subset of MSBuild XML, and syntax highlighting runs with default parse options. [AOT exports](../../../Native/Semantics/Exports.cs), [project reader](../../../Native/Semantics/SourceProject.cs)
+
+## Practice
+
+- Follow the call-site binding for two overloads of a method and trace which span comes back. Expected outcome is the declaration of the overload Roslyn binds for the invocation.
+- Trace a call on an interface-typed receiver. Expected outcome is the bound interface declaration when its source is in the workspace.
+- Trace a framework method and then inspect the history mutation. Expected outcome is an outside-source message and an unchanged reading history.
