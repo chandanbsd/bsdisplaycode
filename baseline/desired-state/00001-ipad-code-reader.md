@@ -1,7 +1,7 @@
 # 00001 iPad code reader
 date: 2026-12-06
 
-V1 focuses on C# as the app’s first programming language and supports Markdown for documentation. The product is a general code reader. Additional programming languages will follow after the C# reading and navigation experience is complete.
+The initial release, 0.0.1, focuses on C# as the app’s first programming language and supports Markdown for documentation. The product is a general code reader. Additional programming languages will follow after the C# reading and navigation experience is complete.
 
 ## End state
 
@@ -33,7 +33,7 @@ flowchart LR
 - [ ] C# files display syntax highlighting and line numbers. Users can tap a type or method reference to open the declaration at its source line and use Back to return to the call site.
 - [ ] C# definition lookup uses the active project's language settings and references to resolve overloaded methods and follow references between projects when the required context is available. For a call through an interface, Go to Definition opens the interface member it resolves to. If necessary project context or declaration source is unavailable, the reader stays at the call site and shows why the jump is unavailable.
 - [ ] Markdown opens in a reader with **Source** and **Rendered** views. Source shows the original Markdown text. Rendered displays headings, lists, tables, links, and code blocks.
-- [ ] Verify on a physical iPad with a public repository that has multiple branches and multiple C# projects. Clone it, switch branches, pull a normal update and a rewritten branch tip, and reopen the clone offline. Verify overload and cross-project definition jumps, return navigation, and both views of its README.
+- [ ] Perform all 0.0.1 app testing through the running app in an iPad simulator. Open a folder from Files and clone a public repository with multiple branches and C# projects. Switch branches, pull a normal update and a rewritten branch tip, and reopen a saved clone offline. Verify overload and cross-project definition jumps, return navigation, and both Markdown views.
 
 ## Arrival decisions
 
@@ -52,6 +52,10 @@ A repository library lets users move between projects and read downloaded source
 ### D4. Launch with C# as the first programming language
 
 Focusing on one programming language gives v1 room to deliver and verify syntax highlighting and project-aware definition navigation end to end. Future languages can reuse the same file browsing, repository, and reading experience. A multi-language launch would spread that work across several language integrations before the C# experience is complete.
+
+### D5. Test 0.0.1 through the iPad Simulator
+
+Driving the app through its UI verifies the workflows users will rely on in the first release and keeps the codebase focused on shipping them. The release uses simulator walkthroughs in place of unit tests, integration tests, and physical-device testing.
 
 ## Settles
 
