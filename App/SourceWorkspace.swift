@@ -1,0 +1,123 @@
+import Foundation
+
+final class FolderAccess: @unchecked Sendable {
+    let url: URL
+    private let accessed: Bool
+
+    init(_ url: URL) {
+        self.url = url
+        accessed = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        if accessed {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+}
+
+struct SourceFile: Identifiable, Hashable, Sendable {
+    let path: String
+
+    var id: String { path }
+    var name: String { (path as NSString).lastPathComponent }
+    var folder: String { (path as NSString).deletingLastPathComponent }
+    var isCSharp: Bool { (name as NSString).pathExtension.lowercased() == "cs" }
+}
+
+struct FileNode: Identifiable {
+    let id: String
+    let name: String
+    let file: SourceFile?
+    let children: [FileNode]?
+
+    static func tree(_ files: [SourceFile], parent: String = "") -> [FileNode] {
+        var byFolder: [String: [SourceFile]] = [:]
+        var leaves: [FileNode] = []
+        let prefixCount = parent.isEmpty ? 0 : parent.count + 1
+
+        for file in files {
+            let relative = file.path.dropFirst(prefixCount)
+            if let separator = relative.firstIndex(of: "/") {
+                byFolder[String(relative[..<separator]), default: []].append(file)
+            } else {
+                leaves.append(FileNode(id: file.path, name: file.name, file: file, children: nil))
+            }
+        }
+
+        func ordered(_ a: String, _ b: String) -> Bool {
+            a.localizedStandardCompare(b) == .orderedAscending
+        }
+
+        return byFolder.keys.sorted(by: ordered).map { folder in
+            let path = parent.isEmpty ? folder : parent + "/" + folder
+            return FileNode(id: path, name: folder, file: nil, children: tree(byFolder[folder] ?? [], parent: path))
+        } + leaves.sorted { ordered($0.name, $1.name) }
+    }
+}
+
+struct SourceWorkspace: Sendable {
+    enum Origin: Sendable {
+        case folder(FolderAccess)
+        case repository(SavedRepository)
+    }
+
+    let root: URL
+    let origin: Origin
+    let files: [SourceFile]
+
+    var name: String { repository?.name ?? root.lastPathComponent }
+
+    var repository: SavedRepository? {
+        if case .repository(let saved) = origin { return saved }
+        return nil
+    }
+
+    var firstFile: SourceFile? {
+        files.first { $0.path.lowercased() == "readme.md" } ?? files.first
+    }
+
+    static func read(_ root: URL, origin: Origin) throws -> Self {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        guard let contents = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            throw ReaderError.message("This folder could not be opened.")
+        }
+
+        let prefix = root.standardizedFileURL.path + "/"
+        let formats: Set<String> = ["cs", "md", "markdown"]
+        let excluded: Set<String> = ["bin", "obj", "node_modules"]
+        var files: [SourceFile] = []
+
+        for case let item as URL in contents {
+            guard let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
+            if values.isSymbolicLink == true || (values.isDirectory == true && excluded.contains(item.lastPathComponent)) {
+                contents.skipDescendants()
+                continue
+            }
+            if values.isRegularFile == true, formats.contains(item.pathExtension.lowercased()),
+               item.standardizedFileURL.path.hasPrefix(prefix) {
+                files.append(SourceFile(path: String(item.standardizedFileURL.path.dropFirst(prefix.count))))
+            }
+        }
+
+        return Self(root: root, origin: origin, files: files.sorted {
+            $0.path.localizedStandardCompare($1.path) == .orderedAscending
+        })
+    }
+
+    func text(of file: SourceFile) throws -> String {
+        let url = root.appending(path: file.path)
+        let data = try Data(contentsOf: url)
+        let signatures: [([UInt8], String.Encoding)] = [
+            ([0xFF, 0xFE, 0x00, 0x00], .utf32LittleEndian), ([0x00, 0x00, 0xFE, 0xFF], .utf32BigEndian),
+            ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian), ([0xEF, 0xBB, 0xBF], .utf8),
+        ]
+        if let (signature, encoding) = signatures.first(where: { data.starts(with: $0.0) }) {
+            let contents = data.dropFirst(signature.count)
+            return String(data: contents, encoding: encoding) ?? String(decoding: contents, as: UTF8.self)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

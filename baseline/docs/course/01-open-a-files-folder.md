@@ -1,0 +1,46 @@
+# Open a Files folder
+covers: opening a Files folder, indexing supported files, and displaying a reading page
+
+## The flow
+
+```mermaid
+flowchart LR
+    Import[Open Folder] --> Scope[Retain Files URL access]
+    Scope --> Scan[Enumerate supported files]
+    Scan --> Tree[Build sidebar tree]
+    Scan --> First[Pick README.md or first file]
+    First --> Page[Read and display page]
+    Tree --> Selection[Reader selects another file]
+    Selection --> Page
+```
+
+Folder access stays alive with the workspace. The first page uses the same reader actor as later file selections. [Architecture flow](../architecture/README.md#open-a-folder)
+
+## Walkthrough
+
+1. **Open Folder** presents a SwiftUI `fileImporter` with the `.folder` uniform type. The callback starts an asynchronous model operation. `FolderAccess` acquires security-scoped access and releases it in `deinit` if it acquired access successfully. [SwiftUI screen](../../../App/CodeReaderApp.swift), [folder access](../../../App/SourceWorkspace.swift)
+2. The main-actor model hands enumeration to a detached task, which lets the file system scan run outside the UI actor. The selected URL and its access are stored together in `.folder(folder)`.
+
+   ```swift
+   let opened = try await Task.detached(priority: .userInitiated) {
+       try SourceWorkspace.read(folder.url, origin: .folder(folder))
+   }.value
+   ```
+
+   [Reader model](../../../App/ReaderModel.swift)
+3. Foundation returns regular files with `.cs`, `.md` or `.markdown` extensions. The workspace retains relative paths, and the file tree splits each path into folders and leaves. The SwiftUI `OutlineGroup` consumes those children. [Swift workspace](../../../App/SourceWorkspace.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
+4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then gets Roslyn highlight spans for C# or cmark-gfm HTML for Markdown. A successful file selection records the previous location before changing the page. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
+
+## Alternatives and why this one
+
+- Copying the picked tree into app storage could make it reopenable from the library. **Inferred** rationale for retaining the scoped URL is that it lets the reader browse the Files provider's existing copy without another tree on disk. [Folder access and workspace origin](../../../App/SourceWorkspace.swift)
+
+## Pitfalls and failure modes
+
+- Hidden files, package descendants, symbolic links and directories named `bin`, `obj` or `node_modules` are skipped. A workspace with zero supported files opens to **No Source Files**. [Swift workspace](../../../App/SourceWorkspace.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
+- Folder selection errors and thrown file reads appear in the alert. Opening a folder is session-scoped. The Downloaded library is populated from repository manifests. [SwiftUI screen](../../../App/CodeReaderApp.swift), [reader model](../../../App/ReaderModel.swift)
+
+## Practice
+
+- Trace a folder with `readme.MD`, `src/Program.cs` and `obj/Generated.cs`. Expected outcome is `readme.MD` opens first, `src/Program.cs` appears in the tree, and `obj` is skipped.
+- Trace opening `src/Program.cs` after the first page. Expected outcome is an added history entry for `readme.MD` and C# highlighting for the new page.
