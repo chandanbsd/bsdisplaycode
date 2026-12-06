@@ -4,3 +4,16 @@ DerivedData/
 Native/Semantics/bin/
 Native/Semantics/obj/
 xcuserdata/
+
+# Apple signing files and exported builds
+*.cer
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.app/
+*.dSYM/
+*.ipa
+*.xcarchive/
+*.xcresult/

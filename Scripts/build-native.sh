@@ -101,6 +101,13 @@ if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" 
     mkdir -p "$embedded"
     rsync -a --delete "$framework/" "$embedded/"
     codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$embedded"
+
+    if [[ "${ACTION:-}" == install && -n "${DWARF_DSYM_FOLDER_PATH:-}" ]]; then
+        symbols="$product_dir/semantics/ReaderSemantics.dylib.dSYM"
+        archive_symbols="$DWARF_DSYM_FOLDER_PATH/ReaderSemantics.framework.dSYM"
+        rsync -a --delete "$symbols/" "$archive_symbols/"
+    fi
+
     ref_root="$(run_dotnet msbuild "$semantics" -nologo -getProperty:NetCoreTargetingPackRoot)"
     global_packages="$(run_dotnet nuget locals global-packages --list | sed 's/^global-packages: //')"
     reference_assembly="$(find "$ref_root/Microsoft.NETCore.App.Ref" "$global_packages/microsoft.netcore.app.ref" \
