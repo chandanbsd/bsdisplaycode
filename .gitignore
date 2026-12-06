@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+DerivedData/
+Native/Semantics/bin/
+Native/Semantics/obj/
+xcuserdata/
