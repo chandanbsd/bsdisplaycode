@@ -1,0 +1,47 @@
+{
+  "skills": {
+    "baseline-begin": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "4ecb457025ab529ddf6ce6aca434cd0400b8e91cee5bfeba24b281fe3a25d8fc",
+      "skillPath": "skills/baseline-begin/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    },
+    "baseline-brainstorm": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "9f838abffdc592933ee42d825b87097021ac9e5d4a26dc4cd1bcd9a31feb188d",
+      "skillPath": "skills/baseline-brainstorm/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    },
+    "baseline-design-system": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "2a585b2d2d649406d1e1224e8fca85f31ba29d5540a0b0a6adf5b36e015502de",
+      "skillPath": "skills/baseline-design-system/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    },
+    "baseline-documentation": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "976a0b1406ad6994d5f2fae23247cdd95df17f21cce81c4a853186f4ff2b0a9c",
+      "skillPath": "skills/baseline-documentation/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    },
+    "baseline-init": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "dd13a0898ef8a1effa45a50c73fb0defa0badd1353e4d5f1e862beebc2153bbf",
+      "skillPath": "skills/baseline-init/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    },
+    "baseline-refactor": {
+      "commit": "75c2f056f022f9ed97d71014f9e6a585382b54b6",
+      "computedHash": "d1c0ce6aa4031ada705d9ec2dbfc06a78bb643d45381431c23ad97225a7cddab",
+      "skillPath": "skills/baseline-refactor/SKILL.md",
+      "source": "chandanbsd/baseline-framework",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
