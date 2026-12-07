@@ -19,8 +19,7 @@ internal static class Exports
                 foreach (var token in root.DescendantTokens())
                 {
                     foreach (var trivia in token.LeadingTrivia) WriteTrivia(writer, trivia);
-                    var kind = token.Kind();
-                    var link = kind == SyntaxKind.IdentifierToken && token.Parent is SimpleNameSyntax;
+                    var link = token.IsKind(SyntaxKind.IdentifierToken) && token.Parent is SimpleNameSyntax;
                     WriteToken(writer, token, token.SpanStart, link);
                     foreach (var trivia in token.TrailingTrivia) WriteTrivia(writer, trivia);
                 }
@@ -108,19 +107,72 @@ internal static class Exports
     private static void WriteToken(Utf8JsonWriter writer, SyntaxToken token, int start, bool link)
     {
         var kind = token.Kind();
-        if (link) WriteSpan(writer, start, token.Span.Length, "identifier");
-        else if (SyntaxFacts.IsKeywordKind(kind)) WriteSpan(writer, start, token.Span.Length, "keyword");
-        else if (kind == SyntaxKind.NumericLiteralToken) WriteSpan(writer, start, token.Span.Length, "number");
-        else if (IsString(kind)) WriteSpan(writer, start, token.Span.Length, "string");
+        string? role = null;
+        if (kind == SyntaxKind.IdentifierToken) role = IdentifierRole(token);
+        else if (SyntaxFacts.IsKeywordKind(kind)) role = IsControlKeyword(token) ? "controlKeyword" : "keyword";
+        else if (kind == SyntaxKind.NumericLiteralToken) role = "number";
+        else if (IsString(kind)) role = "string";
+        if (role is not null) WriteSpan(writer, start, token.Span.Length, role, link);
     }
 
-    private static void WriteSpan(Utf8JsonWriter writer, int offset, int length, string kind)
+    private static bool IsControlKeyword(SyntaxToken token) => token.Kind() switch
+    {
+        SyntaxKind.IfKeyword or SyntaxKind.ElseKeyword or SyntaxKind.SwitchKeyword or SyntaxKind.CaseKeyword or
+        SyntaxKind.ForKeyword or SyntaxKind.ForEachKeyword or SyntaxKind.WhileKeyword or SyntaxKind.DoKeyword or
+        SyntaxKind.BreakKeyword or SyntaxKind.ContinueKeyword or SyntaxKind.ReturnKeyword or SyntaxKind.GotoKeyword or
+        SyntaxKind.ThrowKeyword or SyntaxKind.TryKeyword or SyntaxKind.CatchKeyword or SyntaxKind.FinallyKeyword or
+        SyntaxKind.YieldKeyword or SyntaxKind.WhenKeyword => true,
+        SyntaxKind.InKeyword => token.Parent is CommonForEachStatementSyntax,
+        SyntaxKind.DefaultKeyword => token.Parent is DefaultSwitchLabelSyntax,
+        _ => false
+    };
+
+    // Judged from where the name sits in this one file, without a semantic model.
+    private static string IdentifierRole(SyntaxToken token) => token.Parent switch
+    {
+        BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or TypeParameterSyntax or
+        ConstructorDeclarationSyntax or DestructorDeclarationSyntax => "type",
+        MethodDeclarationSyntax or LocalFunctionStatementSyntax => "method",
+        SimpleNameSyntax name => NameRole(name),
+        _ => "identifier"
+    };
+
+    private static string NameRole(SimpleNameSyntax name)
+    {
+        if (name is IdentifierNameSyntax { IsVar: true } ||
+            name is IdentifierNameSyntax { Parent: TypeConstraintSyntax, Identifier.Text: "notnull" or "unmanaged" })
+            return "keyword";
+        if (name.Ancestors().Any(node => node is BaseNamespaceDeclarationSyntax space && space.Name.Span.Contains(name.Span) ||
+                                         node is UsingDirectiveSyntax))
+            return "text";
+
+        var invoked = name.Parent switch
+        {
+            MemberAccessExpressionSyntax member when member.Name == name => member,
+            MemberBindingExpressionSyntax binding => binding,
+            _ => (ExpressionSyntax)name
+        };
+        if (invoked.Parent is InvocationExpressionSyntax call && call.Expression == invoked)
+            return name.Identifier.ValueText == "nameof" && invoked == name ? "keyword" : "method";
+
+        NameSyntax whole = name;
+        while (whole.Parent is QualifiedNameSyntax outer && outer.Right == whole ||
+               whole.Parent is AliasQualifiedNameSyntax alias && alias.Name == whole)
+            whole = (NameSyntax)whole.Parent;
+        if (whole.Parent is QualifiedNameSyntax qualified && qualified.Left == whole) return "text";
+        if (whole.Parent is AttributeSyntax or TypeParameterConstraintClauseSyntax || SyntaxFacts.IsInTypeOnlyContext(whole))
+            return "type";
+        return "identifier";
+    }
+
+    private static void WriteSpan(Utf8JsonWriter writer, int offset, int length, string kind, bool link = false)
     {
         if (length == 0) return;
         writer.WriteStartObject();
         writer.WriteNumber("offset", offset);
         writer.WriteNumber("length", length);
         writer.WriteString("kind", kind);
+        if (link) writer.WriteBoolean("link", true);
         writer.WriteEndObject();
     }
 }
