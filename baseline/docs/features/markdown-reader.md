@@ -24,6 +24,8 @@ flowchart LR
 2. Use the segmented control to switch between **Rendered** and **Source**.
 3. Activate a supported link in Rendered. Local links can open indexed files in the workspace. Web and mail links use the iPad's URL handler.
 
+Both views follow the light or dark appearance set by the [reader theme](reader-themes.md).
+
 ## When things go wrong
 
 If the rendered document reports that it could not be displayed, switch to **Source**. If a local link does not open a destination, look for the target in the file sidebar.
