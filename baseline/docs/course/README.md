@@ -7,3 +7,4 @@ covers: the user outcomes that connect the iPad reading interface to the native 
 2. [Read a saved Git repository](02-read-a-saved-repository.md) and move between downloaded branch revisions.
 3. [Follow a C# definition](03-follow-a-csharp-definition.md) and return to the caller.
 4. [Read Markdown](04-read-markdown.md) in Rendered or Source and follow document links.
+5. [Choose a reader theme](05-choose-a-reader-theme.md) and read C# in its colors.

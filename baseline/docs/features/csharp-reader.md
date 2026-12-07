@@ -3,7 +3,7 @@ covers: reading line-numbered C# files, jumping to an available definition, and 
 
 ## What it is and why
 
-The C# reader displays selectable source with line numbers and syntax colors. Use a symbol link to look up an available source declaration in the open folder or repository.
+The C# reader displays selectable source with line numbers and syntax colors from the chosen [reader theme](reader-themes.md). Use a symbol link to look up an available source declaration in the open folder or repository.
 
 ## Who can use it
 
@@ -21,8 +21,8 @@ flowchart LR
     Resolve -->|No| Alert[Read the alert and continue]
 ```
 
-1. Select a `.cs` file to read it. The view shows line numbers and links on available syntax candidates.
-2. Activate a link for **Go to Definition**. When the lookup succeeds, Code Reader opens the file containing the declaration and highlights the destination line.
+1. Select a `.cs` file to read it. The view shows line numbers. Names that can be looked up are tappable and carry no underline or link color.
+2. Activate a name for **Go to Definition**. When the lookup succeeds, Code Reader opens the file containing the declaration and highlights the destination line.
 3. Tap **Back** to return to the calling location.
 
 ## When things go wrong

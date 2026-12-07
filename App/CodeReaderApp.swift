@@ -12,6 +12,8 @@ struct CodeReaderApp: App {
 
 struct ReaderScreen: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
     @State private var model = ReaderModel()
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
@@ -32,6 +34,9 @@ struct ReaderScreen: View {
                 .navigationTitle(model.workspace?.name ?? "Code Reader")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        themeMenu
+                    }
                     if model.workspace != nil {
                         ToolbarItem(placement: .topBarLeading) {
                             if model.canGoBack {
@@ -87,6 +92,9 @@ struct ReaderScreen: View {
             Text("The downloaded copy of \(saved.name) will be removed from this iPad.")
         }
         .task { await model.loadLibrary() }
+        .onChange(of: themeChoice, initial: true) { _, choice in
+            apply(choice)
+        }
     }
 
     @ViewBuilder
@@ -183,9 +191,11 @@ struct ReaderScreen: View {
                 fileHeader(page)
                 Divider()
                 if page.location.file.isCSharp {
-                    CodeTextView(page: page) { offset in
+                    let theme = themeChoice.codeTheme(for: colorScheme)
+                    CodeTextView(page: page, theme: theme) { offset in
                         Task { await model.goToDefinition(at: offset) }
                     }
+                    .background(Color(uiColor: UIColor(rgb: theme.background)), ignoresSafeAreaEdges: .bottom)
                 } else if markdownSource {
                     ScrollView {
                         Text(verbatim: page.source)
@@ -384,6 +394,25 @@ struct ReaderScreen: View {
                     }
                     .disabled(cloneURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+        }
+    }
+
+    private var themeMenu: some View {
+        Menu("Theme", systemImage: "paintpalette") {
+            Picker("Theme", selection: $themeChoice) {
+                ForEach(ThemeChoice.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+        }
+    }
+
+    // Set on the windows so sheets and popovers follow, and so System can take over again.
+    private func apply(_ choice: ThemeChoice) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = choice.interfaceStyle
             }
         }
     }

@@ -3,6 +3,7 @@ import UIKit
 
 struct CodeTextView: UIViewRepresentable {
     let page: ReadingPage
+    let theme: CodeTheme
     let onSymbol: (Int) -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -13,13 +14,13 @@ struct CodeTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let textView = UITextView()
-        textView.backgroundColor = .clear
         textView.isEditable = false
         textView.isSelectable = true
         textView.alwaysBounceVertical = true
         textView.textContainerInset = UIEdgeInsets(top: 20, left: 14, bottom: 24, right: 14)
         textView.textContainer.lineFragmentPadding = 0
-        textView.linkTextAttributes = [.foregroundColor: UIColor.link, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        // Links keep the colors of their syntax role.
+        textView.linkTextAttributes = [:]
         textView.delegate = context.coordinator
         textView.accessibilityIdentifier = "source-text"
         return textView
@@ -28,29 +29,32 @@ struct CodeTextView: UIViewRepresentable {
     func updateUIView(_ textView: UITextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onSymbol = onSymbol
-        guard coordinator.page != page.id || coordinator.textSize != textSize else { return }
+        guard coordinator.page != page.id || coordinator.textSize != textSize || coordinator.theme != theme else { return }
 
         let newPage = coordinator.page != page.id
         coordinator.page = page.id
         coordinator.textSize = textSize
+        coordinator.theme = theme
+        textView.backgroundColor = UIColor(rgb: theme.background)
         let font = UIFontMetrics(forTextStyle: .body).scaledFont(
             for: .monospacedSystemFont(ofSize: 14, weight: .regular),
             compatibleWith: textView.traitCollection
         )
+        let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic).map { UIFont(descriptor: $0, size: 0) } ?? font
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 4
         let text = NSMutableAttributedString(string: page.source, attributes: [
-            .font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraph
+            .font: font, .foregroundColor: UIColor(rgb: theme.text), .paragraphStyle: paragraph
         ])
 
         for span in page.highlights where span.offset >= 0 && span.length > 0 && span.offset + span.length <= text.length {
             let range = NSRange(location: span.offset, length: span.length)
-            if span.kind == "identifier" {
-                if let destination = URL(string: "reader-symbol://offset/\(span.offset)") {
-                    text.addAttribute(.link, value: destination, range: range)
-                }
-            } else if let color = highlightColor(for: span.kind) {
-                text.addAttribute(.foregroundColor, value: color, range: range)
+            text.addAttribute(.foregroundColor, value: theme.color(for: span.kind), range: range)
+            if span.kind == "type", theme.italicTypes {
+                text.addAttribute(.font, value: italic, range: range)
+            }
+            if span.link == true, let destination = URL(string: "reader-symbol://offset/\(span.offset)") {
+                text.addAttribute(.link, value: destination, range: range)
             }
         }
 
@@ -70,11 +74,15 @@ struct CodeTextView: UIViewRepresentable {
             let number = String(index + 1)
             let gutter = String(repeating: " ", count: numberWidth - number.count - 2) + number + "  "
             text.insert(NSAttributedString(string: gutter, attributes: [
-                .font: font, .foregroundColor: UIColor.tertiaryLabel, .paragraphStyle: paragraph
+                .font: font, .foregroundColor: UIColor(rgb: theme.lineNumber).withAlphaComponent(0.55), .paragraphStyle: paragraph
             ]), at: start)
         }
 
+        let offset = textView.contentOffset
         textView.attributedText = text
+        if !newPage {
+            textView.setContentOffset(offset, animated: false)
+        }
         if newPage, let focus {
             DispatchQueue.main.async { [weak textView] in
                 guard coordinator.page == page.id else { return }
@@ -99,21 +107,11 @@ struct CodeTextView: UIViewRepresentable {
         return starts
     }
 
-    private func highlightColor(for kind: String) -> UIColor? {
-        switch kind {
-        case "keyword": .systemPurple
-        case "number": .systemOrange
-        case "string": .systemRed
-        case "directive": .systemTeal
-        case "comment": .secondaryLabel
-        default: nil
-        }
-    }
-
     final class Coordinator: NSObject, UITextViewDelegate {
         var onSymbol: (Int) -> Void
         var page: ReadingPage.ID?
         var textSize: DynamicTypeSize?
+        var theme: CodeTheme?
 
         init(onSymbol: @escaping (Int) -> Void) {
             self.onSymbol = onSymbol

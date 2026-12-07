@@ -1,0 +1,38 @@
+# BS Display Code design system
+level: renders
+
+The app is built from standard SwiftUI and UIKit components with system styling. The one look of its own is the code page, which has three themes taken from editors readers know. See [the render](renders/code-themes.html).
+
+## Themes
+
+The reader offers four choices. System is the default.
+
+| Choice | Code theme | App appearance |
+|---|---|---|
+| System | Light or VS Code Dark+, by the iPad's appearance | The iPad's |
+| Light | VS Light+ | Light |
+| VS Code Dark+ | VS Code Dark+ | Dark |
+| Sublime (Monokai) | Monokai | Dark |
+
+A theme colors the code page only. Everything else, Markdown included, keeps system styling in the app appearance the choice sets.
+
+## Colour
+
+| Role | Light | Dark+ | Monokai |
+|---|---|---|---|
+| Background | `#FFFFFF` | `#1E1E1E` | `#272822` |
+| Plain text and punctuation | `#000000` | `#D4D4D4` | `#F8F8F2` |
+| Line numbers, at 55% opacity | `#237893` | `#858585` | `#90908A` |
+| Keyword | `#0000FF` | `#569CD6` | `#F92672` |
+| Control keyword (`if`, `return`) | `#AF00DB` | `#C586C0` | `#F92672` |
+| Preprocessor directive | `#0000FF` | `#569CD6` | `#F92672` |
+| String and character | `#A31515` | `#CE9178` | `#E6DB74` |
+| Number | `#098658` | `#B5CEA8` | `#AE81FF` |
+| Comment | `#008000` | `#6A9955` | `#75715E` |
+| Type | `#267F99` | `#4EC9B0` | `#66D9EF`, italic |
+| Method | `#795E26` | `#DCDCAA` | `#A6E22E` |
+| Other identifier | `#001080` | `#9CDCFE` | `#F8F8F2` |
+
+## Links in code
+
+Identifiers that can be tapped carry no underline and no link color. They look like their role.

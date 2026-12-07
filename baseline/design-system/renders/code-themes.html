@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reader themes</title>
+<style>
+body{margin:0;padding:16px;background:#777;font-family:-apple-system,sans-serif;display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+h2{font:600 14px -apple-system,sans-serif;margin:0 0 8px;color:#fff}
+pre{margin:0;padding:14px;border-radius:8px;font:13px/1.55 ui-monospace,Menlo,monospace;overflow:auto}
+.ln{opacity:.55;user-select:none}
+.light{--bg:#fff;--fg:#000;--kw:#0000ff;--ctl:#af00db;--str:#a31515;--num:#098658;--com:#008000;--ty:#267f99;--me:#795e26;--va:#001080;--dir:#0000ff;--ln:#237893}
+.dark{--bg:#1e1e1e;--fg:#d4d4d4;--kw:#569cd6;--ctl:#c586c0;--str:#ce9178;--num:#b5cea8;--com:#6a9955;--ty:#4ec9b0;--me:#dcdcaa;--va:#9cdcfe;--dir:#569cd6;--ln:#858585}
+.mono{--bg:#272822;--fg:#f8f8f2;--kw:#f92672;--ctl:#f92672;--str:#e6db74;--num:#ae81ff;--com:#75715e;--ty:#66d9ef;--me:#a6e22e;--va:#f8f8f2;--dir:#f92672;--ln:#90908a}
+pre{background:var(--bg);color:var(--fg)}
+.k{color:var(--kw)}.c{color:var(--ctl)}.s{color:var(--str)}.n{color:var(--num)}.m{color:var(--com)}.t{color:var(--ty)}.f{color:var(--me)}.v{color:var(--va)}.d{color:var(--dir)}.ln{color:var(--ln)}
+.mono .t{font-style:italic}
+</style></head><body>
+<script>
+const code=`<span class="d">#nullable enable</span>
+<span class="k">using</span> System<span>;</span>
+
+<span class="k">namespace</span> Orders<span>;</span>
+
+<span class="m">// Refund an order once it has shipped.</span>
+<span class="k">public</span> <span class="k">class</span> <span class="t">RefundService</span>
+{
+    <span class="k">private</span> <span class="k">const</span> <span class="k">int</span> <span class="v">MaxDays</span> = <span class="n">30</span>;
+
+    <span class="k">public</span> <span class="t">Refund</span>? <span class="f">Create</span>(<span class="t">Order</span> <span class="v">order</span>)
+    {
+        <span class="c">if</span> (<span class="v">order</span>.<span class="v">Age</span> &gt; <span class="v">MaxDays</span>)
+            <span class="c">return</span> <span class="k">null</span>;
+
+        <span class="k">var</span> <span class="v">note</span> = <span class="s">"Refund for "</span> + <span class="v">order</span>.<span class="v">Id</span>;
+        <span class="c">return</span> <span class="k">new</span> <span class="t">Refund</span>(<span class="v">note</span>);
+    }
+}`;
+const lines=code.split("\n");
+const num=lines.map((l,i)=>`<span class="ln">${String(i+1).padStart(2," ")}  </span>${l}`).join("\n");
+const themes=[["light","Light (VS Light+)"],["dark","VS Code Dark+"],["mono","Sublime (Monokai)"]];
+for(const [cls,label] of themes){
+  const d=document.createElement("div");
+  d.innerHTML=`<h2>${label}</h2><pre class="${cls}">${num}</pre>`;
+  document.body.appendChild(d);
+}
+</script>
+</body></html>

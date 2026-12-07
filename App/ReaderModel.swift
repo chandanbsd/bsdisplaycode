@@ -5,6 +5,7 @@ struct HighlightSpan: Decodable, Sendable {
     let offset: Int
     let length: Int
     let kind: String
+    let link: Bool?
 }
 
 struct Definition: Decodable, Sendable {
