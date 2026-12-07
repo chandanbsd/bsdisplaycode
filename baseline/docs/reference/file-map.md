@@ -7,10 +7,14 @@ covers: the roles of the app, native, build, and baseline folders in the reposit
 | --- | --- | --- |
 | `.github/` | GitHub repository workflow configuration. | [Deployment](../deploy/README.md#pipeline) |
 | `.github/workflows/` | Baseline validation workflow. | [Deployment](../deploy/README.md#pipeline) |
-| `App/` | SwiftUI and native reading views, reader state, file indexing and repository storage. | [Architecture](../architecture/README.md#components) |
+| `App/` | SwiftUI and native reading views, reader themes, reader state, file indexing, repository storage and the privacy manifest. | [Architecture](../architecture/README.md#components) |
+| `App/Assets.xcassets/` | Asset catalog holding the app icon. | [App icon files](../../../App/Assets.xcassets/AppIcon.appiconset/Contents.json) |
+| `App/Assets.xcassets/AppIcon.appiconset/` | App icon image and its catalog entry. | [App icon files](../../../App/Assets.xcassets/AppIcon.appiconset/Contents.json) |
 | `assets/` | Image used in the root README. | [Root README](../../../README.md) |
 | `baseline/` | Baseline framework configuration, checks and project documentation. | [Baseline instructions](../../baseline.md) |
 | `baseline/adr/` | Architectural decision template and decision location. | [Baseline instructions](../../baseline.md) |
+| `baseline/design-system/` | The desired state of the app's look: themes and their colors. | [Design system](../../design-system/README.md) |
+| `baseline/design-system/renders/` | HTML preview of the code themes. | [Design system](../../design-system/README.md) |
 | `baseline/desired-state/` | Baseline desired-state file location. | [Baseline instructions](../../baseline.md) |
 | `baseline/docs/` | Repository documentation and learning paths. | [Architecture](../architecture/README.md), [course](../course/README.md) |
 | `baseline/docs/architecture/` | Component, data and flow diagrams. | [Architecture](../architecture/README.md) |
