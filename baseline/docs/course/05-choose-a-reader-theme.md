@@ -65,7 +65,7 @@ One saved choice drives two things: the appearance of the whole app and the colo
 - Syntax position can differ from meaning. `Console` in `Console.WriteLine` is colored as an identifier, and calling a delegate variable colors it as a method.
 - A highlight `kind` the theme does not know falls through to the plain text color. A new role needs a case in both `Exports.cs` and `CodeTheme.color(for:)`.
 - A span can carry a link while looking like a keyword or plain text, for example `var` or a name in a `using` directive.
-- The privacy manifest lists no user defaults category, while the theme choice is saved through user defaults. [Privacy manifest](../../../App/PrivacyInfo.xcprivacy)
+- Saving the theme choice uses user defaults, which Apple treats as a required-reason API. The privacy manifest declares it with reason `CA92.1`. [Privacy manifest](../../../App/PrivacyInfo.xcprivacy)
 - Themes color the C# page. Markdown Source and Rendered follow the app appearance. [SwiftUI screen](../../../App/CodeReaderApp.swift), [Markdown view](../../../App/MarkdownView.swift)
 
 ## Practice

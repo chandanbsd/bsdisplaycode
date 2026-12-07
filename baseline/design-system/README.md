@@ -1,7 +1,7 @@
 # BS Display Code design system
 level: renders
 
-The app is built from standard SwiftUI and UIKit components with system styling. The one look of its own is the code page, which has three themes taken from editors readers know. See [the render](renders/code-themes.html).
+The app is built from standard SwiftUI and UIKit components with system styling. The code page has three themes taken from editors readers know, and rendered Markdown has a few colors of its own. See [the render](renders/code-themes.html).
 
 ## Themes
 
@@ -14,7 +14,7 @@ The reader offers four choices. System is the default.
 | VS Code Dark+ | VS Code Dark+ | Dark |
 | Sublime (Monokai) | Monokai | Dark |
 
-A theme colors the code page only. Everything else, Markdown included, keeps system styling in the app appearance the choice sets.
+A theme colors the code page only. Everything else follows the app appearance the choice sets. Rendered Markdown uses its own light and dark colors for links, code backgrounds and borders; the rest of the app keeps system styling.
 
 ## Colour
 
