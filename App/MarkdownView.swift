@@ -1,42 +1,93 @@
 import SwiftUI
 import WebKit
 
+struct MarkdownDocument: Sendable {
+    let html: String
+    let anchors: Set<String>
+
+    init(html: String) {
+        // cmark emits headings without IDs. Assign anchors to its rendered headings.
+        let headings = #/<h([1-6])>((?s:.*?))<\/h\1>/#
+        let letters = CharacterSet.alphanumerics.union(.nonBaseCharacters)
+        var rendered = ""
+        var used: Set<String> = []
+        var start = html.startIndex
+        for match in html.matches(of: headings) {
+            let text = match.2.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "&(?:amp|quot|lt|gt|#39);", with: "", options: .regularExpression)
+                .lowercased()
+            let slug = String(text.unicodeScalars.compactMap { scalar -> Character? in
+                if CharacterSet.whitespacesAndNewlines.contains(scalar) { return "-" }
+                guard letters.contains(scalar) || scalar == "-" || scalar == "_" else { return nil }
+                return Character(String(scalar))
+            })
+            rendered += html[start..<match.range.lowerBound]
+            if slug.isEmpty {
+                rendered += match.0
+            } else {
+                var anchor = slug
+                var suffix = 1
+                while !used.insert(anchor).inserted {
+                    anchor = "\(slug)-\(suffix)"
+                    suffix += 1
+                }
+                rendered += "<h\(match.1) id=\"\(anchor)\">\(match.2)</h\(match.1)>"
+            }
+            start = match.range.upperBound
+        }
+        rendered += html[start...]
+        self.html = rendered
+        self.anchors = used
+    }
+}
+
 struct MarkdownView: UIViewRepresentable {
-    let page: ReadingPage
+    let pane: ReadingPane
+    let routesLocalLinks: Bool
     let onLink: (URL) -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
 
+    private var page: ReadingPage { pane.page }
+
     func makeCoordinator() -> Coordinator {
-        Coordinator(onLink: onLink)
+        Coordinator(pane: pane, onLink: onLink)
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let userContent = configuration.userContentController
+        userContent.add(context.coordinator, contentWorld: .defaultClient, name: "readingPosition")
+        userContent.addUserScript(WKUserScript(
+            source: Self.positionScript, injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true, in: .defaultClient
+        ))
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onLink = onLink
+        coordinator.routesLocalLinks = routesLocalLinks
         guard coordinator.page != page.id || coordinator.textSize != textSize else { return }
         coordinator.page = page.id
         coordinator.textSize = textSize
 
         let fontSize = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: view.traitCollection)
-        let html = page.html ?? "<p>This Markdown document could not be rendered.</p>"
+        let html = page.markdown?.html ?? "<p>This Markdown document could not be rendered.</p>"
         var base = URLComponents()
         base.scheme = "reader-doc"
         base.host = "source"
         base.path = "/" + page.location.file.path
         coordinator.document = base.url
-        view.loadHTMLString("""
+        coordinator.navigation = view.loadHTMLString("""
         <!doctype html>
         <html lang="en">
         <head>
@@ -65,14 +116,34 @@ struct MarkdownView: UIViewRepresentable {
         """, baseURL: base.url)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        let pane: ReadingPane
         var onLink: (URL) -> Void
+        var routesLocalLinks = false
         var page: ReadingPage.ID?
         var document: URL?
         var textSize: DynamicTypeSize?
+        var navigation: WKNavigation?
 
-        init(onLink: @escaping (URL) -> Void) {
+        init(pane: ReadingPane, onLink: @escaping (URL) -> Void) {
+            self.pane = pane
             self.onLink = onLink
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard navigation === self.navigation else { return }
+            let bookmark: Any = pane.position.markdown as Any? ?? NSNull()
+            let fragment: Any = pane.page.location.fragment as Any? ?? NSNull()
+            webView.callAsyncJavaScript(
+                "readerRestore(bookmark, fragment)", arguments: ["bookmark": bookmark, "fragment": fragment],
+                in: nil, in: .defaultClient, completionHandler: nil
+            )
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let bookmark = message.body as? [String: Any] {
+                pane.position.markdown = bookmark
+            }
         }
 
         func webView(
@@ -84,7 +155,8 @@ struct MarkdownView: UIViewRepresentable {
                 return
             }
             if navigationAction.navigationType == .linkActivated {
-                if url.scheme == "reader-doc", url.path == document?.path, url.fragment != nil {
+                if !routesLocalLinks, url.scheme == "reader-doc", url.host == document?.host,
+                   url.path == document?.path, url.fragment != nil {
                     decisionHandler(.allow)
                     return
                 }
@@ -95,4 +167,62 @@ struct MarkdownView: UIViewRepresentable {
             }
         }
     }
+
+    // Text node offsets survive line wrapping when the pane changes width.
+    private static let positionScript = """
+        const article = document.querySelector("article");
+        const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        const indices = new Map();
+        while (walker.nextNode()) {
+            indices.set(walker.currentNode, nodes.length);
+            nodes.push(walker.currentNode);
+        }
+        let bookmark;
+        let width = innerWidth;
+        let height = innerHeight;
+        let ready = false;
+
+        function readPosition() {
+            const x = article.getBoundingClientRect().left + parseFloat(getComputedStyle(article).paddingLeft);
+            const range = document.caretRangeFromPoint(x + 1, 1);
+            const index = range && indices.get(range.startContainer);
+            return index == null
+                ? { y: scrollY }
+                : { y: scrollY, index, offset: range.startOffset, top: range.getBoundingClientRect().top };
+        }
+
+        function restorePosition(position) {
+            const node = nodes[position.index];
+            if (node) {
+                const range = document.createRange();
+                range.setStart(node, position.offset);
+                range.collapse(true);
+                scrollBy(0, range.getBoundingClientRect().top - position.top);
+            } else {
+                scrollTo(0, position.y);
+            }
+        }
+
+        function readerRestore(saved, fragment) {
+            if (saved) {
+                restorePosition(saved);
+            } else if (fragment) {
+                document.getElementById(fragment)?.scrollIntoView();
+            }
+            bookmark = saved || readPosition();
+            ready = true;
+        }
+
+        addEventListener("scroll", () => {
+            if (!ready || width !== innerWidth || height !== innerHeight) return;
+            bookmark = readPosition();
+            webkit.messageHandlers.readingPosition.postMessage(bookmark);
+        });
+        addEventListener("resize", () => {
+            width = innerWidth;
+            height = innerHeight;
+            if (bookmark) restorePosition(bookmark);
+        });
+        """
 }
