@@ -2,4 +2,4 @@
 kind: stale-doc
 about: baseline/docs/deploy/README.md
 
-The guide gives the display name as Code Reader, but `BuildSettings.xcconfig` sets `BS Display Code`. It also omits `ASSETCATALOG_COMPILER_APPICON_NAME`, `App/PrivacyInfo.xcprivacy` and the dSYM copy that `Scripts/build-native.sh` does on archive. Ask for a revision of the guide.
+The guide still lists Code Reader as the installed name. `BuildSettings.xcconfig` sets it to BS Display Code and specifies the AppIcon asset. The guide also omits the bundled `App/PrivacyInfo.xcprivacy` and the archive-only copy of `ReaderSemantics.framework.dSYM` in `Scripts/build-native.sh`. Update the deployment guide to reflect the tracked bundle and archive configuration.
