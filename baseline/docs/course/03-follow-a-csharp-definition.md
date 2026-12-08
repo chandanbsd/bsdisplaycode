@@ -10,8 +10,10 @@ flowchart LR
     Offset --> Inputs[Find project and available references]
     Inputs --> Semantic[Resolve symbol with Roslyn]
     Semantic --> Location[Relative file path and source offset]
-    Location --> Page[Display declaration and save caller]
+    Location --> Mode{Split View active?}
+    Mode -->|No| Page[Display declaration and save caller]
     Page --> Back[Back restores caller offset]
+    Mode -->|Yes| Second[Display declaration and save previous second pane if present]
 ```
 
 Highlighting is syntax-driven. The active project and compilation are assembled when the reader follows a symbol. [Architecture flow](../architecture/README.md#jump-to-a-c-definition)
@@ -29,7 +31,7 @@ Highlighting is syntax-driven. The active project and compilation are assembled 
        symbol = model.GetSymbolInfo(call).Symbol;
    ```
 
-   It finds a source location on the original definition. Swift checks that the relative path is in the visible workspace, reads it and records the caller's offset. UIKit scrolls the destination line into view. **Back** opens the previous location and removes that history entry after the read succeeds. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs), [reader model](../../../App/ReaderModel.swift), [code view](../../../App/CodeTextView.swift)
+   It finds a source location on the original definition. Swift checks that the relative path is in the visible workspace and reads it. UIKit scrolls the destination line into view. In single-pane mode, the model records the caller's offset for **Back**. In Split View, the declaration opens in the second pane regardless of where the reader activates the link, and the model saves the previous contents of that pane when present. **Back** removes the appropriate history entry after the prior location is readable again. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs), [reader model](../../../App/ReaderModel.swift), [code view](../../../App/CodeTextView.swift)
 
 ## Alternatives and why this one
 

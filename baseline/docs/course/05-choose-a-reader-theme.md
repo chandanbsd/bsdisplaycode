@@ -53,7 +53,7 @@ One saved choice drives two things: the appearance of the whole app and the colo
    textView.linkTextAttributes = [:]
    ```
 
-   For a theme change on the same page, it saves `contentOffset` before replacing the text and restores it after. [Code view](../../../App/CodeTextView.swift)
+   When a theme change rebuilds the text on the same page, `PositionedTextView` uses the pane's saved character and vertical offset to restore the reading position after layout. [Code view](../../../App/CodeTextView.swift)
 
 ## Alternatives and why this one
 
