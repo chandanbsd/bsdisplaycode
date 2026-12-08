@@ -29,7 +29,7 @@ Folder access stays alive with the workspace. The first page uses the same reade
 
    [Reader model](../../../App/ReaderModel.swift)
 3. Foundation returns regular files with `.cs`, `.md` or `.markdown` extensions. The workspace retains relative paths, and the file tree splits each path into folders and leaves. The SwiftUI `OutlineGroup` consumes those children. [Swift workspace](../../../App/SourceWorkspace.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
-4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then gets Roslyn highlight spans for C# or cmark-gfm HTML for Markdown. A successful file selection records the previous location before changing the page. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
+4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then gets Roslyn highlight spans for C# or cmark-gfm HTML for Markdown. A new workspace starts with a single pane. A successful sidebar selection records the previous location in single-pane mode. In Split View it goes to the second pane. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
 
 ## Alternatives and why this one
 

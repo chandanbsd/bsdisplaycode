@@ -20,8 +20,8 @@ flowchart LR
 ```
 
 1. Choose **Open Folder** from the library or the empty reading pane and pick a directory in Files.
-2. Expand folders in the sidebar and select a file. A root `README.md` opens first if present. Otherwise the app picks the first supported path.
-3. Use **Back** when available to return to the prior reading location, or **Library** to select another project.
+2. Expand folders in the sidebar and select a file. A root `README.md` opens first if present. Otherwise the app picks the first supported path. When Split View is active, sidebar selections open in the second pane and both open files are marked in the sidebar.
+3. Use **Back** when available to return to the prior reading location or **Library** to select another project. In Split View, use the second pane's **Back** to return to the file previously shown there.
 
 ## When things go wrong
 

@@ -22,7 +22,7 @@ struct ReaderScreen: View {
     @State private var showingBranches = false
     @State private var cloneURL = ""
     @State private var removing: SavedRepository?
-    @State private var markdownSource = false
+    @State private var orientation = UIInterfaceOrientation.unknown
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
@@ -39,11 +39,22 @@ struct ReaderScreen: View {
                     }
                     if model.workspace != nil {
                         ToolbarItem(placement: .topBarLeading) {
-                            if model.canGoBack {
+                            if !model.isSplit, model.canGoBack {
                                 Button("Back", systemImage: "chevron.backward") {
                                     Task { await model.goBack() }
                                 }
                                 .accessibilityLabel("Back to previous source location")
+                                .disabled(!model.canInteract)
+                            }
+                        }
+                        if model.mainPane != nil {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button(
+                                    model.isSplit ? "Close Split View" : "Split View",
+                                    systemImage: "rectangle.split.2x1"
+                                ) {
+                                    model.toggleSplit()
+                                }
                                 .disabled(!model.canInteract)
                             }
                         }
@@ -113,9 +124,9 @@ struct ReaderScreen: View {
                             }
                             .buttonStyle(.plain)
                             .listRowBackground(
-                                model.page?.location.file == file ? Color.accentColor.opacity(0.14) : Color.clear
+                                model.isOpen(file) ? Color.accentColor.opacity(0.14) : Color.clear
                             )
-                            .accessibilityAddTraits(model.page?.location.file == file ? .isSelected : [])
+                            .accessibilityAddTraits(model.isOpen(file) ? .isSelected : [])
                             .disabled(!model.canInteract)
                         } else {
                             Label(node.name, systemImage: "folder")
@@ -187,26 +198,8 @@ struct ReaderScreen: View {
     @ViewBuilder
     private var detail: some View {
         VStack(spacing: 0) {
-            if let page = model.page {
-                fileHeader(page)
-                Divider()
-                if page.location.file.isCSharp {
-                    let theme = themeChoice.codeTheme(for: colorScheme)
-                    CodeTextView(page: page, theme: theme) { offset in
-                        Task { await model.goToDefinition(at: offset) }
-                    }
-                    .background(Color(uiColor: UIColor(rgb: theme.background)), ignoresSafeAreaEdges: .bottom)
-                } else if markdownSource {
-                    ScrollView {
-                        Text(verbatim: page.source)
-                            .font(.system(.callout, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(20)
-                    }
-                } else {
-                    MarkdownView(page: page, onLink: handleMarkdownLink)
-                }
+            if let main = model.mainPane {
+                readingArea(main)
             } else if model.workspace != nil {
                 ContentUnavailableView("No Source Files", systemImage: "doc.text.magnifyingglass", description: Text("This location contains no C# or Markdown documents."))
             } else {
@@ -223,7 +216,6 @@ struct ReaderScreen: View {
                 .disabled(!model.canInteract)
             }
         }
-        .onChange(of: model.page?.location.file) { _, _ in markdownSource = false }
         .safeAreaInset(edge: .bottom) {
             if let work = model.work {
                 HStack(spacing: 9) {
@@ -240,28 +232,92 @@ struct ReaderScreen: View {
         }
     }
 
-    private func fileHeader(_ page: ReadingPage) -> some View {
+    private func readingArea(_ main: ReadingPane) -> some View {
+        GeometryReader { geometry in
+            let landscape = orientation == .unknown
+                ? geometry.size.width > geometry.size.height
+                : orientation.isLandscape
+            let split = model.isSplit
+            let second = model.secondPane
+            let width = split && landscape ? geometry.size.width / 2 : geometry.size.width
+            let height = split && !landscape ? geometry.size.height / 2 : geometry.size.height
+            let layout = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+
+            layout {
+                ForEach([main, second].compactMap { $0 }) { pane in
+                    readingPane(pane, isSecond: pane.id == second?.id)
+                        .frame(width: width, height: height)
+                        .clipped()
+                }
+                if split && second == nil {
+                    Label("Open a file or follow a link", systemImage: "doc.text.magnifyingglass")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(width: width, height: height)
+                }
+            }
+            .overlay {
+                if split {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
+                        .frame(width: landscape ? 1 : nil, height: landscape ? nil : 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .background {
+                ReaderOrientation { orientation = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func readingPane(_ pane: ReadingPane, isSecond: Bool) -> some View {
+        VStack(spacing: 0) {
+            fileHeader(pane, isSecond: isSecond)
+            Divider()
+            if pane.page.location.file.isCSharp || pane.position.showsMarkdownSource {
+                let theme = themeChoice.codeTheme(for: colorScheme)
+                CodeTextView(pane: pane, theme: theme) { offset in
+                    Task { await model.goToDefinition(at: offset, from: pane) }
+                }
+            } else {
+                MarkdownView(pane: pane, routesLocalLinks: model.isSplit) { url in
+                    handleMarkdownLink(url, from: pane.id)
+                }
+            }
+        }
+    }
+
+    private func fileHeader(_ pane: ReadingPane, isSecond: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack {
-                fileTitle(page)
-                Spacer()
-                markdownPicker(page)
+                fileTitle(pane.page, isMain: model.isSplit && !isSecond)
+                Spacer(minLength: 0)
+                markdownPicker(pane)
+                if isSecond { secondPaneControls }
             }
             VStack(alignment: .leading, spacing: 8) {
-                fileTitle(page)
-                markdownPicker(page)
+                HStack {
+                    fileTitle(pane.page, isMain: model.isSplit && !isSecond)
+                    Spacer(minLength: 0)
+                    if isSecond { secondPaneControls }
+                }
+                markdownPicker(pane)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
 
-    private func fileTitle(_ page: ReadingPage) -> some View {
+    private func fileTitle(_ page: ReadingPage, isMain: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(page.location.file.name)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
+                if isMain { Text("Main").fontWeight(.semibold) }
                 if !page.location.file.folder.isEmpty {
                     Text(page.location.file.folder)
                 }
@@ -280,15 +336,33 @@ struct ReaderScreen: View {
     }
 
     @ViewBuilder
-    private func markdownPicker(_ page: ReadingPage) -> some View {
-        if !page.location.file.isCSharp {
-            Picker("Markdown view", selection: $markdownSource) {
+    private func markdownPicker(_ pane: ReadingPane) -> some View {
+        if !pane.page.location.file.isCSharp {
+            @Bindable var position = pane.position
+            Picker("Markdown view", selection: $position.showsMarkdownSource) {
                 Text("Source").tag(true)
                 Text("Rendered").tag(false)
             }
             .pickerStyle(.segmented)
             .frame(idealWidth: 166, maxWidth: 200)
         }
+    }
+
+    private var secondPaneControls: some View {
+        HStack(spacing: 12) {
+            Button("Back", systemImage: "chevron.backward") {
+                Task { await model.goBackInSecondPane() }
+            }
+            .labelStyle(.iconOnly)
+            .accessibilityLabel("Back in second pane")
+            .disabled(!model.canInteract || !model.canGoBackInSecondPane)
+
+            Button("Make Main", systemImage: "arrow.left.arrow.right") {
+                model.makeMain()
+            }
+            .disabled(!model.canInteract)
+        }
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder
@@ -417,13 +491,53 @@ struct ReaderScreen: View {
         }
     }
 
-    private func handleMarkdownLink(_ url: URL) {
-        if url.scheme == "reader-doc", let workspace = model.workspace {
-            if let target = workspace.files.first(where: { "/" + $0.path == url.path }) {
-                Task { await model.openFile(target) }
-            }
+    private func handleMarkdownLink(_ url: URL, from pane: ReadingPage.ID) {
+        if url.scheme == "reader-doc", url.host == "source" {
+            Task { await model.openMarkdownLink(to: url, from: pane) }
         } else if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" {
             openURL(url)
+        }
+    }
+}
+
+private struct ReaderOrientation: UIViewRepresentable {
+    let onChange: (UIInterfaceOrientation) -> Void
+
+    func makeUIView(context: Context) -> OrientationView { OrientationView() }
+
+    func updateUIView(_ view: OrientationView, context: Context) {
+        view.onChange = onChange
+        view.setNeedsLayout()
+    }
+
+    final class OrientationView: UIView {
+        var onChange: ((UIInterfaceOrientation) -> Void)?
+        private var orientation = UIInterfaceOrientation.unknown
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            reportOrientation()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            reportOrientation()
+        }
+
+        private func reportOrientation() {
+            guard let scene = window?.windowScene else { return }
+            let current: UIInterfaceOrientation
+            if #available(iOS 26, *) {
+                current = scene.effectiveGeometry.interfaceOrientation
+            } else {
+                current = scene.interfaceOrientation
+            }
+            guard current != orientation else { return }
+            orientation = current
+            Task { @MainActor [weak self] in
+                guard self?.orientation == current else { return }
+                self?.onChange?(current)
+            }
         }
     }
 }

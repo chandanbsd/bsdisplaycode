@@ -17,6 +17,7 @@ struct Definition: Decodable, Sendable {
 struct ReadingLocation: Sendable {
     let file: SourceFile
     var offset: Int?
+    var fragment: String?
 }
 
 struct ReadingPage: Identifiable, Sendable {
@@ -24,14 +25,33 @@ struct ReadingPage: Identifiable, Sendable {
     let location: ReadingLocation
     let source: String
     let highlights: [HighlightSpan]
-    let html: String?
+    let markdown: MarkdownDocument?
+}
+
+@Observable @MainActor
+final class ReadingPosition {
+    var showsMarkdownSource = false
+    @ObservationIgnored var text: TextAnchor?
+    @ObservationIgnored var markdown: [String: Any]?
+
+    struct TextAnchor {
+        let character: Int
+        let verticalOffset: CGFloat
+    }
+}
+
+struct ReadingPane: Identifiable {
+    let page: ReadingPage
+    let position: ReadingPosition
+
+    var id: ReadingPage.ID { page.id }
 }
 
 actor SourceReader {
     func read(_ location: ReadingLocation, in workspace: SourceWorkspace) throws -> ReadingPage {
         let source = try workspace.text(of: location.file)
         let highlights: [HighlightSpan]
-        let html: String?
+        let markdown: MarkdownDocument?
 
         if location.file.isCSharp {
             if let buffer = reader_highlight(source) {
@@ -41,18 +61,21 @@ actor SourceReader {
             } else {
                 highlights = []
             }
-            html = nil
+            markdown = nil
         } else {
             highlights = []
             if let buffer = reader_markdown(source) {
                 defer { reader_dispose(buffer) }
-                html = String(cString: buffer)
+                markdown = MarkdownDocument(html: String(cString: buffer))
             } else {
-                html = nil
+                markdown = nil
+            }
+            if let fragment = location.fragment, markdown?.anchors.contains(fragment) != true {
+                throw ReaderError.message("The Markdown heading is unavailable.")
             }
         }
 
-        return ReadingPage(location: location, source: source, highlights: highlights, html: html)
+        return ReadingPage(location: location, source: source, highlights: highlights, markdown: markdown)
     }
 
     func definition(at offset: Int, in file: SourceFile, workspace: SourceWorkspace) throws -> ReadingLocation {
@@ -91,10 +114,13 @@ final class ReaderModel {
     private let library = RepositoryLibrary()
     private let reader = SourceReader()
     private var history: [ReadingLocation] = []
+    private var secondHistory: [(location: ReadingLocation, position: ReadingPosition)] = []
 
     private(set) var repositories: [SavedRepository] = []
     private(set) var workspace: SourceWorkspace?
-    private(set) var page: ReadingPage?
+    private(set) var mainPane: ReadingPane?
+    private(set) var secondPane: ReadingPane?
+    private(set) var isSplit = false
     private(set) var tree: [FileNode] = []
     private(set) var branches: [String] = []
     private(set) var work: Work?
@@ -102,7 +128,28 @@ final class ReaderModel {
     var error: String?
 
     var canGoBack: Bool { !history.isEmpty }
+    var canGoBackInSecondPane: Bool { !secondHistory.isEmpty }
     var canInteract: Bool { work == nil }
+
+    func isOpen(_ file: SourceFile) -> Bool {
+        mainPane?.page.location.file == file || secondPane?.page.location.file == file
+    }
+
+    func toggleSplit() {
+        guard canInteract, mainPane != nil else { return }
+        if isSplit {
+            closeSplit()
+        } else {
+            isSplit = true
+        }
+    }
+
+    func makeMain() {
+        guard canInteract, isSplit, let secondPane else { return }
+        self.secondPane = mainPane
+        mainPane = secondPane
+        secondHistory.removeAll()
+    }
 
     func loadLibrary() async {
         do {
@@ -115,7 +162,8 @@ final class ReaderModel {
     func showLibrary() {
         guard canInteract else { return }
         workspace = nil
-        page = nil
+        mainPane = nil
+        closeSplit()
         tree = []
         branches = []
         history = []
@@ -184,32 +232,78 @@ final class ReaderModel {
         }
     }
 
-    func openFile(_ file: SourceFile) async {
-        guard let workspace, page?.location.file != file else { return }
+    func openFile(_ file: SourceFile, fragment: String? = nil) async {
+        guard let workspace else { return }
+        let current = isSplit ? secondPane : mainPane
+        guard fragment != nil || current?.page.location.file != file else { return }
         await perform(.opening) {
-            let next = try await reader.read(ReadingLocation(file: file), in: workspace)
-            if let previous = page?.location { history.append(previous) }
-            page = next
+            let location = ReadingLocation(file: file, fragment: fragment)
+            let next = try await reader.read(location, in: workspace)
+            showDestination(next)
         }
     }
 
-    func goToDefinition(at offset: Int) async {
-        guard let workspace, let source = page?.location.file else { return }
+    func openMarkdownLink(to url: URL, from id: ReadingPage.ID) async {
+        guard canInteract, isVisible(id), let workspace else { return }
+        guard let target = workspace.files.first(where: { "/" + $0.path == url.path }) else {
+            if isSplit { error = "The Markdown link points to a file outside the available workspace." }
+            return
+        }
+        let fragment = isSplit && !target.isCSharp
+            ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.fragment
+            : nil
+        await openFile(target, fragment: fragment)
+    }
+
+    func goToDefinition(at offset: Int, from pane: ReadingPane) async {
+        guard let workspace, isVisible(pane.id) else { return }
         await perform(.finding) {
+            let source = pane.page.location.file
             let destination = try await reader.definition(at: offset, in: source, workspace: workspace)
             let next = try await reader.read(destination, in: workspace)
-            history.append(ReadingLocation(file: source, offset: offset))
-            page = next
+            showDestination(next, from: ReadingLocation(file: source, offset: offset))
         }
     }
 
     func goBack() async {
-        guard let workspace, let previous = history.last else { return }
+        guard !isSplit, let workspace, let previous = history.last else { return }
         await perform(.opening) {
             let next = try await reader.read(previous, in: workspace)
             history.removeLast()
-            page = next
+            mainPane = ReadingPane(page: next, position: ReadingPosition())
         }
+    }
+
+    func goBackInSecondPane() async {
+        guard isSplit, let workspace, let previous = secondHistory.last else { return }
+        await perform(.opening) {
+            let next = try await reader.read(previous.location, in: workspace)
+            secondHistory.removeLast()
+            secondPane = ReadingPane(page: next, position: previous.position)
+        }
+    }
+
+    private func isVisible(_ id: ReadingPage.ID) -> Bool {
+        mainPane?.id == id || secondPane?.id == id
+    }
+
+    private func showDestination(_ page: ReadingPage, from origin: ReadingLocation? = nil) {
+        let next = ReadingPane(page: page, position: ReadingPosition())
+        if isSplit {
+            if let previous = secondPane {
+                secondHistory.append((previous.page.location, previous.position))
+            }
+            secondPane = next
+        } else {
+            if let previous = origin ?? mainPane?.page.location { history.append(previous) }
+            mainPane = next
+        }
+    }
+
+    private func closeSplit() {
+        isSplit = false
+        secondPane = nil
+        secondHistory.removeAll()
     }
 
     private func showRepository(_ saved: SavedRepository) async throws {
@@ -222,7 +316,7 @@ final class ReaderModel {
     private func apply(_ saved: SavedRepository) async throws {
         let opened = try await library.open(saved)
         let available = try await library.availableBranches(for: saved, refresh: false)
-        let preferred = page?.location.file
+        let preferred = mainPane?.page.location.file
         try await show(opened, preferred: preferred)
         branches = available
         repositories = try await library.entries()
@@ -238,7 +332,8 @@ final class ReaderModel {
         }
 
         workspace = opened
-        page = next
+        mainPane = next.map { ReadingPane(page: $0, position: ReadingPosition()) }
+        closeSplit()
         tree = FileNode.tree(opened.files)
         history = []
         status = nil

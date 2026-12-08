@@ -16,14 +16,16 @@ flowchart LR
     Select[Select a C# file] --> Read[Read numbered and highlighted source]
     Read --> Symbol[Activate a symbol]
     Symbol --> Resolve{Source definition available?}
-    Resolve -->|Yes| Definition[Read the declaration]
+    Resolve -->|Yes| Mode{Split View active?}
+    Mode -->|No| Definition[Read the declaration in the main pane]
     Definition --> Back[Back to caller]
+    Mode -->|Yes| Second[Read the declaration in the second pane]
     Resolve -->|No| Alert[Read the alert and continue]
 ```
 
 1. Select a `.cs` file to read it. The view shows line numbers. Names that can be looked up are tappable and carry no underline or link color.
 2. Activate a name for **Go to Definition**. When the lookup succeeds, Code Reader opens the file containing the declaration and highlights the destination line.
-3. Tap **Back** to return to the calling location.
+3. In single-pane mode, tap **Back** to return to the calling location. In [Split View](split-view.md), definitions open in the second pane. Its **Back** button returns to the location previously displayed in that pane when one is available.
 
 ## When things go wrong
 

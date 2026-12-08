@@ -28,7 +28,7 @@ flowchart LR
    | VS Code Dark+ | VS Code Dark+ | Dark |
    | Sublime (Monokai) | Monokai, with italic type names | Dark |
 
-3. The open C# page recolors in place. The choice is saved for the next launch.
+3. Each open C# page recolors in place, including both panes of Split View when both show C#. The choice is saved for the next launch.
 
 Keywords, control-flow words, strings, numbers, comments, types, methods and other names have their own roles. A theme may give several roles the same color.
 

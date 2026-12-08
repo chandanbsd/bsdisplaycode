@@ -7,7 +7,7 @@ covers: the roles of the app, native, build, and baseline folders in the reposit
 | --- | --- | --- |
 | `.github/` | GitHub repository workflow configuration. | [Deployment](../deploy/README.md#pipeline) |
 | `.github/workflows/` | Baseline validation workflow. | [Deployment](../deploy/README.md#pipeline) |
-| `App/` | SwiftUI and native reading views, reader themes, reader state, file indexing, repository storage and the privacy manifest. | [Architecture](../architecture/README.md#components) |
+| `App/` | SwiftUI and native reading views, reader themes, pane routing and reading positions, file indexing, repository storage and the privacy manifest. | [Architecture](../architecture/README.md#components), [Split View](../course/06-read-in-split-view.md) |
 | `App/Assets.xcassets/` | Asset catalog holding the app icon. | [App icon files](../../../App/Assets.xcassets/AppIcon.appiconset/Contents.json) |
 | `App/Assets.xcassets/AppIcon.appiconset/` | App icon image and its catalog entry. | [App icon files](../../../App/Assets.xcassets/AppIcon.appiconset/Contents.json) |
 | `assets/` | Image used in the root README. | [Root README](../../../README.md) |
