@@ -11,7 +11,10 @@ char *reader_markdown(const char *source);
 void reader_dispose(char *buffer);
 
 char *reader_highlight(const char *source);
-char *reader_resolve(const char *root, const char *file, const char *framework, int offset);
+char *reader_resolve(const char *root, const char *file, const char *framework, const char *cache, int offset);
+
+typedef void (*reader_progress)(void *context, int finished, int total);
+char *reader_restore(const char *root, const char *framework, const char *cache, reader_progress progress, void *context);
 void reader_free(char *buffer);
 
 #endif

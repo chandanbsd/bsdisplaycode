@@ -16,8 +16,25 @@ final class FolderAccess: @unchecked Sendable {
     }
 }
 
+// Code from .NET, ASP.NET Core or a package, shown from a file in the package cache.
+struct ExternalCode: Decodable, Hashable, Sendable {
+    let kind: String
+    let assembly: String
+    let version: String
+
+    var title: String {
+        switch kind {
+        case "original": "Original source"
+        case "decompiled": "Decompiled"
+        default: "Signatures only"
+        }
+    }
+}
+
 struct SourceFile: Identifiable, Hashable, Sendable {
+    // Relative to the workspace, or absolute for external code.
     let path: String
+    var external: ExternalCode?
 
     var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
@@ -107,8 +124,12 @@ struct SourceWorkspace: Sendable {
         })
     }
 
+    func url(of file: SourceFile) -> URL {
+        file.external == nil ? root.appending(path: file.path) : URL(filePath: file.path)
+    }
+
     func text(of file: SourceFile) throws -> String {
-        let url = root.appending(path: file.path)
+        let url = url(of: file)
         let data = try Data(contentsOf: url)
         let signatures: [([UInt8], String.Encoding)] = [
             ([0xFF, 0xFE, 0x00, 0x00], .utf32LittleEndian), ([0x00, 0x00, 0xFE, 0xFF], .utf32BigEndian),

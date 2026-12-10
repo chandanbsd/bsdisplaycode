@@ -12,6 +12,7 @@ struct Definition: Decodable, Sendable {
     let path: String?
     let offset: Int?
     let message: String?
+    let external: ExternalCode?
 }
 
 struct ReadingLocation: Sendable {
@@ -78,24 +79,22 @@ actor SourceReader {
         return ReadingPage(location: location, source: source, highlights: highlights, markdown: markdown)
     }
 
-    func definition(at offset: Int, in file: SourceFile, workspace: SourceWorkspace) throws -> ReadingLocation {
-        guard let referenceDirectory = Bundle.main.url(forResource: "DotNetReference", withExtension: nil),
-              let position = Int32(exactly: offset),
-              let buffer = reader_resolve(
-                workspace.root.path, workspace.root.appending(path: file.path).path,
-                referenceDirectory.path, position
-              ) else {
-            throw ReaderError.message("The C# reference assemblies are unavailable.")
+    func definition(at offset: Int, in file: SourceFile, workspace: SourceWorkspace) async throws -> ReadingLocation {
+        guard let position = Int32(exactly: offset) else {
+            throw ReaderError.message("There is no source definition at this position.")
         }
-
-        defer { reader_free(buffer) }
-        let data = Data(bytes: buffer, count: strlen(buffer))
-        let result = try JSONDecoder().decode(Definition.self, from: data)
-        guard let path = result.path, let offset = result.offset,
-              let destination = workspace.files.first(where: { $0.path == path }) else {
-            throw ReaderError.message(result.message ?? "There is no source definition at this position.")
+        let result = try await PackageDownloads.resolve(
+            root: workspace.root.path, file: workspace.url(of: file).path, offset: position
+        )
+        if let path = result.path, let offset = result.offset {
+            if let external = result.external {
+                return ReadingLocation(file: SourceFile(path: path, external: external), offset: offset)
+            }
+            if let destination = workspace.files.first(where: { $0.path == path }) {
+                return ReadingLocation(file: destination, offset: offset)
+            }
         }
-        return ReadingLocation(file: destination, offset: offset)
+        throw ReaderError.message(result.message ?? "There is no source definition at this position.")
     }
 }
 
@@ -111,8 +110,15 @@ final class ReaderModel {
         case removing = "Removing repository"
     }
 
+    enum Packages: Equatable {
+        case ready
+        case downloading(finished: Int, total: Int)
+        case incomplete([PackageDownloads.Failure])
+    }
+
     private let library = RepositoryLibrary()
     private let reader = SourceReader()
+    private var download: UUID?
     private var history: [ReadingLocation] = []
     private var secondHistory: [(location: ReadingLocation, position: ReadingPosition)] = []
 
@@ -125,6 +131,7 @@ final class ReaderModel {
     private(set) var branches: [String] = []
     private(set) var work: Work?
     private(set) var status: String?
+    private(set) var packages = Packages.ready
     var error: String?
 
     var canGoBack: Bool { !history.isEmpty }
@@ -168,6 +175,8 @@ final class ReaderModel {
         branches = []
         history = []
         status = nil
+        download = nil
+        packages = .ready
     }
 
     func openFolder(_ url: URL) async {
@@ -225,6 +234,7 @@ final class ReaderModel {
             if saved.revision == updated.revision {
                 branches = try await library.availableBranches(for: updated, refresh: false)
                 status = "Up to date"
+                downloadPackages()
             } else {
                 try await apply(updated)
                 status = "Updated to \(updated.revision.prefix(7))"
@@ -259,7 +269,15 @@ final class ReaderModel {
         guard let workspace, isVisible(pane.id) else { return }
         await perform(.finding) {
             let source = pane.page.location.file
-            let destination = try await reader.definition(at: offset, in: source, workspace: workspace)
+            let destination: ReadingLocation
+            do {
+                destination = try await reader.definition(at: offset, in: source, workspace: workspace)
+            } catch {
+                guard case .downloading = packages else { throw error }
+                throw ReaderError.message(
+                    "\(error.localizedDescription) Packages are still downloading, so try again when they finish."
+                )
+            }
             let next = try await reader.read(destination, in: workspace)
             showDestination(next, from: ReadingLocation(file: source, offset: offset))
         }
@@ -280,6 +298,25 @@ final class ReaderModel {
             let next = try await reader.read(previous.location, in: workspace)
             secondHistory.removeLast()
             secondPane = ReadingPane(page: next, position: previous.position)
+        }
+    }
+
+    // Runs beside everything else: the workspace stays readable while it downloads.
+    func downloadPackages() {
+        guard let workspace else { return }
+        let id = UUID()
+        download = id
+        packages = .downloading(finished: 0, total: 0)
+        Task {
+            let failures = await PackageDownloads.restore(workspace) { finished, total in
+                Task { @MainActor in
+                    guard self.download == id else { return }
+                    self.packages = .downloading(finished: finished, total: total)
+                }
+            }
+            guard download == id else { return }
+            download = nil
+            packages = failures.isEmpty ? .ready : .incomplete(failures)
         }
     }
 
@@ -337,6 +374,7 @@ final class ReaderModel {
         tree = FileNode.tree(opened.files)
         history = []
         status = nil
+        downloadPackages()
     }
 
     private func perform(_ operation: Work, _ body: () async throws -> Void) async {
