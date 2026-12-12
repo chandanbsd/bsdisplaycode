@@ -10,8 +10,9 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using FullTypeName = ICSharpCode.Decompiler.TypeSystem.FullTypeName;
 
-// Kind is "original", "decompiled" or "signatures".
-internal sealed record ExternalDocument(string Kind, string Assembly, string Version);
+// Kind is "original", "decompiled" or "signatures". Reason says why signatures are shown in place of decompiled
+// code: "license", "marked" or "declined".
+internal sealed record ExternalDocument(string Kind, string Assembly, string Version, string? Reason = null);
 
 // Code from outside the workspace, written to a file the reader can show. A note beside each file records
 // which assemblies it came with, so references inside it can be followed too.
@@ -22,13 +23,15 @@ internal static class ExternalSource
         .WithPreprocessorSymbols(new[] { "NET", "NETCOREAPP", "NET10_0" }
             .Concat(Enumerable.Range(5, 6).Select(version => $"NET{version}_0_OR_GREATER")));
 
-    internal static Definition Open(ISymbol symbol, IReadOnlyList<string> implementation, PackageStore store)
+    internal static Definition Open(
+        ISymbol symbol, IReadOnlyList<string> implementation, PackageStore store, Decompiling decompiling)
     {
         symbol = Declared(symbol);
         var type = symbol as INamedTypeSymbol ?? symbol.ContainingType;
         if (type?.ContainingAssembly == null)
             throw new InvalidDataException("There is no single definition to open for this name.");
         var outer = type;
+        string? withheld = null;
         while (outer.ContainingType != null) outer = outer.ContainingType;
         var assembly = type.ContainingAssembly.Identity;
         var version = assembly.Version.ToString(3);
@@ -53,19 +56,28 @@ internal static class ExternalSource
 
             var isReferenceOnly = found.ContainingAssembly.GetAttributes()
                 .Any(attribute => attribute.AttributeClass?.Name == "ReferenceAssemblyAttribute");
-            if (!isReferenceOnly && Decompile(path, implementation, MetadataName(outer)) is { } decompiled)
-                return Write(decompiled, Declarations.Find(decompiled, symbol) ?? 0, "decompiled", outer.Name + ".cs");
+            if (!isReferenceOnly)
+            {
+                // The package's license and its author come first, then what the person has agreed to.
+                withheld = !Licenses.IsOpenSource(path, store.Cache) ? "license"
+                    : OptsOut(found.ContainingAssembly) ? "marked"
+                    : decompiling == Decompiling.Never ? "declined" : null;
+                if (withheld == null && decompiling == Decompiling.Ask)
+                    throw new DecompilingNotAsked(assembly.Name, version);
+                if (withheld == null && Decompile(path, implementation, MetadataName(outer)) is { } decompiled)
+                    return Write(decompiled, Declarations.Find(decompiled, symbol) ?? 0, "decompiled", outer.Name + ".cs");
+            }
         }
 
         var signatures = Signatures.Write(outer);
-        return Write(signatures, Declarations.Find(signatures, symbol) ?? 0, "signatures", outer.Name + ".cs");
+        return Write(signatures, Declarations.Find(signatures, symbol) ?? 0, "signatures", outer.Name + ".cs", withheld);
 
-        Definition Write(string text, int offset, string kind, string name)
+        Definition Write(string text, int offset, string kind, string name, string? reason = null)
         {
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 $"{assembly.Name}/{version}/{MetadataName(outer)}/{text}")))[..16];
             var file = Path.Combine(store.Cache, "sources", key, name);
-            var document = new ExternalDocument(kind, assembly.Name, version);
+            var document = new ExternalDocument(kind, assembly.Name, version, reason);
             Downloads.Save(file, Encoding.UTF8.GetBytes(text));
             Note.Save(file, document, implementation, store.Cache);
             return new Definition(file, offset, document);
@@ -73,7 +85,8 @@ internal static class ExternalSource
     }
 
     // Follows a reference found inside external code.
-    internal static Definition? Follow(string file, int offset, IReadOnlyList<string> fallback, PackageStore store)
+    internal static Definition? Follow(
+        string file, int offset, IReadOnlyList<string> fallback, PackageStore store, Decompiling decompiling)
     {
         var note = Note.Read(file, store.Cache) ??
             throw new InvalidDataException("This file's package information is no longer available.");
@@ -99,7 +112,7 @@ internal static class ExternalSource
             throw new InvalidDataException("The reference could not be resolved from this file.");
         var here = symbol.OriginalDefinition.Locations.FirstOrDefault(location => location.SourceTree == tree);
         if (here != null) return new Definition(file, here.SourceSpan.Start, note.Document);
-        return Open(symbol, implementation, store);
+        return Open(symbol, implementation, store, decompiling);
 
         ISymbol? Resolve(SemanticModel from) => SourceWorkspace.Symbol(from, name) ?? InThisFile(from, name);
     }
@@ -195,6 +208,11 @@ internal static class ExternalSource
         }
     }
 
+    // An author can mark an assembly so that tools leave it alone. Visual Studio honors it, and so does this.
+    private static bool OptsOut(IAssemblySymbol assembly) =>
+        assembly.GetAttributes().Concat(assembly.Modules.SelectMany(module => module.GetAttributes()))
+            .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.SuppressIldasmAttribute");
+
     private static string? Decompile(string assembly, IReadOnlyList<string> implementation, string type)
     {
         try
@@ -242,6 +260,7 @@ internal static class ExternalSource
                 writer.WriteString("kind", document.Kind);
                 writer.WriteString("assembly", document.Assembly);
                 writer.WriteString("version", document.Version);
+                if (document.Reason != null) writer.WriteString("reason", document.Reason);
                 writer.WriteStartArray("assemblies");
                 foreach (var path in assemblies)
                     if (path.StartsWith(cache + Path.DirectorySeparatorChar, StringComparison.Ordinal))
@@ -259,7 +278,8 @@ internal static class ExternalSource
             var root = json.RootElement;
             return new Note(
                 new ExternalDocument(root.GetProperty("kind").GetString()!, root.GetProperty("assembly").GetString()!,
-                    root.GetProperty("version").GetString()!),
+                    root.GetProperty("version").GetString()!,
+                    root.TryGetProperty("reason", out var reason) ? reason.GetString() : null),
                 root.GetProperty("assemblies").EnumerateArray()
                     .Select(value => Path.Combine(cache, value.GetString()!)).Where(File.Exists).ToList());
         }

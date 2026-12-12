@@ -34,7 +34,7 @@ internal sealed class SourceWorkspace
             projects[path] = SourceProject.Read(path, this.root);
     }
 
-    internal Definition? FindDefinition(string file, int offset)
+    internal Definition? FindDefinition(string file, int offset, Decompiling decompiling)
     {
         file = Path.GetFullPath(file);
         if (!IsWorkspaceFile(root, file)) return null;
@@ -75,7 +75,7 @@ internal sealed class SourceWorkspace
         if (declaration?.SourceTree is { } declarationTree)
             return new Definition(Path.GetRelativePath(root, declarationTree.FilePath), declaration.SourceSpan.Start);
 
-        return ExternalSource.Open(symbol, Implementation(project), store);
+        return ExternalSource.Open(symbol, Implementation(project), store, decompiling);
     }
 
     internal static ISymbol? Symbol(SemanticModel model, SimpleNameSyntax name)

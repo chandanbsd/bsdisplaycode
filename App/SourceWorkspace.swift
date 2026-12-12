@@ -21,12 +21,20 @@ struct ExternalCode: Decodable, Hashable, Sendable {
     let kind: String
     let assembly: String
     let version: String
+    // Why signatures are shown where decompiled code might have been.
+    let reason: String?
 
     var title: String {
         switch kind {
         case "original": "Original source"
         case "decompiled": "Decompiled"
-        default: "Signatures only"
+        default:
+            switch reason {
+            case "license": "Signatures only · not open source"
+            case "marked": "Signatures only · author opted out"
+            case "declined": "Signatures only · decompiling off"
+            default: "Signatures only"
+            }
         }
     }
 }

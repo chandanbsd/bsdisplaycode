@@ -14,6 +14,7 @@ struct ReaderScreen: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
+    @AppStorage(Decompiling.settingKey) private var decompilesExternalCode = true
     @State private var model = ReaderModel()
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
@@ -35,7 +36,8 @@ struct ReaderScreen: View {
                 .navigationTitle(model.workspace?.name ?? "Code Reader")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        decompilingMenu
                         themeMenu
                     }
                     if model.workspace != nil {
@@ -102,6 +104,21 @@ struct ReaderScreen: View {
             Button("Cancel", role: .cancel) { removing = nil }
         } message: { saved in
             Text("The downloaded copy of \(saved.name) will be removed from this iPad.")
+        }
+        .alert("Decompile Libraries?", isPresented: Binding(
+            get: { model.waiver != nil },
+            set: { if !$0 { model.waiver = nil } }
+        ), presenting: model.waiver) { waiver in
+            Button("I Accept") {
+                model.waiver = nil
+                Task { await model.answer(waiver, accepted: true) }
+            }
+            Button("Don't Decompile", role: .cancel) {
+                model.waiver = nil
+                Task { await model.answer(waiver, accepted: false) }
+            }
+        } message: { waiver in
+            Text(Decompiling.waiverText(for: waiver))
         }
         .task { await model.loadLibrary() }
         .onChange(of: themeChoice, initial: true) { _, choice in
@@ -535,6 +552,25 @@ struct ReaderScreen: View {
                         }
                     }
                     .disabled(cloneURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private var decompilingMenu: some View {
+        Menu("Decompiling", systemImage: "curlybraces") {
+            Toggle("Decompile External Code", isOn: $decompilesExternalCode)
+            if let workspace = model.workspace {
+                Section(workspace.repository != nil ? "This Repository" : "This Folder") {
+                    Picker("Decompiling", selection: Binding(
+                        get: { model.decompiling },
+                        set: { model.allowDecompiling($0) }
+                    )) {
+                        Text("Ask Before Decompiling").tag(Bool?.none)
+                        Text("Allowed").tag(Bool?.some(true))
+                        Text("Not Allowed").tag(Bool?.some(false))
+                    }
+                    .pickerStyle(.inline)
                 }
             }
         }

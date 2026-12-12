@@ -33,18 +33,20 @@ internal static class Exports
     }
 
     [UnmanagedCallersOnly(EntryPoint = "reader_resolve")]
-    internal static nint Resolve(nint root, nint file, nint framework, nint cache, int offset)
+    internal static nint Resolve(nint root, nint file, nint framework, nint cache, int offset, int decompile)
     {
         try
         {
             var store = new PackageStore(Path.GetFullPath(Read(cache)));
             var path = Path.GetFullPath(Read(file));
             var references = Read(framework);
+            var decompiling = decompile == (int)Decompiling.Allowed ? Decompiling.Allowed
+                : decompile == (int)Decompiling.Ask ? Decompiling.Ask : Decompiling.Never;
             var result = path.StartsWith(Path.Combine(store.Cache, "sources") + "/", StringComparison.Ordinal)
                 ? ExternalSource.Follow(path, offset,
                     [.. SourceWorkspace.References(references),
-                     .. SourceWorkspace.References(Path.Combine(references, "AspNetCore"))], store)
-                : new SourceWorkspace(Read(root), references, store).FindDefinition(path, offset);
+                     .. SourceWorkspace.References(Path.Combine(references, "AspNetCore"))], store, decompiling)
+                : new SourceWorkspace(Read(root), references, store).FindDefinition(path, offset, decompiling);
             return Json(writer =>
             {
                 writer.WriteStartObject();
@@ -58,9 +60,22 @@ internal static class Exports
                         writer.WriteString("kind", external.Kind);
                         writer.WriteString("assembly", external.Assembly);
                         writer.WriteString("version", external.Version);
+                        if (external.Reason != null) writer.WriteString("reason", external.Reason);
                         writer.WriteEndObject();
                     }
                 }
+                writer.WriteEndObject();
+            });
+        }
+        catch (DecompilingNotAsked ask)
+        {
+            return Json(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteStartObject("waiver");
+                writer.WriteString("assembly", ask.Assembly);
+                writer.WriteString("version", ask.Version);
+                writer.WriteEndObject();
                 writer.WriteEndObject();
             });
         }

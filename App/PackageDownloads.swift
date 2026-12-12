@@ -38,14 +38,14 @@ enum PackageDownloads {
     }
 
     // Looking up a definition may fetch original source, so it can take a few seconds.
-    static func resolve(root: String, file: String, offset: Int32) async throws -> Definition {
+    static func resolve(root: String, file: String, offset: Int32, decompiling: Int32) async throws -> Definition {
         guard let references else {
             throw ReaderError.message("The C# reference assemblies are unavailable.")
         }
         let cache = try cacheDirectory()
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let buffer = reader_resolve(root, file, references.path, cache.path, offset) else {
+                guard let buffer = reader_resolve(root, file, references.path, cache.path, offset, decompiling) else {
                     continuation.resume(throwing: ReaderError.message("The definition could not be looked up."))
                     return
                 }

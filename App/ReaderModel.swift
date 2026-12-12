@@ -13,6 +13,12 @@ struct Definition: Decodable, Sendable {
     let offset: Int?
     let message: String?
     let external: ExternalCode?
+    let waiver: DecompilingRequest?
+}
+
+enum DefinitionOutcome: Sendable {
+    case found(ReadingLocation)
+    case needsWaiver(DecompilingRequest)
 }
 
 struct ReadingLocation: Sendable {
@@ -79,19 +85,21 @@ actor SourceReader {
         return ReadingPage(location: location, source: source, highlights: highlights, markdown: markdown)
     }
 
-    func definition(at offset: Int, in file: SourceFile, workspace: SourceWorkspace) async throws -> ReadingLocation {
+    func definition(at offset: Int, in file: SourceFile, workspace: SourceWorkspace) async throws -> DefinitionOutcome {
         guard let position = Int32(exactly: offset) else {
             throw ReaderError.message("There is no source definition at this position.")
         }
         let result = try await PackageDownloads.resolve(
-            root: workspace.root.path, file: workspace.url(of: file).path, offset: position
+            root: workspace.root.path, file: workspace.url(of: file).path, offset: position,
+            decompiling: Decompiling.mode(for: workspace)
         )
+        if let request = result.waiver { return .needsWaiver(request) }
         if let path = result.path, let offset = result.offset {
             if let external = result.external {
-                return ReadingLocation(file: SourceFile(path: path, external: external), offset: offset)
+                return .found(ReadingLocation(file: SourceFile(path: path, external: external), offset: offset))
             }
             if let destination = workspace.files.first(where: { $0.path == path }) {
-                return ReadingLocation(file: destination, offset: offset)
+                return .found(ReadingLocation(file: destination, offset: offset))
             }
         }
         throw ReaderError.message(result.message ?? "There is no source definition at this position.")
@@ -132,6 +140,9 @@ final class ReaderModel {
     private(set) var work: Work?
     private(set) var status: String?
     private(set) var packages = Packages.ready
+    // This repository's answer to the decompiling waiver: nil until it has been asked.
+    private(set) var decompiling: Bool?
+    var waiver: DecompilingWaiver?
     var error: String?
 
     var canGoBack: Bool { !history.isEmpty }
@@ -177,6 +188,7 @@ final class ReaderModel {
         status = nil
         download = nil
         packages = .ready
+        decompiling = nil
     }
 
     func openFolder(_ url: URL) async {
@@ -207,6 +219,7 @@ final class ReaderModel {
     func remove(_ saved: SavedRepository) async {
         await perform(.removing) {
             try await library.remove(saved)
+            Decompiling.forget(saved)
             repositories = try await library.entries()
         }
     }
@@ -271,7 +284,16 @@ final class ReaderModel {
             let source = pane.page.location.file
             let destination: ReadingLocation
             do {
-                destination = try await reader.definition(at: offset, in: source, workspace: workspace)
+                switch try await reader.definition(at: offset, in: source, workspace: workspace) {
+                case .found(let location):
+                    destination = location
+                case .needsWaiver(let request):
+                    waiver = DecompilingWaiver(
+                        repository: workspace.name, assembly: "\(request.assembly) \(request.version)",
+                        offset: offset, pane: pane
+                    )
+                    return
+                }
             } catch {
                 guard case .downloading = packages else { throw error }
                 throw ReaderError.message(
@@ -281,6 +303,18 @@ final class ReaderModel {
             let next = try await reader.read(destination, in: workspace)
             showDestination(next, from: ReadingLocation(file: source, offset: offset))
         }
+    }
+
+    // Records the answer to the waiver and goes where the person was going.
+    func answer(_ waiver: DecompilingWaiver, accepted: Bool) async {
+        allowDecompiling(accepted)
+        await goToDefinition(at: waiver.offset, from: waiver.pane)
+    }
+
+    func allowDecompiling(_ allowed: Bool?) {
+        guard let workspace else { return }
+        Decompiling.record(allowed, for: workspace)
+        decompiling = allowed
     }
 
     func goBack() async {
@@ -369,6 +403,7 @@ final class ReaderModel {
         }
 
         workspace = opened
+        decompiling = Decompiling.answer(for: opened)
         mainPane = next.map { ReadingPane(page: $0, position: ReadingPosition()) }
         closeSplit()
         tree = FileNode.tree(opened.files)
