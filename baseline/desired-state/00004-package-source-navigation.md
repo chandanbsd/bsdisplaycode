@@ -20,9 +20,23 @@ flowchart TB
     Where -->|Yes| File["Open that file"]
     Where -->|"No: .NET, ASP.NET Core, or a package"| Original{"Original source available?"}
     Original -->|Yes| Source["Show original source"]
-    Original -->|No| Decompile{"Can it be decompiled?"}
+    Original -->|No| Decompile{"May it be decompiled?<br/>See Decompiling"}
     Decompile -->|Yes| Decompiled["Show decompiled code"]
     Decompile -->|No| Signatures["Show signatures"]
+```
+
+```mermaid
+flowchart TB
+    Need["Original source is not available"] --> Setting{"Decompile external code<br/>is on in Settings?"}
+    Setting -->|No| Signatures["Show signatures"]
+    Setting -->|Yes| License{"Does the package declare<br/>an open-source license?"}
+    License -->|No| Signatures
+    License -->|Yes| Marked{"Is the assembly marked<br/>not to be decompiled?"}
+    Marked -->|Yes| Signatures
+    Marked -->|No| Waiver{"Has this repository<br/>accepted the waiver?"}
+    Waiver -->|Declined| Signatures
+    Waiver -->|Not asked yet| Ask["Ask, then follow the answer"]
+    Waiver -->|Accepted| Decompiled["Show decompiled code"]
 ```
 
 ### Between projects
@@ -47,6 +61,15 @@ flowchart TB
 - [ ] References inside external code can be followed the same way.
 - [ ] Split View treats a jump into external code like any other definition jump.
 
+### Decompiling
+
+- [ ] Decompiling is never done without the person's say-so. **Settings** has a switch, **Decompile external code**, which is on by default. When it is off, nothing is decompiled and the waiver is never shown.
+- [ ] The first time a repository would need decompiled code, the reader asks for a waiver and waits. The waiver says that the person is responsible for having the license or permission to decompile the libraries the repository uses, and that the app disclaims responsibility for decompiling that breaks a license or a law.
+- [ ] The answer is kept for that repository, whether the repository is cloned or opened from Files. Declining means signatures for that repository and no further asking. The answer can be changed later.
+- [ ] A package is decompiled only when its manifest declares an open-source license, whatever the person accepted. A package with no license, a license file, or a license that is not open source is shown as signatures. When this applies, the waiver is not shown, because nothing would be decompiled.
+- [ ] An assembly marked not to be decompiled is never decompiled.
+- [ ] The reader says why it is showing signatures when the cause is one of the above.
+
 ### Boundaries
 
 - [ ] The app only reads what it downloads. It never runs it.
@@ -54,14 +77,15 @@ flowchart TB
 ### Verification
 
 - [ ] Verify through the running app in an iPad simulator, using a repository with an ASP.NET Core project, class libraries that reference each other indirectly, and a third-party package. Jump between projects and into .NET, ASP.NET Core, and the package. Repeat offline after the downloads finish.
+- [ ] Offline, confirm the waiver appears once, that accepting shows decompiled code, that declining shows signatures and does not ask again, that the setting turns it all off, and that a package without an open-source license shows signatures.
 
 ## Arrival decisions
 
-### D1. Show original source, then decompiled code, then signatures
+### D1. Show original source, then decompiled code when it is allowed, then signatures
 
-Why: original source is what the author wrote, comments included. The two fallbacks let a jump land on something useful when it is not available.
+Why: original source is what the author wrote, comments included. The two fallbacks let a jump land on something useful when it is not available. Decompiled code is allowed only under the conditions in D5 and D6.
 
-Not taken: original source with signatures as the only fallback, because a package without published source would hide its implementation. Decompiled code only, because it loses comments and can differ in names and structure. Signatures only, because they do not show how anything works.
+Not taken: original source with signatures as the only fallback, because a package without published source would hide its implementation. Decompiled code only, because it loses comments and can differ in names and structure. Signatures only, because they do not show how anything works. Decompiling whenever original source is missing and nothing says no (the first version of this decision), because some licenses forbid decompiling and the person had no say. Changed on 2026-12-12.
 
 ### D2. Download packages automatically
 
@@ -80,6 +104,18 @@ Not taken: editing and creating projects, which is outside that need. Running co
 Why: it matches how the app clones repositories, anonymously over HTTPS.
 
 Not taken: private package feeds, because they need sign-in and credential storage.
+
+### D5. Decompiling needs a waiver per repository and a setting
+
+Why: some licenses forbid decompiling, and the person reading the repository is the one who knows what they may do. Visual Studio, the VS Code C# extension (earlier versions) and IntelliJ all ask for the same kind of agreement. Per repository, because each repository brings its own packages and its own reason for reading them. The setting lets someone turn decompiling off everywhere.
+
+Not taken: one waiver for the whole app, because it would cover libraries the person has not seen yet. A setting alone with no waiver, because it carries no acknowledgement. Asking on every jump, because it would make reading unbearable. Changed on 2026-12-12.
+
+### D6. Only packages with an open-source license are decompiled
+
+Why: a waiver puts the responsibility on the person, but the app should not offer what a license plainly may forbid. Microsoft's own .NET library license, for one, forbids decompiling. A package manifest declares its license in a standard way, so the app can read it. In a test repository, 426 of 437 packages declared one.
+
+Not taken: letting the waiver cover every package, which is what the IDEs do and which leaves the app ready to decompile code it has been told nothing about. Asking again for each package without an open-source license, because the person cannot judge a license the reader cannot name. Changed on 2026-12-12.
 
 ## Settles
 
