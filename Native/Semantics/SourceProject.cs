@@ -2,6 +2,8 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
+using NuGet.Frameworks;
+using NuGet.Versioning;
 
 internal sealed class SourceProject
 {
@@ -12,8 +14,12 @@ internal sealed class SourceProject
     private readonly List<string> metadataPaths = [];
     private readonly List<string> usings = [];
     private readonly HashSet<string> frameworkSymbols = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> packages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> centralVersions = new(StringComparer.OrdinalIgnoreCase);
+    private bool referencesAspNet;
     private readonly Dictionary<string, Regex> globs = new(StringComparer.Ordinal);
     private readonly bool sdkProject;
+    private readonly string sdk;
     private readonly string workspaceRoot;
 
     internal string Path { get; }
@@ -24,6 +30,22 @@ internal sealed class SourceProject
     internal bool AllowUnsafe => Enabled(Get("AllowUnsafeBlocks"));
     internal IEnumerable<string> ProjectPaths => projectPaths;
     internal IEnumerable<string> MetadataPaths => metadataPaths;
+    internal bool UsesAspNet => referencesAspNet || IsSdk("Microsoft.NET.Sdk.Web");
+    internal NuGetFramework Framework => NuGetFramework.ParseFolder(Get("TargetFramework", "net10.0"));
+
+    internal IEnumerable<Dependency> Packages
+    {
+        get
+        {
+            foreach (var (id, declared) in packages)
+            {
+                var version = declared.Length > 0 ? declared : centralVersions.GetValueOrDefault(id, "");
+                // With no version to be found, the latest stable one is the best guess.
+                if (VersionRange.TryParse(version.Length > 0 ? version : "*", out var range))
+                    yield return new Dependency(id, range);
+            }
+        }
+    }
     internal IEnumerable<string> Defines =>
         Get("DefineConstants").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Concat(frameworkSymbols).Distinct(StringComparer.Ordinal).Where(SyntaxFacts.IsValidIdentifier);
@@ -34,17 +56,27 @@ internal sealed class SourceProject
         {
             IEnumerable<string> imports = usings;
             if (Enabled(Get("ImplicitUsings")))
+            {
                 imports = imports.Concat(["System", "System.Collections.Generic", "System.IO", "System.Linq",
                     "System.Net.Http", "System.Threading", "System.Threading.Tasks"]);
+                if (IsSdk("Microsoft.NET.Sdk.Web"))
+                    imports = imports.Concat(["System.Net.Http.Json", "Microsoft.AspNetCore.Builder",
+                        "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Http", "Microsoft.AspNetCore.Routing"]);
+                if (IsSdk("Microsoft.NET.Sdk.Web") || IsSdk("Microsoft.NET.Sdk.Worker"))
+                    imports = imports.Concat(["Microsoft.Extensions.Configuration",
+                        "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Hosting",
+                        "Microsoft.Extensions.Logging"]);
+            }
             return string.Join("\n", imports.Distinct(StringComparer.Ordinal).Select(name => $"global using {name};"));
         }
     }
 
-    private SourceProject(string path, string workspaceRoot, bool sdkProject)
+    private SourceProject(string path, string workspaceRoot, bool sdkProject, string sdk)
     {
         Path = path;
         this.workspaceRoot = workspaceRoot;
         this.sdkProject = sdkProject;
+        this.sdk = sdk;
         properties["Configuration"] = "Debug";
         properties["Platform"] = "AnyCPU";
         properties["MSBuildProjectDirectory"] = Directory;
@@ -55,13 +87,23 @@ internal sealed class SourceProject
     internal static SourceProject Read(string path, string root)
     {
         var document = Load(path);
-        var project = new SourceProject(path, root, document.Attribute("Sdk") != null || document.Elements().Any(element => element.Name.LocalName == "Sdk"));
+        var sdkElement = document.Elements().FirstOrDefault(element => element.Name.LocalName == "Sdk");
+        var sdk = (string?)document.Attribute("Sdk") ?? (string?)sdkElement?.Attribute("Name") ?? "";
+        var project = new SourceProject(path, root, document.Attribute("Sdk") != null || sdkElement != null, sdk);
         if (project.FindDirectoryBuildFile("Directory.Build.props") is { } props)
             project.Evaluate(Load(props), props, propertiesOnly: true);
         project.Evaluate(document, path, propertiesOnly: true);
         project.ChooseFramework();
         if (project.FindDirectoryBuildFile("Directory.Build.props") is { } sharedProps)
             project.Evaluate(Load(sharedProps), sharedProps, propertiesOnly: true);
+        if (project.FindDirectoryBuildFile("Directory.Packages.props") is { } central)
+        {
+            var versions = Load(central);
+            project.Evaluate(versions, central, propertiesOnly: true);
+            project.Evaluate(versions, central, propertiesOnly: false);
+        }
+        if (project.FindDirectoryBuildFile("Directory.Build.props") is { } itemProps)
+            project.Evaluate(Load(itemProps), itemProps, propertiesOnly: false);
         project.Evaluate(document, path, propertiesOnly: false);
         if (project.FindDirectoryBuildFile("Directory.Build.targets") is { } targets)
             project.Evaluate(Load(targets), targets, propertiesOnly: false);
@@ -80,7 +122,7 @@ internal sealed class SourceProject
                 .Any(pattern => Matches(pattern.Replace('\\', '/'), relative));
     }
 
-    private void Evaluate(XElement document, string source, bool propertiesOnly)
+    private void Evaluate(XElement document, string source, bool propertiesOnly, int depth = 0)
     {
         var previous = Get("MSBuildThisFileDirectory");
         properties["MSBuildThisFileDirectory"] = System.IO.Path.GetDirectoryName(source)! + System.IO.Path.DirectorySeparatorChar;
@@ -97,6 +139,13 @@ internal sealed class SourceProject
                 else if (!propertiesOnly && group.Name.LocalName == "ItemGroup")
                 {
                     foreach (var item in group.Elements().Where(Applies)) AddItem(item);
+                }
+                else if (group.Name.LocalName == "Import" && depth < 8 && (string?)group.Attribute("Project") is { } project)
+                {
+                    var imported = System.IO.Path.GetFullPath(
+                        Expand(project).Replace('\\', '/'), System.IO.Path.GetDirectoryName(source)!);
+                    if (SourceWorkspace.IsWorkspaceFile(workspaceRoot, imported))
+                        Evaluate(Load(imported), imported, propertiesOnly, depth + 1);
                 }
             }
         }
@@ -123,6 +172,25 @@ internal sealed class SourceProject
                         projectPaths.Add(System.IO.Path.GetFullPath(reference, Directory));
                 }
                 break;
+            case "PackageReference":
+                foreach (var id in Names(include.Length > 0 ? include : Expand((string?)item.Attribute("Update") ?? "")))
+                {
+                    var version = Metadata(item, "VersionOverride") ?? Metadata(item, "Version");
+                    if (include.Length > 0) packages[id] = version ?? packages.GetValueOrDefault(id, "");
+                    else if (version != null && packages.ContainsKey(id)) packages[id] = version;
+                }
+                foreach (var id in Names(Expand((string?)item.Attribute("Remove") ?? ""))) packages.Remove(id);
+                break;
+            case "GlobalPackageReference":
+                foreach (var id in Names(include)) packages[id] = Metadata(item, "Version") ?? "";
+                break;
+            case "PackageVersion":
+                foreach (var id in Names(include)) centralVersions[id] = Metadata(item, "Version") ?? "";
+                break;
+            case "FrameworkReference":
+                if (Names(include).Contains("Microsoft.AspNetCore.App", StringComparer.OrdinalIgnoreCase))
+                    referencesAspNet = true;
+                break;
             case "Reference":
                 if (item.Elements().FirstOrDefault(element => element.Name.LocalName == "HintPath" && Applies(element)) is { } hint)
                     metadataPaths.Add(System.IO.Path.GetFullPath(Expand(hint.Value.Trim()).Replace('\\', '/'), Directory));
@@ -137,6 +205,19 @@ internal sealed class SourceProject
                 break;
         }
     }
+
+    private string? Metadata(XElement item, string name)
+    {
+        var value = (string?)item.Attribute(name) ??
+            item.Elements().FirstOrDefault(element => element.Name.LocalName == name && Applies(element))?.Value;
+        return value == null ? null : Expand(value.Trim());
+    }
+
+    private bool IsSdk(string name) => sdk.Split(';').Any(entry =>
+        entry.Split('/')[0].Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private static string[] Names(string value) =>
+        value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private void ChooseFramework()
     {

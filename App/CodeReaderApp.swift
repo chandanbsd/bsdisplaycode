@@ -14,12 +14,14 @@ struct ReaderScreen: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
+    @AppStorage(Decompiling.settingKey) private var decompilesExternalCode = true
     @State private var model = ReaderModel()
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @State private var importingFolder = false
     @State private var showingClone = false
     @State private var showingBranches = false
+    @State private var showingFailures = false
     @State private var cloneURL = ""
     @State private var removing: SavedRepository?
     @State private var orientation = UIInterfaceOrientation.unknown
@@ -34,7 +36,8 @@ struct ReaderScreen: View {
                 .navigationTitle(model.workspace?.name ?? "Code Reader")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        decompilingMenu
                         themeMenu
                     }
                     if model.workspace != nil {
@@ -101,6 +104,21 @@ struct ReaderScreen: View {
             Button("Cancel", role: .cancel) { removing = nil }
         } message: { saved in
             Text("The downloaded copy of \(saved.name) will be removed from this iPad.")
+        }
+        .alert("Decompile Libraries?", isPresented: Binding(
+            get: { model.waiver != nil },
+            set: { if !$0 { model.waiver = nil } }
+        ), presenting: model.waiver) { waiver in
+            Button("I Accept") {
+                model.waiver = nil
+                Task { await model.answer(waiver, accepted: true) }
+            }
+            Button("Don't Decompile", role: .cancel) {
+                model.waiver = nil
+                Task { await model.answer(waiver, accepted: false) }
+            }
+        } message: { waiver in
+            Text(Decompiling.waiverText(for: waiver))
         }
         .task { await model.loadLibrary() }
         .onChange(of: themeChoice, initial: true) { _, choice in
@@ -217,19 +235,81 @@ struct ReaderScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let work = model.work {
-                HStack(spacing: 9) {
-                    ProgressView().controlSize(.small)
-                    Text(work.rawValue)
+            VStack(spacing: 0) {
+                if let work = model.work {
+                    statusCapsule {
+                        ProgressView().controlSize(.small)
+                        Text(work.rawValue)
+                    }
                 }
-                .font(.footnote)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 9)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 12)
-                .accessibilityElement(children: .combine)
+                packageStatus
             }
         }
+    }
+
+    @ViewBuilder
+    private var packageStatus: some View {
+        switch model.packages {
+        case .downloading(let finished, let total) where total > 0:
+            statusCapsule {
+                ProgressView().controlSize(.small)
+                Text("Downloading packages \(finished) of \(total)")
+                    .monospacedDigit()
+            }
+        case .incomplete(let failures):
+            Button {
+                showingFailures = true
+            } label: {
+                statusCapsule {
+                    Image(systemName: "exclamationmark.triangle")
+                    Text(failures.count == 1 ? "1 download failed" : "\(failures.count) downloads failed")
+                }
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showingFailures) {
+                failureList(failures)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func statusCapsule(@ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 9, content: content)
+            .font(.footnote)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, 12)
+            .accessibilityElement(children: .combine)
+    }
+
+    private func failureList(_ failures: [PackageDownloads.Failure]) -> some View {
+        NavigationStack {
+            List(failures) { failure in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(failure.name)
+                    Text(failure.reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .navigationTitle("Not Downloaded")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { showingFailures = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Try Again") {
+                        showingFailures = false
+                        model.downloadPackages()
+                    }
+                }
+            }
+        }
+        .frame(idealWidth: 380, idealHeight: 340)
     }
 
     private func readingArea(_ main: ReadingPane) -> some View {
@@ -318,14 +398,19 @@ struct ReaderScreen: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 if isMain { Text("Main").fontWeight(.semibold) }
-                if !page.location.file.folder.isEmpty {
-                    Text(page.location.file.folder)
-                }
-                if let repository = model.workspace?.repository {
-                    Text(repository.revision.prefix(7))
-                        .fontDesign(.monospaced)
-                        .accessibilityLabel("Commit \(repository.revision.prefix(7))")
-                    if let status = model.status { Text(status) }
+                if let external = page.location.file.external {
+                    Text(external.title).fontWeight(.semibold)
+                    Text("\(external.assembly) \(external.version)")
+                } else {
+                    if !page.location.file.folder.isEmpty {
+                        Text(page.location.file.folder)
+                    }
+                    if let repository = model.workspace?.repository {
+                        Text(repository.revision.prefix(7))
+                            .fontDesign(.monospaced)
+                            .accessibilityLabel("Commit \(repository.revision.prefix(7))")
+                        if let status = model.status { Text(status) }
+                    }
                 }
             }
             .font(.caption)
@@ -467,6 +552,25 @@ struct ReaderScreen: View {
                         }
                     }
                     .disabled(cloneURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private var decompilingMenu: some View {
+        Menu("Decompiling", systemImage: "curlybraces") {
+            Toggle("Decompile External Code", isOn: $decompilesExternalCode)
+            if let workspace = model.workspace {
+                Section(workspace.repository != nil ? "This Repository" : "This Folder") {
+                    Picker("Decompiling", selection: Binding(
+                        get: { model.decompiling },
+                        set: { model.allowDecompiling($0) }
+                    )) {
+                        Text("Ask Before Decompiling").tag(Bool?.none)
+                        Text("Allowed").tag(Bool?.some(true))
+                        Text("Not Allowed").tag(Bool?.some(false))
+                    }
+                    .pickerStyle(.inline)
                 }
             }
         }

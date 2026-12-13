@@ -116,10 +116,19 @@ if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" 
         echo "The .NET 10 reference assemblies are needed for C# project analysis." >&2
         exit 1
     fi
+    web_assembly="$(find "$ref_root/Microsoft.AspNetCore.App.Ref" "$global_packages/microsoft.aspnetcore.app.ref" \
+        -path '*/ref/net10.0/Microsoft.AspNetCore.dll' -print 2>/dev/null | sort | tail -1 || true)"
+    if [[ -z "$web_assembly" ]]; then
+        echo "The ASP.NET Core 10 reference assemblies are needed for C# project analysis." >&2
+        exit 1
+    fi
     resource_dir="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-    mkdir -p "$resource_dir/DotNetReference"
+    mkdir -p "$resource_dir/DotNetReference/AspNetCore"
     rsync -a --delete --delete-excluded --include='*.dll' --exclude='*' \
         "$(dirname "$reference_assembly")/" "$resource_dir/DotNetReference/"
+    mkdir -p "$resource_dir/DotNetReference/AspNetCore"
+    rsync -a --delete --delete-excluded --include='*.dll' --exclude='*' \
+        "$(dirname "$web_assembly")/" "$resource_dir/DotNetReference/AspNetCore/"
     cp "$sources/libgit2-$git_version/COPYING" "$resource_dir/libgit2-license.txt"
     cp "$sources/cmark-gfm-$markdown_version/COPYING" "$resource_dir/cmark-gfm-license.txt"
 fi

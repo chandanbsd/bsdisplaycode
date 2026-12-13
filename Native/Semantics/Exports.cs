@@ -33,12 +33,20 @@ internal static class Exports
     }
 
     [UnmanagedCallersOnly(EntryPoint = "reader_resolve")]
-    internal static nint Resolve(nint root, nint file, nint framework, int offset)
+    internal static nint Resolve(nint root, nint file, nint framework, nint cache, int offset, int decompile)
     {
         try
         {
-            var workspace = new SourceWorkspace(Read(root), Read(framework));
-            var result = workspace.FindDefinition(Read(file), offset);
+            var store = new PackageStore(Path.GetFullPath(Read(cache)));
+            var path = Path.GetFullPath(Read(file));
+            var references = Read(framework);
+            var decompiling = decompile == (int)Decompiling.Allowed ? Decompiling.Allowed
+                : decompile == (int)Decompiling.Ask ? Decompiling.Ask : Decompiling.Never;
+            var result = path.StartsWith(Path.Combine(store.Cache, "sources") + "/", StringComparison.Ordinal)
+                ? ExternalSource.Follow(path, offset,
+                    [.. SourceWorkspace.References(references),
+                     .. SourceWorkspace.References(Path.Combine(references, "AspNetCore"))], store, decompiling)
+                : new SourceWorkspace(Read(root), references, store).FindDefinition(path, offset, decompiling);
             return Json(writer =>
             {
                 writer.WriteStartObject();
@@ -46,7 +54,28 @@ internal static class Exports
                 {
                     writer.WriteString("path", definition.Path);
                     writer.WriteNumber("offset", definition.Offset);
+                    if (definition.External is { } external)
+                    {
+                        writer.WriteStartObject("external");
+                        writer.WriteString("kind", external.Kind);
+                        writer.WriteString("assembly", external.Assembly);
+                        writer.WriteString("version", external.Version);
+                        if (external.Reason != null) writer.WriteString("reason", external.Reason);
+                        writer.WriteEndObject();
+                    }
                 }
+                writer.WriteEndObject();
+            });
+        }
+        catch (DecompilingNotAsked ask)
+        {
+            return Json(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteStartObject("waiver");
+                writer.WriteString("assembly", ask.Assembly);
+                writer.WriteString("version", ask.Version);
+                writer.WriteEndObject();
                 writer.WriteEndObject();
             });
         }
@@ -57,6 +86,35 @@ internal static class Exports
         catch (Exception)
         {
             return Message("The project's source or reference information could not be read.");
+        }
+    }
+
+    // Blocks until every download has finished or failed. Progress arrives on other threads.
+    [UnmanagedCallersOnly(EntryPoint = "reader_restore")]
+    internal static unsafe nint RestorePackages(
+        nint root, nint framework, nint cache, delegate* unmanaged<nint, int, int, void> progress, nint context)
+    {
+        try
+        {
+            var report = (nint)progress;
+            var failures = Restore.Run(Read(root), Read(framework), new PackageStore(Path.GetFullPath(Read(cache))),
+                (finished, total) => ((delegate* unmanaged<nint, int, int, void>)report)(context, finished, total));
+            return Json(writer =>
+            {
+                writer.WriteStartArray();
+                foreach (var (name, reason) in failures.OrderBy(failure => failure.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", name);
+                    writer.WriteString("reason", reason);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            });
+        }
+        catch (Exception)
+        {
+            return Marshal.StringToCoTaskMemUTF8("""[{"name":"Packages","reason":"They could not be downloaded."}]""");
         }
     }
 
