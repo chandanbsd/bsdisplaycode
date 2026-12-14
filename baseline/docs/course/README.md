@@ -9,3 +9,5 @@ covers: the user outcomes that connect the iPad reading interface to the native 
 4. [Read Markdown](04-read-markdown.md) in Rendered or Source and follow document links.
 5. [Choose a reader theme](05-choose-a-reader-theme.md) and read C# in its colors.
 6. [Read two files in Split View](06-read-in-split-view.md) and keep one document available while following links in the other pane.
+7. [Download what a workspace needs](07-download-what-a-workspace-needs.md), the .NET packs and NuGet packages behind its C# projects.
+8. [Read code from .NET and packages](08-read-library-code.md) as original source, decompiled code or signatures.
