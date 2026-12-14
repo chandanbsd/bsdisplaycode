@@ -30,4 +30,4 @@ flowchart LR
 
 ## Limits today
 
-Folder selection lasts for the current workspace. The Downloaded list contains Git repositories. Project settings and assemblies can inform C# lookup, and the sidebar is reserved for supported reading formats. [Open a Files folder](../course/01-open-a-files-folder.md)
+Opening a folder with C# files also starts a [package download](package-downloads.md). Folder selection lasts for the current workspace. The Downloaded list contains Git repositories. Project settings and assemblies can inform C# lookup, and the sidebar is reserved for supported reading formats. [Open a Files folder](../course/01-open-a-files-folder.md)
