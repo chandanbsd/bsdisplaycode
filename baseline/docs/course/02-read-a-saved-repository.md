@@ -44,7 +44,7 @@ The branch list may contain a mix of fetched refs and saved branches. Saving a s
    ```
 
    [C fetch options](../../../Native/Git/ReaderGit.c), [repository library](../../../App/RepositoryLibrary.swift)
-5. On a branch switch or changed Pull, the model rebuilds the tree, closes Split View and clears both histories. It opens the file from the main pane if the path still exists, otherwise it opens the root README or first supported file. A same-revision Pull shows **Up to date** and keeps the reading panes. A confirmed **Remove** from the library deletes the UUID directory. [Reader model](../../../App/ReaderModel.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift), [repository library](../../../App/RepositoryLibrary.swift)
+5. On a branch switch or changed Pull, the model rebuilds the tree, closes Split View and clears both histories. It opens the file from the main pane if the path still exists, otherwise it opens the root README or first supported file. A same-revision Pull shows **Up to date** and keeps the reading panes. Each of these opens, and the same-revision Pull, also starts the [package download](07-download-what-a-workspace-needs.md). A confirmed **Remove** from the library deletes the UUID directory and the repository's decompiling answer, and leaves the shared package cache. [Reader model](../../../App/ReaderModel.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift), [repository library](../../../App/RepositoryLibrary.swift)
 
 ## Alternatives and why this one
 

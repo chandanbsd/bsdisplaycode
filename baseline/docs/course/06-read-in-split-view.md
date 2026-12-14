@@ -14,7 +14,7 @@ flowchart LR
     Second -->|Close Split View| Main[Keep the main pane]
 ```
 
-Split View fits inside the detail column of the sidebar navigation. The two panes read from the same workspace and keep independent positions. [Architecture flow](../architecture/README.md#read-in-split-view)
+Split View fits inside the detail column of the sidebar navigation. The two panes belong to the same workspace and keep independent positions. Either can also show [library code](08-read-library-code.md) reached from it. [Architecture flow](../architecture/README.md#read-in-split-view)
 
 ## Walkthrough
 
