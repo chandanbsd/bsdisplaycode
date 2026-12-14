@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Brace bull. Colors are the Sublime (Monokai) reader theme. -->
+  <rect width="1024" height="1024" fill="#272822"/>
+
+  <!-- Braces -->
+  <g fill="none" stroke="#f92672" stroke-width="70" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M232 176C152 176 130 214 130 290V414C130 470 102 512 50 512C102 512 130 554 130 610V734C130 810 152 848 232 848"/>
+    <path d="M792 176C872 176 894 214 894 290V414C894 470 922 512 974 512C922 512 894 554 894 610V734C894 810 872 848 792 848"/>
+  </g>
+
+  <!-- Bull -->
+  <g transform="translate(512 512) scale(.74) translate(-512 -540)">
+    <!-- Horns -->
+    <path d="M636 352C752 340 814 270 802 150C926 234 940 446 690 466Z" fill="#e6db74"/>
+    <path d="M388 352C272 340 210 270 222 150C98 234 84 446 334 466Z" fill="#e6db74"/>
+    <!-- Ears -->
+    <g transform="rotate(22 236 500)">
+      <ellipse cx="236" cy="500" rx="104" ry="52" fill="#f8f8f2"/>
+      <ellipse cx="236" cy="500" rx="58" ry="24" fill="#ae81ff"/>
+    </g>
+    <g transform="rotate(-22 788 500)">
+      <ellipse cx="788" cy="500" rx="104" ry="52" fill="#f8f8f2"/>
+      <ellipse cx="788" cy="500" rx="58" ry="24" fill="#ae81ff"/>
+    </g>
+    <!-- Head, muzzle, eyes and nostrils -->
+    <path d="M292 370C354 288 670 288 732 370C780 444 726 610 690 700H334C298 610 244 444 292 370Z" fill="#f8f8f2"/>
+    <ellipse cx="512" cy="728" rx="224" ry="150" fill="#ae81ff"/>
+    <g fill="#272822">
+      <circle cx="410" cy="490" r="36"/>
+      <circle cx="614" cy="490" r="36"/>
+      <ellipse cx="434" cy="716" rx="28" ry="42"/>
+      <ellipse cx="590" cy="716" rx="28" ry="42"/>
+    </g>
+    <!-- Nose ring -->
+    <path d="M448 846C448 948 576 948 576 846" fill="none" stroke="#e6db74" stroke-width="32" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -3,6 +3,12 @@ level: renders
 
 The app is built from standard SwiftUI and UIKit components with system styling. The code page has three themes taken from editors readers know, and rendered Markdown has a few colors of its own. See [the render](renders/code-themes.html).
 
+## Icon
+
+The brace bull: a bull's head between curly braces, a play on "BS". It is the app icon, on the Home Screen and the App Store, in light and dark appearance. The source is [`assets/logo/app-icon.svg`](../../assets/logo/app-icon.svg).
+
+It uses the Sublime (Monokai) colors: background `#272822`, braces `#F92672`, head `#F8F8F2`, muzzle and inner ears `#AE81FF`, horns and nose ring `#E6DB74`.
+
 ## Themes
 
 The reader offers four choices. System is the default.
