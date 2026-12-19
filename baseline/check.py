@@ -1,4 +1,4 @@
-# baseline version=0.3.0 sha256=fd5bb083ce979a25b5eb1f2e76f07c936c7692c3a7a5c61bc017c54507868872
+# baseline version=0.4.0 sha256=de982f20e511a45e79e827b44cbba537b621c6a23c31d2bfecbf2dbc3e8c7e3a
 """The baseline check. CI runs it over baseline/ and nothing else.
 
 Usage: python3 baseline/check.py [repo] [--no-render]
@@ -6,6 +6,8 @@ It reads only the state of baseline/ and never asks who wrote what. With no base
 It fails when a document that exists lacks a required section, a Mermaid block is malformed or does not render,
 a link between baseline documents does not resolve, or an empty-family flag stands for a family that is neither
 in documents_skipped nor written, or when flow in baseline.yml is neither auto nor explicit.
+It also fails when baseline/design-system/ lacks its README.md, a design README in it says no level: of
+guidelines, renders or storybook, or a design of level renders holds no file in its renders/.
 A needed family that is not written yet is only a notice.
 Mermaid blocks are rendered when mmdc is on the PATH; otherwise they are checked for form and a notice says so.
 Exit codes: 0 passed, 1 failed, 2 the repository is not a directory.
@@ -25,6 +27,7 @@ from urllib.parse import unquote
 
 FAMILIES = ("readme", "architecture", "course", "features", "deployment", "reference")
 FLOWS = ("auto", "explicit")
+LEVELS = ("guidelines", "renders", "storybook")  # of a design README
 
 # family -> (glob under baseline/docs, paths the glob leaves out, the exact headings a document there must have)
 REQUIRED = {
@@ -62,6 +65,8 @@ FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*(.*)$")
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 LINK_RE = re.compile(r"!?\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+LEVEL_RE = re.compile(r"^level:[ \t]*(.*?)[ \t]*$", re.M)
+COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
 
 class Block:
@@ -128,6 +133,41 @@ def read_flow(text: str) -> Optional[str]:
     """The value of flow in baseline.yml, or None when the key is missing (which means auto)."""
     match = re.search(r"^flow:[ \t]*(.*?)[ \t]*(?:#.*)?$", text, re.M)
     return match.group(1).strip("'\"") if match else None
+
+
+def read_level(text: str) -> Optional[str]:
+    """The value of the first level: line outside code and comments, or None."""
+    prose, _blocks = scan(text)
+    found = LEVEL_RE.search(COMMENT_RE.sub("", "\n".join(line for _, line in prose)))
+    return found.group(1) if found else None
+
+
+def holds_a_file(folder: Path) -> bool:
+    """Whether the folder holds a file at any depth. Hidden files such as .gitkeep do not count."""
+    return any(
+        path.is_file() and not any(part.startswith(".") for part in path.relative_to(folder).parts)
+        for path in folder.rglob("*")
+    )
+
+
+def check_design_system(repo: Path, folder: Path, errors: List[str]) -> None:
+    """The root README, and for it and each frontend's own README a level and what that level asks for."""
+    root = folder / "README.md"
+    if not root.is_file():
+        errors.append("%s: missing; a design system starts with this file" % root.relative_to(repo).as_posix())
+    own = sorted(path for path in folder.glob("*/README.md") if path.parent.name != "renders")
+    for path in [root] + own:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(repo).as_posix()
+        level = read_level(read(path))
+        renders = path.parent / "renders"
+        if level is None:
+            errors.append("%s: no level: line; it takes one of %s" % (rel, ", ".join(LEVELS)))
+        elif level not in LEVELS:
+            errors.append("%s: level must be one of %s, not %r" % (rel, ", ".join(LEVELS), level))
+        elif level == "renders" and not holds_a_file(renders):
+            errors.append("%s: level is renders but %s/ holds no file" % (rel, renders.relative_to(repo).as_posix()))
 
 
 def mermaid_problem(body: List[str]) -> Optional[str]:
@@ -252,6 +292,10 @@ def check(repo: Path, do_render: bool) -> Tuple[List[str], List[str]]:
     for family in FAMILIES:
         if family not in skipped and family not in written:
             notices.append("not yet documented: %s" % family)
+
+    design = base / "design-system"
+    if design.is_dir():
+        check_design_system(repo, design, errors)
 
     base_norm = Path(os.path.normpath(str(base)))
     to_render: List[Tuple[str, Block]] = []
