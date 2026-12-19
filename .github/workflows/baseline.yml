@@ -1,4 +1,4 @@
-# baseline version=0.3.0 sha256=9a790ce560a64dce25d7b7357c136c283138f93716abbcc385c2b29c411568fe
+# baseline version=0.4.0 sha256=9a790ce560a64dce25d7b7357c136c283138f93716abbcc385c2b29c411568fe
 # Owned by the baseline and replaced on update. It runs baseline/check.py on every pull request.
 name: baseline check
 
