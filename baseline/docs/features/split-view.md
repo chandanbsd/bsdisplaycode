@@ -33,4 +33,4 @@ A failed C# lookup, unreadable file or unavailable Markdown link shows an alert 
 
 ## Limits today
 
-Both panes read from the same workspace. Opening another workspace, switching branches or pulling a changed revision returns to a single pane. [Split View walkthrough](../course/06-read-in-split-view.md)
+Both panes belong to the same workspace, though either can show [library code](library-code.md) reached from it. Opening another workspace, switching branches or pulling a changed revision returns to a single pane. [Split View walkthrough](../course/06-read-in-split-view.md)
