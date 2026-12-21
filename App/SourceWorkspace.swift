@@ -1,4 +1,5 @@
 import Foundation
+import ReaderIntelligence
 
 final class FolderAccess: @unchecked Sendable {
     let url: URL
@@ -47,7 +48,10 @@ struct SourceFile: Identifiable, Hashable, Sendable {
     var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
     var folder: String { (path as NSString).deletingLastPathComponent }
-    var isCSharp: Bool { (name as NSString).pathExtension.lowercased() == "cs" }
+    var language: LanguageDescriptor? { LanguageRegistry.builtIn.descriptor(forPath: path) }
+    var isCSharp: Bool { language?.id == .csharp }
+    var isMarkdown: Bool { language?.isMarkdown ?? false }
+    var isCodeView: Bool { !isMarkdown }
 }
 
 struct FileNode: Identifiable {
@@ -102,28 +106,40 @@ struct SourceWorkspace: Sendable {
         files.first { $0.path.lowercased() == "readme.md" } ?? files.first
     }
 
-    static func read(_ root: URL, origin: Origin) throws -> Self {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+    static func read(_ root: URL, origin: Origin, registry: LanguageRegistry = .builtIn) throws -> Self {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]
         guard let contents = FileManager.default.enumerator(
-            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ) else {
             throw ReaderError.message("This folder could not be opened.")
         }
 
         let prefix = root.standardizedFileURL.path + "/"
-        let formats: Set<String> = ["cs", "md", "markdown"]
-        let excluded: Set<String> = ["bin", "obj", "node_modules"]
         var files: [SourceFile] = []
 
         for case let item as URL in contents {
             guard let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
-            if values.isSymbolicLink == true || (values.isDirectory == true && excluded.contains(item.lastPathComponent)) {
+            if values.isSymbolicLink == true {
                 contents.skipDescendants()
                 continue
             }
-            if values.isRegularFile == true, formats.contains(item.pathExtension.lowercased()),
-               item.standardizedFileURL.path.hasPrefix(prefix) {
-                files.append(SourceFile(path: String(item.standardizedFileURL.path.dropFirst(prefix.count))))
+            if values.isDirectory == true {
+                let dirName = item.lastPathComponent
+                if LanguageRegistry.excludedDirectoryNames.contains(dirName) {
+                    contents.skipDescendants()
+                    continue
+                }
+                if values.isPackage == true && !LanguageRegistry.isReadablePackage(name: dirName) {
+                    contents.skipDescendants()
+                    continue
+                }
+                continue
+            }
+            if values.isRegularFile == true, item.standardizedFileURL.path.hasPrefix(prefix) {
+                let relative = String(item.standardizedFileURL.path.dropFirst(prefix.count))
+                if registry.isReadableWorkspaceFile(relativePath: relative) {
+                    files.append(SourceFile(path: relative))
+                }
             }
         }
 

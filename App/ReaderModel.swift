@@ -69,7 +69,7 @@ actor SourceReader {
                 highlights = []
             }
             markdown = nil
-        } else {
+        } else if location.file.isMarkdown {
             highlights = []
             if let buffer = reader_markdown(source) {
                 defer { reader_dispose(buffer) }
@@ -80,6 +80,9 @@ actor SourceReader {
             if let fragment = location.fragment, markdown?.anchors.contains(fragment) != true {
                 throw ReaderError.message("The Markdown heading is unavailable.")
             }
+        } else {
+            highlights = []
+            markdown = nil
         }
 
         return ReadingPage(location: location, source: source, highlights: highlights, markdown: markdown)
@@ -272,7 +275,7 @@ final class ReaderModel {
             if isSplit { error = "The Markdown link points to a file outside the available workspace." }
             return
         }
-        let fragment = isSplit && !target.isCSharp
+        let fragment = isSplit && target.isMarkdown
             ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.fragment
             : nil
         await openFile(target, fragment: fragment)
@@ -282,6 +285,7 @@ final class ReaderModel {
         guard let workspace, isVisible(pane.id) else { return }
         await perform(.finding) {
             let source = pane.page.location.file
+            guard source.isCSharp else { return }
             let destination: ReadingLocation
             do {
                 switch try await reader.definition(at: offset, in: source, workspace: workspace) {
