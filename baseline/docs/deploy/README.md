@@ -18,7 +18,7 @@ flowchart LR
     Online -->|HTTPS at runtime| Device
 ```
 
-The Xcode project packages the runtime in one application bundle, shown on the iPad as **BS Display Code**. The bundle contains the dynamically loaded `ReaderSemantics.framework`, .NET 10 and ASP.NET Core 10 reference assemblies, the app icon, the privacy manifest and the license texts of libgit2 and cmark-gfm. The build script copies no license text for the NuGet libraries compiled into the framework. The C libraries are linked statically. Saved repositories and downloaded packages sit in the app container, and there is no backend. [Xcode build settings](../../../BuildSettings.xcconfig), [native build script](../../../Scripts/build-native.sh), [privacy manifest](../../../App/PrivacyInfo.xcprivacy)
+The Xcode project packages the runtime in one application bundle, shown on the iPad as **BS Display Code**. The app links the local Swift package `Packages/ReaderIntelligence`, statically links libgit2 and cmark-gfm, and embeds `ReaderSemantics.framework`. The bundle resources hold the .NET 10 and ASP.NET Core 10 reference assemblies, the app icon, the privacy manifest, the project license and notices (`LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.md`), and the upstream license texts of libgit2 and cmark-gfm (`libgit2-license.txt`, `cmark-gfm-license.txt`). The build script does not copy individual upstream license files for each NuGet package compiled into the framework. Saved repositories, non-C# workspace indexes, user-imported rule packs, and downloaded packages sit in the app container, and there is no backend. [Xcode build settings](../../../BuildSettings.xcconfig), [native build script](../../../Scripts/build-native.sh), [privacy manifest](../../../App/PrivacyInfo.xcprivacy), [third-party notices](../../../THIRD_PARTY_NOTICES.md)
 
 ## Environments
 
@@ -27,16 +27,18 @@ The Xcode project packages the runtime in one application bundle, shown on the i
 | Local iPad simulator | Run and debug the app using Xcode's iOS Simulator SDK. | Shared scheme uses Debug for launch. The build script supports `iossimulator-arm64` and `iossimulator-x64`. |
 | Local device SDK build | Produce an arm64 build for iPadOS. | Build using the `iphoneos` SDK. The native framework uses `ios-arm64`. Installation to an iPad requires a signed build. |
 | Archive | Produce a Release archive from Xcode. | The shared scheme archives with Release. The build script adds the framework's dSYM to the archive. |
+| Local Swift package tests | Verify `ReaderIntelligence` lexers, indexers, parsers, rule engine, and 500-file benchmark without Xcode. | Swift 6 package targeting `.iOS(.v18)` and `.macOS(.v15)`, zero external dependencies. |
+| Local license check | Verify Apache 2.0 `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and `THIRD_PARTY_INVENTORY.json` against build manifests. | Python 3 standard library (`Scripts/check-licenses.py` and `Scripts/test_check_licenses.py`). |
 | GitHub Actions | Validate the baseline, including Mermaid rendering. | Ubuntu with Python 3.12 and Node 22, on pull requests and pushes to `main` or `master`. |
 
-The tracked workflow runs baseline checks. The repository has no configured app upload, distribution channel or backend environment. [Xcode scheme](../../../BSDisplayCode.xcodeproj/xcshareddata/xcschemes/BSDisplayCode.xcscheme), [native build script](../../../Scripts/build-native.sh), [baseline workflow](../../../.github/workflows/baseline.yml)
+The tracked workflow runs baseline checks only. `ReaderIntelligence` tests and license checks are run locally. The repository has no configured app upload, distribution channel or backend environment. [Xcode scheme](../../../BSDisplayCode.xcodeproj/xcshareddata/xcschemes/BSDisplayCode.xcscheme), [ReaderIntelligence manifest](../../../Packages/ReaderIntelligence/Package.swift), [license check script](../../../Scripts/check-licenses.py), [native build script](../../../Scripts/build-native.sh), [baseline workflow](../../../.github/workflows/baseline.yml)
 
 ## Configuration and secrets
 
 | Setting | Purpose | Default | Where set | Secret |
 | --- | --- | --- | --- | --- |
 | `PRODUCT_NAME`, `PRODUCT_BUNDLE_IDENTIFIER` | Bundle filename and identity | `BSDisplayCode`, `com.chandanbsd.bsdisplaycode` | `BuildSettings.xcconfig` | No |
-| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | App and embedded framework versions | `0.0.1`, `1` | `BuildSettings.xcconfig` | No |
+| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | App and embedded framework versions | `0.0.1`, `7` | `BuildSettings.xcconfig` | No |
 | `INFOPLIST_FILE`, `GENERATE_INFOPLIST_FILE`, `INFOPLIST_KEY_…` | Bundle info, display name, opening documents in place, and generated scene and launch entries | `AppInfo.plist`; display name `BS Display Code`; generation and the listed entries are enabled | `BuildSettings.xcconfig` | No |
 | `ASSETCATALOG_COMPILER_APPICON_NAME` | App icon set in the asset catalog | `AppIcon` | `BuildSettings.xcconfig` | No |
 | `UIFileSharingEnabled`, `UISupportedInterfaceOrientations~ipad` | Files sharing and supported iPad orientations | Enabled; both portrait and both landscape orientations | `AppInfo.plist` | No |
@@ -52,6 +54,8 @@ The tracked workflow runs baseline checks. The repository has no configured app 
 | `TARGET_BUILD_DIR`, `FRAMEWORKS_FOLDER_PATH`, `UNLOCALIZED_RESOURCES_FOLDER_PATH` | Paths for embedding and copying resources | Xcode's product and bundle directories | Xcode environment | No |
 | `ACTION`, `DWARF_DSYM_FOLDER_PATH` | Copy `ReaderSemantics.framework.dSYM` when the action is `install`, as in an archive | Xcode's action and dSYM folder | Xcode environment, `Scripts/build-native.sh` | No |
 | `EXPANDED_CODE_SIGN_IDENTITY` | Identity used for the embedded framework | Xcode's selected identity, with ad hoc signing as the script fallback | Xcode environment, `Scripts/build-native.sh` | No |
+| Local Swift package | Non-C# language registry, lexers, indexers, Apple project parsers, and framework rules | `Packages/ReaderIntelligence`, Swift tools 6.0, `.iOS(.v18)` / `.macOS(.v15)` | `BSDisplayCode.xcodeproj/project.pbxproj`, `Packages/ReaderIntelligence/Package.swift` | No |
+| Project license & inventory | Apache 2.0 license, notices, and third-party component review metadata | `Apache-2.0`; `libgit2` approved exception (`GPL-2.0-only WITH GCC-exception-2.0`) | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_INVENTORY.json` | No |
 | .NET target and NuGet libraries | Build the managed framework and locate reference assemblies | `net10.0`, Native AOT; `Microsoft.CodeAnalysis.CSharp` `5.3.0`, `ICSharpCode.Decompiler` `11.2.0.10050`, `NuGet.Frameworks` and `NuGet.Versioning` `7.0.1` | `Native/Semantics/ReaderSemantics.csproj` | No |
 | C dependency source versions | Pin and verify the library archives that CMake builds | libgit2 `1.9.7`, cmark-gfm `0.29.0.gfm.14`, with SHA-256 values in the script | `Scripts/build-native.sh` | No |
 
@@ -66,7 +70,9 @@ flowchart TD
     Xcode --> AOT[Publish ReaderSemantics for destination runtime]
     Cmake --> App[Link and package BSDisplayCode.app]
     AOT --> App
-    Xcode --> Resources[Embed framework, reference DLLs and licenses]
+    Xcode --> Resources[Embed framework, reference DLLs, notices and licenses]
+    Xcode --> SPM[Compile local ReaderIntelligence package]
+    SPM --> App
     Resources --> App
     AOT -->|Archive only| Symbols[Framework dSYM in the archive]
     Tip --> CI[GitHub Actions on PR or main and master pushes]
@@ -74,20 +80,38 @@ flowchart TD
     Mermaid --> Check[Run baseline/check.py]
 ```
 
-The native phase runs before Swift and C compilation. The script reuses cached C libraries for the platform and architecture, publishes the framework in Release, and copies framework and resources to the Xcode product. The app bundle version comes from `BuildSettings.xcconfig`, and nothing in the repository raises it or uploads a build. CI checks `baseline/` only and does not build the app. [Xcode project](../../../BSDisplayCode.xcodeproj/project.pbxproj), [build settings](../../../BuildSettings.xcconfig), [native build script](../../../Scripts/build-native.sh), [baseline workflow](../../../.github/workflows/baseline.yml)
+The native phase runs before Swift and C compilation. The script reuses cached C libraries for the platform and architecture, publishes the framework in Release, and copies the framework, reference assemblies, project license/notices, and C library license texts to the Xcode product. Xcode also compiles and links the local `ReaderIntelligence` Swift package. The app bundle version comes from `BuildSettings.xcconfig`, and nothing in the repository raises it or uploads a build. CI checks `baseline/` only and does not build the app or run the Swift/license checks. [Xcode project](../../../BSDisplayCode.xcodeproj/project.pbxproj), [build settings](../../../BuildSettings.xcconfig), [native build script](../../../Scripts/build-native.sh), [baseline workflow](../../../.github/workflows/baseline.yml)
 
 ## Deploying and rolling back
 
-The builds below started from a checkout that already had the C libraries in `.build/native` and an earlier device build in `.build/xcode-device`, so the first-time archive download and a clean device build were not exercised.
+Verification commands run on `dd66c58`:
 
-1. Confirm the project exposes the shared scheme.
+1. Run the `ReaderIntelligence` Swift package test suite (including the 500-file synthetic benchmark).
+
+   ```sh
+   swift test --package-path Packages/ReaderIntelligence
+   ```
+
+   Ran on `dd66c58`: 29 tests in 8 suites passed in 0.053s (`BENCHMARK: indexed 500 Swift files in 0.049s`).
+2. Verify Apache 2.0 licensing files and third-party inventory consistency against `Scripts/build-native.sh` and `Native/Semantics/ReaderSemantics.csproj`.
+
+   ```sh
+   python3 Scripts/check-licenses.py
+   python3 -m unittest Scripts/test_check_licenses.py
+   ```
+
+   Ran on `dd66c58`: `license check: 0 errors`; 5 unit tests passed in 0.010s.
+
+App build and installation steps:
+
+3. Confirm the project exposes the shared scheme.
 
    ```sh
    xcodebuild -list -project BSDisplayCode.xcodeproj
    ```
 
-   Ran on `4835adf`: listed the app target, Debug and Release configurations, and the `BSDisplayCode` scheme.
-2. Build an unsigned device product for compiler and packaging checks.
+   Not run on `dd66c58`.
+4. Build an unsigned device product for compiler and packaging checks.
 
    ```sh
    xcodebuild -project BSDisplayCode.xcodeproj -scheme BSDisplayCode \
@@ -95,10 +119,10 @@ The builds below started from a checkout that already had the C libraries in `.b
      -derivedDataPath .build/xcode-device CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `4835adf`: exit status 0. The product in `.build/xcode-device/Build/Products/Release-iphoneos` held the framework, both reference assembly folders, the privacy manifest and two license files. It is unsigned and for build verification.
-3. For a physical installation, open the Xcode project, configure a signing team for the target and select the connected iPad as destination. Xcode's Run action builds a signed app and launches it there. Not run.
-4. For an archive, choose **Product > Archive** in Xcode with a signing team. The repository configures no export or upload step. Not run.
-5. To return to an earlier compatible version, use a checkout of the known-good commit and rebuild the app with its bundled native components. Use the same destination and normal installation method to install that earlier build. Not run. The app's repository and package caches are excluded from backups, and uninstalling the app can remove them.
+   Not run on `dd66c58`.
+5. For a physical installation, open the Xcode project, configure a signing team for the target and select the connected iPad as destination. Xcode's Run action builds a signed app and launches it there. Not run.
+6. For an archive, choose **Product > Archive** in Xcode with a signing team. The repository configures no export or upload step. Not run.
+7. To return to an earlier compatible version, use a checkout of the known-good commit and rebuild the app with its bundled native components. Use the same destination and normal installation method to install that earlier build. Not run. The app's repository, index, rule pack, and package caches are excluded from backups, and uninstalling the app can remove them.
 
 ### Simulator steps
 
@@ -110,7 +134,7 @@ xcodebuild -project BSDisplayCode.xcodeproj -scheme BSDisplayCode \
   -derivedDataPath .build/xcode-simulator ARCHS="$(uname -m)" build
 ```
 
-Ran on `4835adf`: `BUILD SUCCEEDED`. Open a compatible iPad simulator in Xcode, then use the built app path for installation.
+Not run on `dd66c58`. Open a compatible iPad simulator in Xcode, then use the built app path for installation.
 
 ```sh
 xcrun simctl list devices booted
@@ -118,7 +142,7 @@ xcrun simctl install booted .build/xcode-simulator/Build/Products/Debug-iphonesi
 xcrun simctl launch booted com.chandanbsd.bsdisplaycode
 ```
 
-The list command ran on `4835adf` and found one booted iPad simulator. Install and launch were not run.
+Not run on `dd66c58`.
 
 ## Troubleshooting
 
@@ -129,3 +153,4 @@ The list command ran on `4835adf` and found one booted iPad simulator. Install a
 | First-time dependency download or checksum fails | Check the build log for the archive URL or NuGet source. | Restore dependency access. If a cached C archive is invalid, remove that archive from `.build/native/sources/` and rebuild. |
 | The build says the .NET 10 or ASP.NET Core 10 reference assemblies are needed | Check that the .NET SDK has both .NET 10 targeting packs, or that they are in the NuGet cache. | Install the .NET 10 SDK and rebuild so `DotNetReference/` is copied into the app. |
 | App will not install on an iPad | Check artifact signing and device provisioning. | Use a development team and a signed device build from Xcode. |
+| `check-licenses.py` fails on version or checksum mismatch | Compare `THIRD_PARTY_INVENTORY.json` against `Scripts/build-native.sh` and `Native/Semantics/ReaderSemantics.csproj`. | Update the inventory entry, license review, and integrity checksum after reviewing the dependency change. |
