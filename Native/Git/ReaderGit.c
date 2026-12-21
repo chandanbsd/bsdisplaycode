@@ -160,6 +160,12 @@ static bool is_exportable_file(const char *prefix, const char *name) {
         return true;
     }
     const char *extension = strrchr(name, '.');
+    if (prefix != NULL && strcasestr(prefix, ".xcassets/") != NULL) {
+        static const char *const asset_extensions[] = {".png", ".jpg", ".jpeg", ".pdf", ".svg"};
+        if (has_extension_ci(extension, asset_extensions, sizeof(asset_extensions) / sizeof(*asset_extensions))) {
+            return true;
+        }
+    }
     return has_extension_ci(extension, extensions, sizeof(extensions) / sizeof(*extensions));
 }
 
