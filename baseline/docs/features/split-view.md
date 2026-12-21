@@ -7,7 +7,7 @@ Split View keeps a main document visible while you read another file, look up a 
 
 ## Who can use it
 
-Anyone with a C# or Markdown file open from a Files folder or a saved Git repository.
+Anyone with a supported file open from a Files folder or a saved Git repository.
 
 ## What a person can do
 
@@ -23,13 +23,13 @@ flowchart LR
 ```
 
 1. Tap **Split View** in the reading toolbar. The empty pane prompts you to open a file or follow a link.
-2. Choose a sidebar file or follow a C# definition or local Markdown link from either pane. It opens in the second pane. The sidebar marks both open files. Each pane scrolls independently and each Markdown pane has its own **Rendered** and **Source** picker.
+2. Choose a sidebar file or follow a definition or local Markdown link from either pane. It opens in the second pane (or prompts with **Choose Destination** if a non-C# lookup has multiple matches). The sidebar marks both open files. Each pane scrolls independently and keeps its own **Rendered**/**Source** mode for Markdown or **Preview**/**Source** mode for supported Apple resources.
 3. Use **Back** in the second pane to reopen its previous location with its saved scroll position and Markdown mode. The button becomes available once a second destination has replaced the first.
 4. Tap **Make Main** in the second pane to swap the panes and clear the second pane's Back history. Tap **Close Split View** to keep the main pane and return to one document.
 
 ## When things go wrong
 
-A failed C# lookup, unreadable file or unavailable Markdown link shows an alert and leaves the current panes available. Dismiss the alert and open another file or follow another link.
+A failed definition lookup, unreadable file or unavailable Markdown link shows an alert and leaves the current panes available. Dismiss the alert and open another file or follow another link.
 
 ## Limits today
 
