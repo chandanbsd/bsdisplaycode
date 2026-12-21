@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ReaderIntelligence
 
 @main
 struct CodeReaderApp: App {
@@ -22,6 +23,11 @@ struct ReaderScreen: View {
     @State private var showingClone = false
     @State private var showingBranches = false
     @State private var showingFailures = false
+    @State private var showingSymbolSearch = false
+    @State private var showingOutline = false
+    @State private var symbolQuery = ""
+    @State private var symbolResults: [SymbolDeclaration] = []
+    @State private var outlineNodes: [OutlineNode] = []
     @State private var cloneURL = ""
     @State private var removing: SavedRepository?
     @State private var orientation = UIInterfaceOrientation.unknown
@@ -51,7 +57,22 @@ struct ReaderScreen: View {
                             }
                         }
                         if model.mainPane != nil {
-                            ToolbarItem(placement: .topBarTrailing) {
+                            ToolbarItemGroup(placement: .topBarTrailing) {
+                                if model.mainPane?.page.location.file.language?.id == .swift {
+                                    Button("Outline", systemImage: "list.bullet.indent") {
+                                        showingOutline = true
+                                        Task {
+                                            if let file = model.mainPane?.page.location.file {
+                                                outlineNodes = await model.fileOutline(for: file)
+                                            }
+                                        }
+                                    }
+                                    .disabled(!model.canInteract)
+                                }
+                                Button("Symbols", systemImage: "magnifyingglass") {
+                                    showingSymbolSearch = true
+                                }
+                                .disabled(!model.canInteract)
                                 Button(
                                     model.isSplit ? "Close Split View" : "Split View",
                                     systemImage: "rectangle.split.2x1"
@@ -120,6 +141,101 @@ struct ReaderScreen: View {
         } message: { waiver in
             Text(Decompiling.waiverText(for: waiver))
         }
+        .sheet(item: $model.candidates) { candidates in
+            NavigationStack {
+                List {
+                    Section {
+                        Text(candidates.reason)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section("Candidates") {
+                        ForEach(candidates.targets) { target in
+                            Button {
+                                model.candidates = nil
+                                Task { await model.openCandidate(target, from: candidates.origin) }
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(target.title)
+                                        Text(target.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: target.symbolKind.systemImageName)
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle(candidates.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { model.candidates = nil }
+                    }
+                }
+            }
+            .presentationSizing(.form)
+        }
+        .sheet(isPresented: $showingSymbolSearch) {
+            NavigationStack {
+                List(symbolResults) { symbol in
+                    Button {
+                        showingSymbolSearch = false
+                        let target = NavigationTarget(declaration: symbol)
+                        if let current = model.mainPane?.page.location {
+                            Task { await model.openCandidate(target, from: current) }
+                        }
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(symbol.name)
+                                Text("\(symbol.filePath):\(symbol.range.line)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: symbol.kind.systemImageName)
+                        }
+                    }
+                }
+                .searchable(text: $symbolQuery, prompt: "Search workspace symbols")
+                .onChange(of: symbolQuery) { _, query in
+                    Task { symbolResults = await model.searchSymbols(query) }
+                }
+                .navigationTitle("Symbols")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showingSymbolSearch = false }
+                    }
+                }
+            }
+            .presentationSizing(.form)
+        }
+        .popover(isPresented: $showingOutline) {
+            NavigationStack {
+                List(outlineNodes) { node in
+                    OutlineRow(node: node) { decl in
+                        showingOutline = false
+                        let target = NavigationTarget(declaration: decl)
+                        if let current = model.mainPane?.page.location {
+                            Task { await model.openCandidate(target, from: current) }
+                        }
+                    }
+                }
+                .navigationTitle("Outline")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showingOutline = false }
+                    }
+                }
+            }
+            .frame(idealWidth: 320, idealHeight: 380)
+        }
         .task { await model.loadLibrary() }
         .onChange(of: themeChoice, initial: true) { _, choice in
             apply(choice)
@@ -130,6 +246,47 @@ struct ReaderScreen: View {
     private var sidebar: some View {
         if let workspace = model.workspace {
             List {
+                if !model.projectSummary.isEmpty {
+                    Section("Project") {
+                        ForEach(model.projectSummary.xcodeProjects, id: \.filePath) { project in
+                            ForEach(project.targets) { target in
+                                Label(target.name, systemImage: "hammer")
+                                    .font(.subheadline)
+                            }
+                        }
+                        ForEach(model.projectSummary.schemes, id: \.self) { scheme in
+                            Label(scheme, systemImage: "slider.horizontal.3")
+                                .font(.subheadline)
+                        }
+                        ForEach(model.projectSummary.packagePins) { pin in
+                            Label {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(pin.identity)
+                                    if let version = pin.version ?? pin.branch {
+                                        Text(version)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: "shippingbox")
+                            }
+                            .font(.subheadline)
+                        }
+                        ForEach(model.projectSummary.cocoaPods) { pod in
+                            Label(pod.version.map { "\(pod.name) (\($0))" } ?? pod.name, systemImage: "shippingbox")
+                                .font(.subheadline)
+                        }
+                    }
+                }
+                if !model.detectedFrameworks.isEmpty {
+                    Section("Frameworks") {
+                        ForEach(model.detectedFrameworks) { pack in
+                            Label(pack.displayName, systemImage: "square.stack.3d.up")
+                                .font(.subheadline)
+                        }
+                    }
+                }
                 Section("Files") {
                     OutlineGroup(model.tree, children: \.children) { node in
                         if let file = node.file {
@@ -600,6 +757,35 @@ struct ReaderScreen: View {
             Task { await model.openMarkdownLink(to: url, from: pane) }
         } else if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" {
             openURL(url)
+        }
+    }
+}
+
+private struct OutlineRow: View {
+    let node: OutlineNode
+    let onSelect: (SymbolDeclaration) -> Void
+
+    var body: some View {
+        if node.children.isEmpty {
+            Button {
+                onSelect(node.declaration)
+            } label: {
+                Label(node.declaration.name, systemImage: node.declaration.kind.systemImageName)
+            }
+            .buttonStyle(.plain)
+        } else {
+            DisclosureGroup {
+                ForEach(node.children) { child in
+                    OutlineRow(node: child, onSelect: onSelect)
+                }
+            } label: {
+                Button {
+                    onSelect(node.declaration)
+                } label: {
+                    Label(node.declaration.name, systemImage: node.declaration.kind.systemImageName)
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }
