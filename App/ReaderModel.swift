@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ReaderIntelligence
 
 struct HighlightSpan: Decodable, Sendable {
     let offset: Int
@@ -80,6 +81,10 @@ actor SourceReader {
             if let fragment = location.fragment, markdown?.anchors.contains(fragment) != true {
                 throw ReaderError.message("The Markdown heading is unavailable.")
             }
+        } else if location.file.language?.id == .swift {
+            let spans = SwiftLanguageProvider().highlight(source: source, path: location.file.path)
+            highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: $0.link) }
+            markdown = nil
         } else {
             highlights = []
             markdown = nil
