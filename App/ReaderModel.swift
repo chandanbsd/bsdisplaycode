@@ -81,8 +81,16 @@ actor SourceReader {
             if let fragment = location.fragment, markdown?.anchors.contains(fragment) != true {
                 throw ReaderError.message("The Markdown heading is unavailable.")
             }
-        } else if location.file.language?.id == .swift {
-            let spans = SwiftLanguageProvider().highlight(source: source, path: location.file.path)
+        } else if let lang = location.file.language?.id {
+            let spans: [SourceHighlightSpan]
+            switch lang {
+            case .swift:
+                spans = SwiftLanguageProvider().highlight(source: source, path: location.file.path)
+            case .objectiveC, .objectiveCpp, .c, .cpp, .metal:
+                spans = CFamilyLanguageProvider(languageID: lang).highlight(source: source, path: location.file.path)
+            default:
+                spans = ConfigHighlighter.highlight(source: source, language: lang)
+            }
             highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: $0.link) }
             markdown = nil
         } else {

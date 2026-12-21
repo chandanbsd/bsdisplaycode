@@ -54,6 +54,12 @@ actor WorkspaceIntelligence {
                 if file.name.lowercased() == "package.swift" {
                     swiftPackages.append(AppleProjectParsers.parsePackageSwift(text, filePath: file.path))
                 }
+            case .objectiveC, .objectiveCpp, .c, .cpp, .metal:
+                guard let text = try? workspace.text(of: file) else { continue }
+                let hash = WorkspaceIndex.contentHash(of: text)
+                let snapshot = CFamilyLanguageProvider(languageID: lang).index(source: text, path: file.path, contentHash: hash)
+                await nextIndex.upsert(snapshot)
+                allImports.formUnion(snapshot.imports)
             case .xcodeProject:
                 if let text = try? workspace.text(of: file) {
                     xcodeProjects.append(AppleProjectParsers.parsePBXProj(text, filePath: file.path))
