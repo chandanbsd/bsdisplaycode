@@ -51,7 +51,7 @@ flowchart LR
 
 ### Milestones in delivery order
 
-Complete the shared checklist and the ecosystem coverage for each row before starting the next. Shared capabilities arrive with Swift. Each row can span several independently reviewable changes.
+Complete the shared checklist and the ecosystem coverage for each row before starting the next. Shared capabilities arrive with Swift.
 
 | Order | Language and project support | Frameworks and representative navigation |
 | --- | --- | --- |
@@ -63,6 +63,13 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 | 6 | Java with Maven and Gradle | Spring Boot, Jakarta EE and Hibernate. Follow annotated endpoints, injection candidates and entity mappings. |
 | 7 | PHP with Composer | Laravel, Symfony and WordPress. Follow routes, controller actions, service bindings, middleware, hooks, models and migrations. Resolve Laravel's `view('users.show')` to the corresponding Blade template and follow its layouts and components. |
 | 8 | Elixir with Mix, umbrella projects and Hex | Phoenix, LiveView, Ecto and OTP. Follow scoped resource routes through pipelines to controller actions, LiveViews, HEEx components, schemas, associations, migrations and supervision trees. |
+
+### Review and merge order
+
+- [ ] Each milestone has its own stack of pull requests. The first PR targets `main`. Each subsequent PR targets the branch immediately below it. Descriptions link neighboring PRs as they open. When a lower PR changes, update the dependent branches so reviewers see only the changes for each step.
+- [ ] Open each implementation PR when its changes and tests are ready for independent review. The Swift stack starts with this specification, then Apache 2.0 licensing, language providers, shared indexing and navigation, and framework extensions.
+- [ ] Continue the Swift stack with parsing and highlighting, symbol navigation, Xcode projects, SwiftPM and dependencies, Apple framework support, resources, then integration and performance verification. Documentation PRs follow acceptance of the code.
+- [ ] Merge approved PRs from the bottom of the stack up. Start the next language from the updated `main` only after the entire preceding stack has merged.
 
 ### Swift and Apple projects
 
@@ -120,6 +127,12 @@ Teams can describe conventions specific to their projects and share rules indepe
 Swift establishes the shared capabilities against real Apple projects. Each subsequent language reaches the same reading goals in the agreed order.
 
 **Not taken.** Introducing all eight languages at a basic level would leave project navigation unfinished across the board. Doing that for the remaining seven after Swift would postpone the same problem.
+
+### D7. Keep each language in its own PR stack
+
+Reviewers can assess a change and its tests against the work it depends on. Finishing the stack gives the next language a stable starting point.
+
+**Not taken.** One stack across eight languages would make changes to early work ripple through every later milestone. A single PR per language would combine too many independent review decisions.
 
 ## Settles
 
