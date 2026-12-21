@@ -146,6 +146,36 @@ struct ReaderScreen: View {
         } message: { waiver in
             Text(Decompiling.waiverText(for: waiver))
         }
+        .sheet(item: $model.externalFallback) { fallback in
+            NavigationStack {
+                List {
+                    Section {
+                        Text(fallback.reason)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !fallback.documentationLinks.isEmpty {
+                        Section("Official Documentation") {
+                            ForEach(fallback.documentationLinks) { link in
+                                Button {
+                                    openURL(link.url)
+                                } label: {
+                                    Label(link.title, systemImage: "safari")
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle(fallback.symbolName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { model.externalFallback = nil }
+                    }
+                }
+            }
+            .presentationSizing(.form)
+        }
         .sheet(item: $model.candidates) { candidates in
             NavigationStack {
                 List {

@@ -164,6 +164,7 @@ final class ReaderModel {
     private(set) var decompiling: Bool?
     var waiver: DecompilingWaiver?
     var candidates: NavigationCandidates?
+    var externalFallback: ExternalSymbolFallback?
     var error: String?
 
     var canGoBack: Bool { !history.isEmpty }
@@ -212,6 +213,7 @@ final class ReaderModel {
         projectSummary = AppleProjectSummary()
         detectedFrameworks = []
         candidates = nil
+        externalFallback = nil
         decompiling = nil
     }
 
@@ -326,7 +328,8 @@ final class ReaderModel {
                     )
                 }
             } else {
-                switch await intelligence.resolve(at: offset, in: source) {
+                let result = await intelligence.resolveWithContext(at: offset, in: source)
+                switch result.outcome {
                 case .resolved(let target):
                     guard let targetFile = workspace.files.first(where: { $0.path == target.filePath }) else {
                         throw ReaderError.message("The destination '\(target.filePath)' is not in this workspace.")
@@ -341,6 +344,29 @@ final class ReaderModel {
                     )
                     return
                 case .unresolved(let reason):
+                    if source.language?.id == .swift, let symbolName = result.referenceName,
+                       !reason.contains("computed"), !reason.contains("Blocked") {
+                        if let spec = SwiftExternalSources.upstreamSource(for: symbolName) {
+                            do {
+                                destination = try await SwiftStdlibCache.fetchLocation(for: spec)
+                                break
+                            } catch {
+                                externalFallback = SwiftExternalSources.fallback(
+                                    for: symbolName,
+                                    importedModules: result.imports,
+                                    fetchFailureReason: error.localizedDescription
+                                )
+                                return
+                            }
+                        }
+                        if result.imports.contains(where: { SwiftExternalSources.appleFrameworks.contains($0) }) {
+                            externalFallback = SwiftExternalSources.fallback(
+                                for: symbolName,
+                                importedModules: result.imports
+                            )
+                            return
+                        }
+                    }
                     throw ReaderError.message(reason)
                 }
             }
