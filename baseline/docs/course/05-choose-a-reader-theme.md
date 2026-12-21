@@ -13,7 +13,7 @@ flowchart LR
     Theme --> Paint
 ```
 
-One saved choice drives two things: the appearance of the whole app and the colors of the C# page. The parser names roles and the theme supplies colors. [Architecture flow](../architecture/README.md#color-a-c-page)
+One saved choice drives two things: the appearance of the whole app and the colors of every code page. The highlighters name roles and the theme supplies colors. [Architecture flow](../architecture/README.md#color-a-code-page)
 
 ## Walkthrough
 
@@ -38,7 +38,7 @@ One saved choice drives two things: the appearance of the whole app and the colo
    ```
 
    [Theme tables](../../../App/ReaderTheme.swift)
-4. `reader_highlight` walks Roslyn tokens and trivia (comments and directives). Control-flow keywords get `controlKeyword`. An identifier's role comes from its parent syntax node: a declared class is a `type`, an invoked name is a `method`, a name in a type-only position is a `type`, names in `using` directives and namespace declarations are `text`, and the rest are `identifier`. A C# `switch` expression matches on node types.
+4. `SourceReader` picks the highlighter by language: `reader_highlight` (Roslyn) for C#, `SwiftLanguageProvider` for Swift, `CFamilyLanguageProvider` for Objective-C, Objective-C++, C, C++, and Metal, and `ConfigHighlighter` for `.xcconfig`, JSON, and XML/plist formats. Every highlighter emits the same role names (`keyword`, `controlKeyword`, `directive`, `string`, `number`, `comment`, `type`, `method`, `identifier`, `text`). In C#, control-flow keywords get `controlKeyword`, and an identifier's role comes from its parent syntax node:
 
    ```csharp
    BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or TypeParameterSyntax or
@@ -46,8 +46,8 @@ One saved choice drives two things: the appearance of the whole app and the colo
    MethodDeclarationSyntax or LocalFunctionStatementSyntax => "method",
    ```
 
-   [AOT exports](../../../Native/Semantics/Exports.cs)
-5. `CodeTextView` is a `UIViewRepresentable`, the SwiftUI wrapper for a UIKit view. `updateUIView` rebuilds the `NSAttributedString` when the page, text size or theme changes. It colors each span, applies italics to types in Monokai, and adds a link where the span says so. An empty `linkTextAttributes` leaves links in their role color.
+   [AOT exports](../../../Native/Semantics/Exports.cs), [reader model](../../../App/ReaderModel.swift), [Swift provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SwiftLanguageProvider.swift), [C-family provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamilyLanguageProvider.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/ConfigLanguageProviders.swift)
+5. `CodeTextView` is a `UIViewRepresentable`, the SwiftUI wrapper for a UIKit view. It applies the code theme for every non-Markdown file (`page.location.file.isCodeView`), leaving Markdown Source in system styling. `updateUIView` rebuilds the `NSAttributedString` when the page, text size or theme changes, colors each span, applies italics to types in Monokai, and adds a link where the span says so. An empty `linkTextAttributes` leaves links in their role color.
 
    ```swift
    textView.linkTextAttributes = [:]
@@ -66,7 +66,7 @@ One saved choice drives two things: the appearance of the whole app and the colo
 - A highlight `kind` the theme does not know falls through to the plain text color. A new role needs a case in both `Exports.cs` and `CodeTheme.color(for:)`.
 - A span can carry a link while looking like a keyword or plain text, for example `var` or a name in a `using` directive.
 - Saving the theme choice uses user defaults, which Apple treats as a required-reason API. The privacy manifest declares it with reason `CA92.1`. [Privacy manifest](../../../App/PrivacyInfo.xcprivacy)
-- Themes color the C# page. Markdown Source and Rendered follow the app appearance. [SwiftUI screen](../../../App/CodeReaderApp.swift), [Markdown view](../../../App/MarkdownView.swift)
+- Themes color code pages. Markdown Source and Rendered, and Apple resource previews, follow the app appearance with system styling. [SwiftUI screen](../../../App/CodeReaderApp.swift), [Markdown view](../../../App/MarkdownView.swift), [resource preview](../../../App/ResourcePreviewView.swift)
 
 ## Practice
 

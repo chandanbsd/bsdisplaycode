@@ -16,7 +16,7 @@ flowchart LR
     Fetch --> Failed[Failure list]
 ```
 
-Reading does not wait for this. The result is a cache that later definition lookups use without contacting nuget.org for packages. [Architecture flow](../architecture/README.md#download-what-a-workspace-depends-on)
+Reading does not wait for this. The result is a cache that later definition lookups use without contacting nuget.org for packages. [Architecture flow](../architecture/README.md#download-what-a-c-workspace-depends-on)
 
 ## Walkthrough
 

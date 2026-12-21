@@ -19,7 +19,7 @@ A reading page contains the original text and the rendered fragment. Both views 
 
 ## Walkthrough
 
-1. Opening Markdown invokes the `SourceReader` actor. It keeps the decoded source and sends a UTF-8 string to `reader_markdown`. The C parser registers table, autolink, strikethrough, tag filter and task list extensions, then returns HTML. [Reader actor](../../../App/ReaderModel.swift), [cmark-gfm bridge](../../../Native/Git/ReaderGit.c)
+1. Opening Markdown (`location.file.isMarkdown`) invokes the `SourceReader` actor. It keeps the decoded source and sends a UTF-8 string to `reader_markdown`. The C parser registers table, autolink, strikethrough, tag filter and task list extensions, then returns HTML. [Reader actor](../../../App/ReaderModel.swift), [cmark-gfm bridge](../../../Native/Git/ReaderGit.c)
 2. The SwiftUI screen defaults a newly opened pane to **Rendered**. Each pane binds its picker to its own observable `ReadingPosition`. **Source** displays the same text in a selectable monospaced UIKit text view.
 
    ```swift
