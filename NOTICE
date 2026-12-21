@@ -1,0 +1,16 @@
+BS Display Code
+Copyright 2026 BS Display Code Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or links third-party software whose licenses and required
+notices are preserved separately. See THIRD_PARTY_NOTICES.md and the bundled
+license files in the application resources.
+
+Bundled or linked native and managed components:
+- libgit2 (GPL-2.0 with Linking Exception) — Copyright (C) the libgit2 contributors
+- cmark-gfm (BSD-2-Clause and portions MIT/ISC) — Copyright (c) 2014, John MacFarlane
+- ICSharpCode.Decompiler (MIT) — Copyright 2011-2026 AlphaSierraPapa
+- Microsoft.CodeAnalysis (Roslyn) (MIT) — Copyright (c) Microsoft Corporation
+- NuGet.Frameworks and NuGet.Versioning (Apache-2.0) — Copyright (c) Microsoft Corporation
+- .NET and ASP.NET Core reference assemblies (MIT) — Copyright (c) .NET Foundation and Contributors

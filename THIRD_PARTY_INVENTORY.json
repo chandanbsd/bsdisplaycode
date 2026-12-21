@@ -1,0 +1,232 @@
+{
+  "projectLicense": "Apache-2.0",
+  "components": [
+    {
+      "name": "libgit2",
+      "ecosystem": "native-c",
+      "version": "1.9.7",
+      "dependencyKind": "direct",
+      "license": "GPL-2.0-only WITH GCC-exception-2.0",
+      "licenseSummary": "GPL-2.0 with Linking Exception (see upstream COPYING)",
+      "sourceUrl": "https://github.com/libgit2/libgit2/tree/v1.9.7",
+      "integrity": {
+        "algorithm": "sha256",
+        "value": "1a4fbe7589e814777ae76b64734ad80f4ecad22cd33a22682a2aaea4ae5375e7"
+      },
+      "manifest": "Scripts/build-native.sh",
+      "bundledNotice": "libgit2-license.txt",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Upstream COPYING grants an explicit linking exception permitting combination with BS Display Code. Modifications to libgit2 itself remain under GPL-2.0; COPYING is bundled in app resources."
+      }
+    },
+    {
+      "name": "cmark-gfm",
+      "ecosystem": "native-c",
+      "version": "0.29.0.gfm.14",
+      "dependencyKind": "direct",
+      "license": "BSD-2-Clause",
+      "licenseSummary": "BSD-2-Clause (with portions under permissive notices in upstream COPYING)",
+      "sourceUrl": "https://github.com/github/cmark-gfm/tree/0.29.0.gfm.14",
+      "integrity": {
+        "algorithm": "sha256",
+        "value": "1c1acf50c5e9939e170b6e017ec06fcf94abeb383670b819d091a285b7ba11fe"
+      },
+      "manifest": "Scripts/build-native.sh",
+      "bundledNotice": "cmark-gfm-license.txt",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive BSD-2-Clause license. COPYING is bundled in app resources."
+      }
+    },
+    {
+      "name": "ICSharpCode.Decompiler",
+      "ecosystem": "nuget",
+      "version": "11.2.0.10050",
+      "dependencyKind": "direct",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/icsharpcode/ILSpy/",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "mVtVUmZ/m+4f7bF/ip87H+qq51bhoEW7+pzcewtnP3Oabv6YV1L6AV+DgN9/zTeYp0216S66cr9a1EcL6kEWGQ=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive MIT license. Decompiler is gated behind explicit user consent and open-source license checks."
+      }
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.CSharp",
+      "ecosystem": "nuget",
+      "version": "5.3.0",
+      "dependencyKind": "direct",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/dotnet/roslyn",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "TD8ulDx0+qjf3oi5gcToiNaxVGzn0rsPN0hCQOq+skYGgugKGLVl8obs0KxrxAOx2xkjySbOcEBumgJ0uhzzgA=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive MIT license."
+      }
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.Common",
+      "ecosystem": "nuget",
+      "version": "5.3.0",
+      "dependencyKind": "transitive",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/dotnet/roslyn",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "lt42ETYkJrzJrf99jQ9n7xnanR/ETh92o6LX03kTjQKfKFrJGm5/+4OQJyIz8Kj4/ClbeZ3kvxytsyds4jQ5Tg=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Transitive dependency of Microsoft.CodeAnalysis.CSharp; MIT license."
+      }
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.Analyzers",
+      "ecosystem": "nuget",
+      "version": "5.3.0-2.25625.1",
+      "dependencyKind": "transitive",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/dotnet/roslyn",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "Tratf0euEdjDZZ/18tLxLkcozKpKtJcxOHHA2f3awAdQMO6JzZdgxQvRnWjo1HSMupDA2ISirslRfRGTeFO1oA=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Build-time analyzer transitive dependency of Microsoft.CodeAnalysis.CSharp; MIT license."
+      }
+    },
+    {
+      "name": "NuGet.Frameworks",
+      "ecosystem": "nuget",
+      "version": "7.0.1",
+      "dependencyKind": "direct",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://aka.ms/nugetprj",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "m4YoXx/qKDHfHDry5BfsEejx2xI933Cw8fiF36XmxyT1E2a+z2kkzjon+qxlUy3X0UGYvBjS0BQvicqVaNMHVg=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive Apache-2.0 license."
+      }
+    },
+    {
+      "name": "NuGet.Versioning",
+      "ecosystem": "nuget",
+      "version": "7.0.1",
+      "dependencyKind": "direct",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://aka.ms/nugetprj",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "ibGcrpgA8foidKNcnf+AQ4zEaVZu4OyWjcPITii6mNgwt2uhd8VFsEq7/Mb0KDxrEJaew+nWJQb7Ju166SAyzw=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive Apache-2.0 license."
+      }
+    },
+    {
+      "name": "Microsoft.DotNet.ILCompiler",
+      "ecosystem": "nuget",
+      "version": "10.0.15",
+      "dependencyKind": "auto-referenced",
+      "license": "MIT",
+      "sourceUrl": "https://dot.net/",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "cZNLf6PwbHrXOabWzdqJ53E/kuDNoaB0V/VP6tk79KBPRH93QRMsCPJMP18qb71VW2PvbQWIIHAJkIdfSbn9ig=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Auto-referenced NativeAOT compiler package; MIT license."
+      }
+    },
+    {
+      "name": "Microsoft.NET.ILLink.Tasks",
+      "ecosystem": "nuget",
+      "version": "10.0.15",
+      "dependencyKind": "auto-referenced",
+      "license": "MIT",
+      "sourceUrl": "https://dot.net/",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "q/cuZxi8XPwa4dpK+7y9t3KoL7T6qQZUtIqqN96YKx1Kcgr/bhD0K3U+OaLlrWVn6R23UrsEr8FARqKYVuE3Zg=="
+      },
+      "manifest": "Native/Semantics/ReaderSemantics.csproj",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Auto-referenced build-time linker package; MIT license."
+      }
+    },
+    {
+      "name": "Microsoft.NETCore.App.Ref",
+      "ecosystem": "dotnet-targeting-pack",
+      "version": "10.0.x",
+      "dependencyKind": "bundled-reference",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/dotnet/runtime",
+      "integrity": {
+        "algorithm": "sdk-pack",
+        "value": "resolved-from-installed-dotnet-sdk-ref-pack"
+      },
+      "manifest": "Scripts/build-native.sh",
+      "distributionReview": {
+        "sourceDistribution": "not-redistributed-in-repo",
+        "appStoreDistribution": "approved",
+        "notes": "Reference metadata assemblies copied from the build machine targeting pack at build time; MIT licensed by .NET Foundation and Contributors."
+      }
+    },
+    {
+      "name": "Microsoft.AspNetCore.App.Ref",
+      "ecosystem": "dotnet-targeting-pack",
+      "version": "10.0.15",
+      "dependencyKind": "bundled-reference",
+      "license": "MIT",
+      "sourceUrl": "https://asp.net/",
+      "integrity": {
+        "algorithm": "sha512-base64",
+        "value": "scmS5owAPL7EYn5egcNtAU4AbuMFmOCkpf26W9m2GRgosPd6bL1KurB4jRADbfc0jOeBjuII6oxK3/EnOUBstA=="
+      },
+      "manifest": "Scripts/build-native.sh",
+      "distributionReview": {
+        "sourceDistribution": "not-redistributed-in-repo",
+        "appStoreDistribution": "approved",
+        "notes": "Reference metadata assemblies copied from the build machine targeting pack at build time; MIT licensed by .NET Foundation and Contributors."
+      }
+    }
+  ],
+  "excludedMaterials": [
+    {
+      "name": "Apple platform SDK headers and swiftinterface files",
+      "policy": "never-bundle",
+      "notes": "Access during development does not grant redistribution rights. Apple SDK files are never copied into this repository or the app bundle."
+    }
+  ]
+}
