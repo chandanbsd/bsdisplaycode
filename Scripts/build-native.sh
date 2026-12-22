@@ -131,4 +131,7 @@ if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" 
         "$(dirname "$web_assembly")/" "$resource_dir/DotNetReference/AspNetCore/"
     cp "$sources/libgit2-$git_version/COPYING" "$resource_dir/libgit2-license.txt"
     cp "$sources/cmark-gfm-$markdown_version/COPYING" "$resource_dir/cmark-gfm-license.txt"
+    cp "$project_dir/LICENSE" "$resource_dir/LICENSE.txt"
+    cp "$project_dir/NOTICE" "$resource_dir/NOTICE.txt"
+    cp "$project_dir/THIRD_PARTY_NOTICES.md" "$resource_dir/THIRD_PARTY_NOTICES.md"
 fi
