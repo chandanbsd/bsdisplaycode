@@ -32,4 +32,4 @@ If the rendered document reports that it could not be displayed, switch to **Sou
 
 ## Limits today
 
-Rendered Markdown blocks image resources. Local file links are limited to the workspace's indexed C# and Markdown files. [Read Markdown in the course](../course/04-read-markdown.md)
+Rendered Markdown blocks image resources. Local file links are limited to files recognized and indexed in the open workspace. [Read Markdown in the course](../course/04-read-markdown.md)

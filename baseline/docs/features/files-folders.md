@@ -20,12 +20,12 @@ flowchart LR
 ```
 
 1. Choose **Open Folder** from the library or the empty reading pane and pick a directory in Files.
-2. Expand folders in the sidebar and select a file. A root `README.md` opens first if present. Otherwise the app picks the first supported path. When Split View is active, sidebar selections open in the second pane and both open files are marked in the sidebar.
+2. Expand the **Project**, **Frameworks**, or **Files** sections in the sidebar and select a file. A root `README.md` opens first if present. Otherwise the app picks the first supported path. When Split View is active, sidebar selections open in the second pane and both open files are marked in the sidebar.
 3. Use **Back** when available to return to the prior reading location or **Library** to select another project. In Split View, use the second pane's **Back** to return to the file previously shown there.
 
 ## When things go wrong
 
-- **No Source Files** means there are no visible `.cs`, `.md` or `.markdown` files in the selected location. Try the folder that contains the source.
+- **No Source Files** means there are no visible supported source, project, configuration, resource, or Markdown documents in the selected location. Try the folder that contains the project.
 - If Files or a read operation reports an error, the app shows an alert. Dismiss it and use **Open Folder** to select a readable folder.
 
 ## Limits today
