@@ -20,7 +20,7 @@ flowchart TD
     Page --> Tap
 ```
 
-The result is an ordinary reading page whose header says what kind of code it is. Its names can be followed too. [Architecture flow](../architecture/README.md#show-code-from-outside-the-workspace)
+The result is an ordinary reading page whose header says what kind of code it is. Its names can be followed too. [Architecture flow](../architecture/README.md#show-code-from-outside-the-workspace-c)
 
 ## Walkthrough
 

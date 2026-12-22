@@ -28,9 +28,9 @@ Folder access stays alive with the workspace. The first page uses the same reade
    ```
 
    [Reader model](../../../App/ReaderModel.swift)
-3. Foundation returns regular files with `.cs`, `.md` or `.markdown` extensions. The workspace retains relative paths, and the file tree splits each path into folders and leaves. The SwiftUI `OutlineGroup` consumes those children. [Swift workspace](../../../App/SourceWorkspace.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
-4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then gets Roslyn highlight spans for C# or cmark-gfm HTML for Markdown. A new workspace starts with a single pane. A successful sidebar selection records the previous location in single-pane mode. In Split View it goes to the second pane. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
-5. With the first page on screen, the model starts [downloading what the C# projects depend on](07-download-what-a-workspace-needs.md). The sidebar and reading stay usable meanwhile. [Reader model](../../../App/ReaderModel.swift)
+3. `SourceWorkspace.read` consults `LanguageRegistry.builtIn` to classify visible regular files across C#, Swift, Objective-C, Objective-C++, C, C++, Metal, Apple project/configuration/resource formats, JSON, XML, and Markdown. It descends into readable Apple package bundles listed in `LanguageRegistry.readablePackageExtensions` (such as `.xcodeproj`, `.xcworkspace`, `.xcassets`, `.xcdatamodeld`, and `.lproj`) while skipping other OS package bundles. The workspace retains relative paths, and the file tree splits each path into folders and leaves for the SwiftUI `OutlineGroup`. [Swift workspace](../../../App/SourceWorkspace.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/LanguageRegistry.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
+4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then dispatches to Roslyn for C#, cmark-gfm HTML for Markdown, or `ReaderIntelligence` highlighters for Swift, C-family, and config/JSON/XML files. A new workspace starts with a single pane. A successful sidebar selection records the previous location in single-pane mode. In Split View it goes to the second pane. [Swift workspace](../../../App/SourceWorkspace.swift), [reader model](../../../App/ReaderModel.swift)
+5. With the first page on screen, the model starts two background tasks beside reading: [downloading what the C# projects depend on](07-download-what-a-workspace-needs.md) and running `WorkspaceIntelligence.prepare` to [index Swift/C-family code and Apple project metadata](09-navigate-swift-and-apple-code.md). The sidebar and reading stay usable meanwhile. [Reader model](../../../App/ReaderModel.swift)
 
 ## Alternatives and why this one
 
@@ -38,7 +38,7 @@ Folder access stays alive with the workspace. The first page uses the same reade
 
 ## Pitfalls and failure modes
 
-- Hidden files, package descendants, symbolic links and directories named `bin`, `obj` or `node_modules` are skipped. A workspace with zero supported files opens to **No Source Files**. [Swift workspace](../../../App/SourceWorkspace.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
+- Hidden files, non-allow-listed package bundles, symbolic links and directories named `bin`, `obj` or `node_modules` are skipped. A workspace with zero supported files opens to **No Source Files**. [Swift workspace](../../../App/SourceWorkspace.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/LanguageRegistry.swift), [SwiftUI screen](../../../App/CodeReaderApp.swift)
 - Folder selection errors and thrown file reads appear in the alert. Opening a folder is session-scoped. The Downloaded library is populated from repository manifests. [SwiftUI screen](../../../App/CodeReaderApp.swift), [reader model](../../../App/ReaderModel.swift)
 
 ## Practice

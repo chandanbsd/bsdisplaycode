@@ -17,7 +17,7 @@ flowchart LR
     Mode -->|Yes| Second[Display declaration and save previous second pane if present]
 ```
 
-Highlighting is syntax-driven. The active project and compilation are assembled when the reader follows a symbol. [Architecture flow](../architecture/README.md#jump-to-a-c-definition)
+Highlighting is syntax-driven. The active project and compilation are assembled when the reader follows a symbol. [Architecture flow](../architecture/README.md#jump-to-a-definition-c-and-non-c)
 
 ## Walkthrough
 
