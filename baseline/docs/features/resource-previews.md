@@ -7,7 +7,7 @@ Apple projects store images, colors, translations, entitlements, and privacy dec
 
 ## Who can use it
 
-Anyone opening an `.xcassets` `Contents.json`, `.xcstrings`, `.strings`, `.plist`, `.entitlements`, or `.xcprivacy` file in a folder or repository.
+Anyone opening an `.xcassets` `Contents.json`, `.xcstrings`, `.strings`, `.stringsdict`, `.plist`, `.entitlements`, or `.xcprivacy` file in a folder or repository.
 
 ## What a person can do
 
@@ -31,4 +31,4 @@ flowchart LR
 
 ## Limits today
 
-`.stringsdict`, `.storyboard`, `.xib`, and Core Data model `contents` files are recognized as resources in the sidebar but do not have structured previews yet; they open in the highlighted source view. [Preview Apple resources and framework rules](../course/10-preview-apple-resources-and-rules.md)
+Storyboards, XIBs and Core Data model contents open as source. Binary property lists appear as equivalent XML. [Preview Apple resources and framework rules](../course/10-preview-apple-resources-and-rules.md)

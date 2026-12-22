@@ -27,6 +27,7 @@ struct ExternalCode: Decodable, Hashable, Sendable {
 
     var title: String {
         switch kind {
+        case "template": "Source template"
         case "original": "Original source"
         case "decompiled": "Decompiled"
         default:
@@ -155,6 +156,11 @@ struct SourceWorkspace: Sendable {
     func text(of file: SourceFile) throws -> String {
         let url = url(of: file)
         let data = try Data(contentsOf: url)
+        if data.starts(with: "bplist".utf8),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
+           let xml = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            return String(decoding: xml, as: UTF8.self)
+        }
         let signatures: [([UInt8], String.Encoding)] = [
             ([0xFF, 0xFE, 0x00, 0x00], .utf32LittleEndian), ([0x00, 0x00, 0xFE, 0xFF], .utf32BigEndian),
             ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian), ([0xEF, 0xBB, 0xBF], .utf8),

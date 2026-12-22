@@ -257,6 +257,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
     public let declarations: [SymbolDeclaration]
     public let references: [SymbolReference]
     public let imports: [String]
+    public let frameworkCalls: [FrameworkCallSite]
 
     public init(
         filePath: String,
@@ -264,7 +265,8 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         contentHash: String,
         declarations: [SymbolDeclaration] = [],
         references: [SymbolReference] = [],
-        imports: [String] = []
+        imports: [String] = [],
+        frameworkCalls: [FrameworkCallSite] = []
     ) {
         self.filePath = filePath
         self.language = language
@@ -272,6 +274,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.declarations = declarations
         self.references = references
         self.imports = imports
+        self.frameworkCalls = frameworkCalls
     }
 }
 

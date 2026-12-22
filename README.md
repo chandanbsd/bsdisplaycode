@@ -2,4 +2,6 @@
 
 # BSDisplayCode
 
+[Open the iPad reader guide](baseline/docs/README.md)
+
 Created in [T3 Code](https://t3.codes).

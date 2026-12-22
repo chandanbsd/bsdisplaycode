@@ -208,6 +208,18 @@ public enum AppleProjectParsers {
 
     // MARK: - Apple Resources
 
+    /// Asset metadata may name only a real, adjacent image inside the catalog.
+    public static func assetImageURL(named name: String, beside contents: URL, root: URL) -> URL? {
+        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"), !name.contains("\0"),
+              LanguageRegistry.assetImageExtensions.contains((name as NSString).pathExtension.lowercased()) else { return nil }
+        let directory = contents.deletingLastPathComponent().resolvingSymlinksInPath()
+        let url = directory.appendingPathComponent(name)
+        guard directory.path.hasPrefix(root.resolvingSymlinksInPath().path + "/"),
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+        return url
+    }
+
     public static func parseAssetCatalogContents(_ data: Data, filePath: String) -> AppleAssetInfo {
         let lower = filePath.lowercased()
         let parent = (filePath as NSString).deletingLastPathComponent
@@ -282,7 +294,8 @@ public enum AppleProjectParsers {
            let value = UInt8(raw.dropFirst(2), radix: 16) {
             return Double(value) / 255.0
         }
-        return Double(raw)
+        guard let value = Double(raw), value.isFinite else { return nil }
+        return min(1, max(0, value))
     }
 
     private static func capture(_ pattern: String, in text: String, dotAll: Bool = false) -> String? {

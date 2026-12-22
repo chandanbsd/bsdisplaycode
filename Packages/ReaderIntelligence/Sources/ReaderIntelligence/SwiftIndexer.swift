@@ -258,20 +258,8 @@ public enum SwiftIndexer {
                     )
                     declarations.append(decl)
 
-                    for conf in conformances {
-                        let base = conf.split(separator: "<", maxSplits: 1).first.map(String.init) ?? conf
-                        let typeName = base.split(separator: ".").last.map(String.init) ?? base
-                        if !typeName.isEmpty {
-                            references.append(SymbolReference(
-                                name: typeName,
-                                filePath: path,
-                                range: decl.range,
-                                enclosingSymbol: enclosing,
-                                kind: .conformance
-                            ))
-                        }
-                    }
-
+                    // The normal token walk records each conformance at its actual
+                    // location. Never use the declaring type's name as its range.
                     if [.class, .struct, .enum, .protocol, .actor, .extension, .method, .function].contains(kind) {
                         pendingScope = (cleanName, qualified)
                     }
@@ -364,7 +352,8 @@ public enum SwiftIndexer {
             contentHash: contentHash,
             declarations: declarations,
             references: references,
-            imports: Array(Set(imports)).sorted()
+            imports: Array(Set(imports)).sorted(),
+            frameworkCalls: frameworkCalls
         )
         return (snapshot, frameworkCalls)
     }

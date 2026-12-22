@@ -38,7 +38,7 @@ The tracked workflow runs baseline checks only. `ReaderIntelligence` tests and l
 | Setting | Purpose | Default | Where set | Secret |
 | --- | --- | --- | --- | --- |
 | `PRODUCT_NAME`, `PRODUCT_BUNDLE_IDENTIFIER` | Bundle filename and identity | `BSDisplayCode`, `com.chandanbsd.bsdisplaycode` | `BuildSettings.xcconfig` | No |
-| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | App and embedded framework versions | `0.0.1`, `7` | `BuildSettings.xcconfig` | No |
+| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | App and embedded framework versions | `0.0.1`, `10` | `BuildSettings.xcconfig` | No |
 | `INFOPLIST_FILE`, `GENERATE_INFOPLIST_FILE`, `INFOPLIST_KEY_…` | Bundle info, display name, opening documents in place, and generated scene and launch entries | `AppInfo.plist`; display name `BS Display Code`; generation and the listed entries are enabled | `BuildSettings.xcconfig` | No |
 | `ASSETCATALOG_COMPILER_APPICON_NAME` | App icon set in the asset catalog | `AppIcon` | `BuildSettings.xcconfig` | No |
 | `UIFileSharingEnabled`, `UISupportedInterfaceOrientations~ipad` | Files sharing and supported iPad orientations | Enabled; both portrait and both landscape orientations | `AppInfo.plist` | No |

@@ -8,7 +8,7 @@ public enum ConfigHighlighter {
             highlightXCConfig(source)
         case .json, .assetCatalog, .stringCatalog:
             highlightJSON(source)
-        case .xml, .plist, .entitlements, .privacyManifest, .xcodeScheme, .xcodeWorkspace, .storyboard, .xib, .coreDataModel:
+        case .xml, .plist, .stringsDict, .entitlements, .privacyManifest, .xcodeScheme, .xcodeWorkspace, .storyboard, .xib, .coreDataModel:
             highlightXML(source)
         default:
             []

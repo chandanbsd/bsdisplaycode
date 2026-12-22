@@ -15,25 +15,22 @@ struct NavigationCandidates: Identifiable, Sendable {
 actor WorkspaceIntelligence {
     private var index = WorkspaceIndex()
     private var ruleEngine = FrameworkRuleEngine()
-    private var frameworkCallsByFile: [String: [FrameworkCallSite]] = [:]
+    private var importedModules: Set<String> = []
     private var workspacePaths: [String] = []
-    private(set) var projectSummary = AppleProjectSummary()
-    private(set) var detectedFrameworks: [FrameworkRulePack] = []
 
     private var loadedPersistedRules = false
 
     func prepare(workspace: SourceWorkspace) async -> AppleProjectSummary {
         loadPersistedUserRulesIfNeeded()
         let nextIndex = WorkspaceIndex()
-        let key = workspaceKey(for: workspace)
-        let revision = workspace.repository?.revision ?? "folder"
-        let cacheURL = indexCacheURL(key: key)
-        if revision != "folder" {
-            _ = await nextIndex.load(from: cacheURL, expectedWorkspaceKey: key, expectedRevision: revision)
+        var cacheChanged = false
+        if let repository = workspace.repository {
+            let key = repository.id.uuidString
+            await nextIndex.load(from: indexCacheURL(key: key), expectedWorkspaceKey: key,
+                                 expectedRevision: repository.revision)
         }
 
         let paths = workspace.files.map(\.path)
-        var callsByFile: [String: [FrameworkCallSite]] = [:]
         var allImports: Set<String> = []
 
         var xcodeProjects: [XcodeProjectInfo] = []
@@ -45,24 +42,28 @@ actor WorkspaceIntelligence {
         var xcconfigs: [XCConfigInfo] = []
 
         for file in workspace.files {
+            guard !Task.isCancelled else { return AppleProjectSummary() }
             guard let lang = file.language?.id else { continue }
-            switch lang {
-            case .swift:
+            if let provider = LanguageRegistry.builtIn.provider(for: lang) {
+                // A Git snapshot is immutable. Reuse its complete index, including
+                // framework calls. Manifests still need the separate project parser.
+                let cached = await nextIndex.snapshot(for: file.path)
+                if let cached { allImports.formUnion(cached.imports) }
+                let isManifest = file.name.lowercased() == "package.swift"
+                if cached != nil && !isManifest { continue }
                 guard let text = try? workspace.text(of: file) else { continue }
-                let hash = WorkspaceIndex.contentHash(of: text)
-                let (snapshot, calls) = SwiftIndexer.index(source: text, path: file.path, contentHash: hash)
-                await nextIndex.upsert(snapshot)
-                callsByFile[file.path] = calls
-                allImports.formUnion(snapshot.imports)
-                if file.name.lowercased() == "package.swift" {
+                if cached == nil {
+                    let snapshot = provider.index(source: text, path: file.path, contentHash: WorkspaceIndex.contentHash(of: text))
+                    await nextIndex.upsert(snapshot)
+                    cacheChanged = true
+                    allImports.formUnion(snapshot.imports)
+                }
+                if isManifest {
                     swiftPackages.append(AppleProjectParsers.parsePackageSwift(text, filePath: file.path))
                 }
-            case .objectiveC, .objectiveCpp, .c, .cpp, .metal:
-                guard let text = try? workspace.text(of: file) else { continue }
-                let hash = WorkspaceIndex.contentHash(of: text)
-                let snapshot = CFamilyLanguageProvider(languageID: lang).index(source: text, path: file.path, contentHash: hash)
-                await nextIndex.upsert(snapshot)
-                allImports.formUnion(snapshot.imports)
+                continue
+            }
+            switch lang {
             case .xcodeProject:
                 if let text = try? workspace.text(of: file) {
                     xcodeProjects.append(AppleProjectParsers.parsePBXProj(text, filePath: file.path))
@@ -90,15 +91,15 @@ actor WorkspaceIntelligence {
             }
         }
 
-        await nextIndex.retainOnly(paths: Set(paths))
-        if revision != "folder" {
-            try? await nextIndex.save(to: cacheURL, workspaceKey: key, revision: revision)
+        guard !Task.isCancelled else { return AppleProjectSummary() }
+        if cacheChanged, let repository = workspace.repository {
+            let key = repository.id.uuidString
+            try? await nextIndex.save(to: indexCacheURL(key: key), workspaceKey: key, revision: repository.revision)
         }
 
         self.index = nextIndex
         self.workspacePaths = paths
-        self.frameworkCallsByFile = callsByFile
-        self.detectedFrameworks = ruleEngine.detectFrameworks(workspaceFiles: paths, imports: allImports)
+        self.importedModules = allImports
         let summary = AppleProjectSummary(
             xcodeProjects: xcodeProjects,
             workspaceReferences: Array(Set(workspaceRefs)).sorted(),
@@ -108,50 +109,29 @@ actor WorkspaceIntelligence {
             cocoaPods: cocoaPods,
             xcconfigs: xcconfigs
         )
-        self.projectSummary = summary
         return summary
     }
 
-    func resolveWithContext(at offset: Int, in file: SourceFile) async -> (outcome: NavigationOutcome, referenceName: String?, imports: [String]) {
-        let outcome = await resolve(at: offset, in: file)
-        let ref = await index.reference(at: offset, in: file.path)
-        let imports = await index.snapshot(for: file.path)?.imports ?? []
-        return (outcome, ref?.name, imports)
-    }
-
-    func resolve(at offset: Int, in file: SourceFile) async -> NavigationOutcome {
-        // First check if the tap is on a known framework call site (e.g. `Image("Logo")`).
-        if let calls = frameworkCallsByFile[file.path],
-           let call = calls.first(where: { $0.range.contains(utf16Offset: offset) }),
-           let language = file.language?.id {
-            let fwOutcome = ruleEngine.resolve(
-                callName: call.callName,
-                argumentLabel: call.argumentLabel,
-                literalValue: call.literalValue,
-                language: language,
-                workspaceFiles: workspacePaths
-            )
-            switch fwOutcome {
-            case .resolved, .ambiguous:
-                return fwOutcome
-            case .unresolved(let reason):
-                // If a rule matched this call name but the argument was computed, surface that explanation directly.
-                if reason.contains("computed") || reason.contains("Blocked") {
-                    return fwOutcome
-                }
-            }
+    func resolveWithContext(at offset: Int, in file: SourceFile) async -> (
+        outcome: NavigationOutcome, referenceName: String?, imports: [String]
+    ) {
+        guard let snapshot = await index.snapshot(for: file.path),
+              let ref = await index.reference(at: offset, in: file.path) else {
+            return (.unresolved(reason: "There is no indexed reference at this position."), nil, [])
+        }
+        if let call = snapshot.frameworkCalls.first(where: { $0.range.contains(utf16Offset: offset) }),
+           let outcome = ruleEngine.resolveIfApplicable(
+               callName: call.callName, argumentLabel: call.argumentLabel,
+               literalValue: call.literalValue, language: snapshot.language, workspaceFiles: workspacePaths
+           ) {
+            return (outcome, nil, snapshot.imports)
         }
 
-        guard let ref = await index.reference(at: offset, in: file.path) else {
-            return .unresolved(reason: "There is no indexed declaration or reference at this position.")
-        }
-
-        return await index.resolveDefinition(
-            symbolName: ref.name,
-            fromFile: file.path,
-            enclosingSymbol: ref.enclosingSymbol,
-            qualifier: ref.qualifier
+        let outcome = await index.resolveDefinition(
+            symbolName: ref.name, fromFile: file.path,
+            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier
         )
+        return (outcome, ref.name, snapshot.imports)
     }
 
     func outline(for filePath: String) async -> [OutlineNode] {
@@ -163,7 +143,7 @@ actor WorkspaceIntelligence {
     }
 
     func frameworks() -> [FrameworkRulePack] {
-        detectedFrameworks
+        ruleEngine.detectFrameworks(workspaceFiles: workspacePaths, imports: importedModules)
     }
 
     func allRulePacks() -> [FrameworkRulePack] {
@@ -184,13 +164,14 @@ actor WorkspaceIntelligence {
         return pack
     }
 
-    func removeRulePack(id: String) -> Bool {
+    func removeRulePack(id: String) throws {
         loadPersistedUserRulesIfNeeded()
-        let removed = ruleEngine.removePack(id: id)
-        if removed {
-            try? FileManager.default.removeItem(at: ruleFileURL(for: id))
+        guard ruleEngine.packs.contains(where: { $0.id == id && $0.origin != .builtIn }) else { return }
+        let url = ruleFileURL(for: id)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
         }
-        return removed
+        ruleEngine.removePack(id: id)
     }
 
     func findReferences(named name: String) async -> [NavigationTarget] {
@@ -242,10 +223,6 @@ actor WorkspaceIntelligence {
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
         return dir
-    }
-
-    private func workspaceKey(for workspace: SourceWorkspace) -> String {
-        workspace.repository?.id.uuidString ?? workspace.root.standardizedFileURL.path
     }
 
     private func indexCacheURL(key: String) -> URL {

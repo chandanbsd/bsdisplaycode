@@ -1,4 +1,5 @@
 import Foundation
+import ReaderIntelligence
 
 struct SavedRepository: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
@@ -25,6 +26,7 @@ enum ReaderError: LocalizedError {
 
 actor RepositoryLibrary {
     private let manager = FileManager.default
+    private static let exportMarker = "export-v3-"
 
     private var directory: URL {
         get throws {
@@ -128,9 +130,7 @@ actor RepositoryLibrary {
     func open(_ saved: SavedRepository) throws -> SourceWorkspace {
         let location = try location(of: saved)
         let root = snapshot(saved.revision, location: location)
-        if !manager.fileExists(atPath: root.path) {
-            try export(saved.revision, location: location)
-        }
+        try export(saved.revision, location: location)
         return try SourceWorkspace.read(root, origin: .repository(saved))
     }
 
@@ -168,15 +168,28 @@ actor RepositoryLibrary {
 
     private func export(_ revision: String, location: URL) throws {
         let root = snapshot(revision, location: location)
-        if manager.fileExists(atPath: root.path) { return }
+        // Re-export legacy C#-only snapshots from their local Git objects once.
+        // The marker sits outside the checkout so repository files cannot forge it.
+        let marker = location.appending(path: Self.exportMarker + revision)
+        if manager.fileExists(atPath: root.path), manager.fileExists(atPath: marker.path) { return }
 
         let temporary = root.deletingLastPathComponent()
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try manager.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: temporary) }
 
-        try check(reader_export(gitPath(location), revision, temporary.path))
-        try manager.moveItem(at: temporary, to: root)
+        try check(reader_export(gitPath(location), revision, temporary.path) { prefix, name in
+            guard let prefix, let name,
+                  let directory = String(validatingUTF8: prefix),
+                  let file = String(validatingUTF8: name) else { return 0 }
+            return LanguageRegistry.builtIn.shouldExport(relativePath: directory + file) ? 1 : 0
+        })
+        if manager.fileExists(atPath: root.path) {
+            _ = try manager.replaceItemAt(root, withItemAt: temporary)
+        } else {
+            try manager.moveItem(at: temporary, to: root)
+        }
+        try Data().write(to: marker, options: .atomic)
     }
 
     private func discardOldCopies(at location: URL, retaining revisions: Set<String>) throws {
@@ -185,6 +198,7 @@ actor RepositoryLibrary {
         )
         for folder in folders where !revisions.contains(folder.lastPathComponent) {
             try manager.removeItem(at: folder)
+            try? manager.removeItem(at: location.appending(path: Self.exportMarker + folder.lastPathComponent))
         }
     }
 

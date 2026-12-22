@@ -3,7 +3,7 @@ import Foundation
 
 /// Persisted snapshot envelope stored on disk per workspace revision.
 public struct PersistedWorkspaceIndex: Codable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public let schemaVersion: Int
     public let workspaceKey: String
@@ -57,10 +57,11 @@ public actor WorkspaceIndex {
                 return
             }
             removeFromInvertedIndexes(existing)
+            accessOrder.removeAll { $0 == snapshot.filePath }
         }
         filesByPath[snapshot.filePath] = snapshot
         addToInvertedIndexes(snapshot)
-        touch(snapshot.filePath)
+        accessOrder.append(snapshot.filePath)
         evictIfNeeded()
     }
 
@@ -110,25 +111,24 @@ public actor WorkspaceIndex {
         var childrenByParent: [String: [SymbolDeclaration]] = [:]
         var roots: [SymbolDeclaration] = []
 
-        let knownQualified = Set(sorted.map(\.qualifiedName))
+        // Bind each member to its nearest preceding parent declaration. An
+        // extension or overload may share a name, but never its source identity.
+        var latestByName: [String: String] = [:]
         for decl in sorted {
-            if let parent = decl.enclosingSymbol, knownQualified.contains(parent) {
-                childrenByParent[parent, default: []].append(decl)
+            if let parent = decl.enclosingSymbol, let id = latestByName[parent] {
+                childrenByParent[id, default: []].append(decl)
             } else {
                 roots.append(decl)
             }
+            latestByName[decl.qualifiedName] = decl.id
         }
 
-        func build(_ decl: SymbolDeclaration, visited: Set<String>) -> OutlineNode {
-            if visited.contains(decl.qualifiedName) {
-                return OutlineNode(declaration: decl)
-            }
-            let nextVisited = visited.union([decl.qualifiedName])
-            let children = (childrenByParent[decl.qualifiedName] ?? []).map { build($0, visited: nextVisited) }
-            return OutlineNode(declaration: decl, children: children)
+        var nodes: [String: OutlineNode] = [:]
+        for decl in sorted.reversed() {
+            let children = (childrenByParent[decl.id] ?? []).compactMap { nodes[$0.id] }
+            nodes[decl.id] = OutlineNode(declaration: decl, children: children)
         }
-
-        return roots.map { build($0, visited: []) }
+        return roots.compactMap { nodes[$0.id] }
     }
 
     public func reference(at utf16Offset: Int, in filePath: String) -> SymbolReference? {
@@ -183,14 +183,6 @@ public actor WorkspaceIndex {
             return .resolved(target(for: candidates[0]))
         }
 
-        // Prefer declarations in the same file if there is strictly one.
-        if let filePath {
-            let local = candidates.filter { $0.filePath == filePath }
-            if local.count == 1 {
-                return .resolved(target(for: local[0]))
-            }
-        }
-
         return .ambiguous(
             candidates.sorted(by: symbolOrder).map { target(for: $0) },
             reason: "Found \(candidates.count) declarations named '\(symbolName)'."
@@ -232,9 +224,23 @@ public actor WorkspaceIndex {
         return TypeHierarchy(symbol: declaration, supertypes: supertypes, subtypes: subtypes)
     }
 
+    private func callable(for call: SymbolReference) -> SymbolDeclaration? {
+        guard call.kind == .call else { return nil }
+        let matches = (declarationsByName[call.name] ?? []).filter { decl in
+            switch decl.kind {
+            case .function, .method, .initializer, .struct, .class, .actor, .enum, .enumCase, .macro:
+                guard let qualifier = call.qualifier else { return true }
+                return decl.enclosingSymbol?.split(separator: ".").last.map(String.init) == qualifier
+            default:
+                return false
+            }
+        }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     public func callHierarchy(for declaration: SymbolDeclaration) -> CallHierarchy {
         let callers = (referencesByName[declaration.name] ?? [])
-            .filter { $0.kind == .call }
+            .filter { callable(for: $0)?.id == declaration.id }
             .sorted { $0.filePath == $1.filePath ? $0.range.offset < $1.range.offset : $0.filePath < $1.filePath }
             .map { ref in
                 NavigationTarget(
@@ -256,7 +262,7 @@ public actor WorkspaceIndex {
             }
             var seen: Set<String> = []
             for call in callsInScope {
-                for decl in (declarationsByName[call.name] ?? []) where seen.insert(decl.id).inserted {
+                if let decl = callable(for: call), seen.insert(decl.id).inserted {
                     callees.append(target(for: decl))
                 }
             }
@@ -351,8 +357,10 @@ public actor WorkspaceIndex {
     }
 
     private func touch(_ path: String) {
-        accessOrder.removeAll { $0 == path }
-        accessOrder.append(path)
+        if accessOrder.last != path {
+            accessOrder.removeAll { $0 == path }
+            accessOrder.append(path)
+        }
     }
 
     private func evictIfNeeded() {

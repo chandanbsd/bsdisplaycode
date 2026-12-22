@@ -104,7 +104,7 @@ Read the [architecture](architecture/README.md) for component boundaries, the [c
 | `DOTNET_BIN` | .NET CLI executable | `dotnet` | Build environment | No |
 | `IPHONEOS_DEPLOYMENT_TARGET` | Minimum iPadOS version | `18.0` | `BuildSettings.xcconfig` | No |
 | `PRODUCT_BUNDLE_IDENTIFIER` | Identifier for build and launch | `com.chandanbsd.bsdisplaycode` | `BuildSettings.xcconfig` | No |
-| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | Bundle version | `0.0.1`, `7` | `BuildSettings.xcconfig` | No |
+| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | Bundle version | `0.0.1`, `10` | `BuildSettings.xcconfig` | No |
 | `readerTheme` | Theme choice | `system` | **Theme** menu, kept in user defaults | No |
 | `decompileExternalCode` | App-wide decompiling switch | On | **Decompiling** menu, kept in user defaults | No |
 | `decompilingAnswers` | Waiver answer for each repository or folder | None | Waiver alert or **Decompiling** menu | No |
