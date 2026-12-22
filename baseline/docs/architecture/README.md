@@ -120,7 +120,7 @@ sequenceDiagram
         Library->>Disk: Use saved revision or cached branch revision
         Note over Library,Git: For an uncached branch, resolve the locally fetched ref
     end
-    opt Revision snapshot missing
+    opt Missing or outdated snapshot format
         Library->>Git: Export eligible files for commit
         Library->>Disk: Move completed export into Snapshots
     end
@@ -153,7 +153,9 @@ sequenceDiagram
         Intel->>Disk: Load cached index if schema, key and revision match
     end
     loop Each file in workspace.files
-        alt Swift
+        alt Cached Git source for this revision
+            Intel->>Index: Reuse declarations, imports, references and framework calls
+        else Swift
             Intel->>Intel: SwiftIndexer.index + parse Package.swift if exact name
             Intel->>Index: upsert(snapshot) (no-op if contentHash matches)
         else Objective-C, Objective-C++, C, C++, Metal
@@ -163,8 +165,7 @@ sequenceDiagram
             Intel->>Parsers: Parse pure data into AppleProjectSummary
         end
     end
-    Intel->>Index: retainOnly(paths)
-    opt Git repository workspace
+    opt Git repository with newly indexed sources
         Intel->>Disk: Atomically save index JSON
     end
     Intel->>Rules: detectFrameworks(workspaceFiles, imports)
@@ -276,7 +277,7 @@ sequenceDiagram
             Model-->>Reader: Decompile Libraries alert
         end
     else Non-C# file
-        Model->>Intel: resolve(at: offset, in: file)
+        Model->>Intel: resolveWithContext(at: offset, in: file)
         Note over Intel: Checks literal framework call sites first, then symbol index
         alt resolved(target)
             Intel-->>Model: Single workspace target
@@ -284,14 +285,14 @@ sequenceDiagram
             Intel-->>Model: Multiple candidates
             Model-->>Reader: Choose Destination sheet
         else unresolved(reason)
-            Intel-->>Model: Error alert with reason
+            Intel-->>Model: Offer pinned Swift source, documentation or an explanation
         end
     end
     Model->>Source: Read destination page
     Model-->>UI: Open in main pane or second pane (Split View)
 ```
 
-For non-C# navigation, `WorkspaceIndex.resolveDefinition` checks qualifier matches first, then enclosing-scope matches, then a unique workspace match, then a unique same-file match, and otherwise returns `.ambiguous` rather than guessing. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift), [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift)
+For non-C# navigation, `WorkspaceIndex.resolveDefinition` checks qualifier matches first, then enclosing-scope matches, then a unique workspace match, and otherwise returns `.ambiguous` rather than guessing. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift), [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift)
 
 ### Preview an Apple resource or property list
 
@@ -305,10 +306,10 @@ flowchart TD
     Kind -->|assetCatalog| Asset[Parse Contents.json colors and sibling images]
     Kind -->|stringCatalog| Strings[Parse .xcstrings with search]
     Kind -->|strings| Legacy[Parse .strings with search]
-    Kind -->|plist, entitlements, privacyManifest| Plist[PropertyListSerialization disclosure tree]
+    Kind -->|plist, stringsDict, entitlements, privacyManifest| Plist[PropertyListSerialization disclosure tree]
 ```
 
-`supportsResourcePreview(_:)` enables Preview/Source toggling for 6 formats: `.assetCatalog`, `.stringCatalog`, `.strings`, `.plist`, `.entitlements`, and `.privacyManifest`. [SwiftUI screen](../../../App/CodeReaderApp.swift), [resource preview](../../../App/ResourcePreviewView.swift)
+`supportsResourcePreview(_:)` enables Preview/Source toggling for 7 formats: `.stringsDict`, `.assetCatalog`, `.stringCatalog`, `.strings`, `.plist`, `.entitlements`, and `.privacyManifest`. [SwiftUI screen](../../../App/CodeReaderApp.swift), [resource preview](../../../App/ResourcePreviewView.swift)
 
 ### Show code from outside the workspace (C#)
 
@@ -347,8 +348,8 @@ sequenceDiagram
     Model->>Intel: importRulePack(from: data)
     Intel->>Engine: Decode and validate schema, ids, callName and relative patterns
     Engine-->>Intel: Validated FrameworkRulePack (origin: .userImported)
-    Intel->>Disk: Atomically write <sanitized-id>.json
-    Intel->>Intel: Re-prepare open workspace to refresh detectedFrameworks
+    Intel->>Disk: Atomically write the sanitized and hashed rule filename
+    Intel->>Intel: Refresh frameworks from cached imports and paths
 ```
 
 ### Read in Split View
@@ -410,7 +411,7 @@ Application Support holds four backup-excluded directories:
 | --- | --- | --- |
 | `Repositories/<uuid>/` | Bare `Git/` store, `Repository.json` manifest, and `Snapshots/<revision>/` copies. | [RepositoryLibrary](../../../App/RepositoryLibrary.swift), [libgit2 bridge](../../../Native/Git/ReaderGit.c) |
 | `Indexes/<sha256-16>.json` | `PersistedWorkspaceIndex` (schema version 1) keyed by repository ID and revision, storing `FileIndexSnapshot` arrays. | [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift), [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift) |
-| `FrameworkRules/<id>.json` | User-imported declarative `FrameworkRulePack` JSON files (schema version 1). | [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift) |
+| `FrameworkRules/<sanitized-id>-<hash>.json` | User-imported declarative `FrameworkRulePack` JSON files (schema version 1). | [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift) |
 | `Packages/` | Shared C# cache: `packages/<id>/<version>/`, `partial/`, `symbols/`, `fetched/`, and `sources/` (with relative-path JSON notes). | [PackageStore](../../../Native/Semantics/PackageStore.cs), [SourceLink](../../../Native/Semantics/SourceLink.cs), [ExternalSource](../../../Native/Semantics/ExternalSource.cs) |
 
 In memory, `ReaderModel` holds up to two `ReadingPane` values, each pairing a `ReadingPage` with a `ReadingPosition` (`showsMarkdownSource`, `showsResourceSource`, `text` anchor, and `markdown` anchor). Main history stores locations; second history stores locations and positions.
@@ -507,8 +508,8 @@ Verified on commit `dd66c58`:
 ## Known limits
 
 - Swift and C-family highlighting and indexing are token-driven heuristics rather than compiler ASTs or SourceKit/libclang queries. Type resolution across complex generics, extensions in unimported modules, or Apple SDK declarations is not performed; `SymbolDetailsView` hierarchies and references reflect indexed workspace tokens only.
-- `LanguageRegistry` assigns `.resourcePreview` to 10 formats, but `supportsResourcePreview(_:)` in [CodeReaderApp.swift](../../../App/CodeReaderApp.swift) currently enables Preview mode for 6 of them (`assetCatalog`, `stringCatalog`, `strings`, `plist`, `entitlements`, `privacyManifest`). The other 4 (`.stringsdict`, `.storyboard`, `.xib`, `.coreDataModel`) open in `CodeTextView`.
-- `AppleProjectSummary` collects `workspaceReferences`, `swiftPackages`, and `xcconfigs`, but the sidebar **Project** section currently lists only Xcode targets, schemes, Swift package pins, and CocoaPods dependencies.
-- `WorkspaceIntelligence` persists index caches only for Git repository revisions (not Files folders), and still reads and hashes workspace files on each `prepare`.
-- `persistUserRulePack` replaces `/` with `_` in the saved filename, while `removeRulePack(id:)` deletes `"\(id).json"` without the same replacement. [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift)
+- Storyboards, XIBs and Core Data model contents open as source.
+- The Project section shows workspace references, package manifests and build configuration files alongside targets, schemes, pins and CocoaPods dependencies.
+- Repository indexes are scoped to the revision. Files folders are indexed again when opened.
+- Import and removal use the same sanitized and hashed filename. Failed writes or removals keep the previous rules active.
 - C# project analysis uses a subset of MSBuild without source generators, downloads from nuget.org only, targets .NET 10 runtime packs, and has no UI to clear the package cache.

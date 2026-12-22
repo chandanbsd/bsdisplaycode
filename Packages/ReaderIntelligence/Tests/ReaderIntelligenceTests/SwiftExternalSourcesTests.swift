@@ -36,7 +36,7 @@ struct SwiftExternalSourcesTests {
     }
 
     @Test("Locates primary declaration offset inside upstream Swift source")
-    func findsDeclarationOffset() {
+    func findsDeclarationOffset() throws {
         let source = """
         // License header
         extension String {
@@ -47,7 +47,7 @@ struct SwiftExternalSourcesTests {
             public init() {}
         }
         """
-        let offset = SwiftExternalSources.declarationOffset(of: "String", in: source)
+        let offset = try #require(SwiftExternalSources.declarationOffset(of: "String", in: source))
         let ns = source as NSString
         let lineText = ns.substring(from: offset)
         #expect(lineText.hasPrefix("@frozen\npublic struct String") || lineText.hasPrefix("public struct String"))

@@ -94,8 +94,12 @@ struct FrameworkRulesView: View {
             if removable {
                 Button("Remove", role: .destructive) {
                     Task {
-                        await model.removeFrameworkRulePack(id: pack.id)
-                        packs = await model.allFrameworkRulePacks()
+                        do {
+                            try await model.removeFrameworkRulePack(id: pack.id)
+                            packs = await model.allFrameworkRulePacks()
+                        } catch {
+                            importError = error.localizedDescription
+                        }
                     }
                 }
             }

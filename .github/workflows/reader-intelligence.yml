@@ -1,0 +1,23 @@
+name: Reader intelligence
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check dependency inventory
+        run: |
+          python3 Scripts/check-licenses.py
+          python3 -m unittest Scripts/test_check_licenses.py
+      - name: Test language providers and workspace navigation
+        run: swift test --package-path Packages/ReaderIntelligence

@@ -142,6 +142,7 @@ public struct SourceHighlightSpan: Codable, Hashable, Sendable {
 public protocol LanguageProvider: Sendable {
     var descriptor: LanguageDescriptor { get }
     func highlight(source: String, path: String) -> [SourceHighlightSpan]
+    func index(source: String, path: String, contentHash: String) -> FileIndexSnapshot
 }
 
 public extension LanguageProvider {

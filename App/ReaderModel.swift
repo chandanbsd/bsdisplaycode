@@ -83,16 +83,9 @@ actor SourceReader {
                 throw ReaderError.message("The Markdown heading is unavailable.")
             }
         } else if let lang = location.file.language?.id {
-            let spans: [SourceHighlightSpan]
-            switch lang {
-            case .swift:
-                spans = SwiftLanguageProvider().highlight(source: source, path: location.file.path)
-            case .objectiveC, .objectiveCpp, .c, .cpp, .metal:
-                spans = CFamilyLanguageProvider(languageID: lang).highlight(source: source, path: location.file.path)
-            default:
-                spans = ConfigHighlighter.highlight(source: source, language: lang)
-            }
-            highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: $0.link) }
+            let spans = LanguageRegistry.builtIn.provider(for: lang)?.highlight(source: source, path: location.file.path)
+                ?? ConfigHighlighter.highlight(source: source, language: lang)
+            highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: location.file.external == nil ? $0.link : nil) }
             markdown = nil
         } else {
             highlights = []
@@ -143,9 +136,19 @@ final class ReaderModel {
 
     private let library = RepositoryLibrary()
     private let reader = SourceReader()
-    private let intelligence = WorkspaceIntelligence()
+    // Never publish an earlier repository's symbols into a new reading session.
+    private var intelligence = WorkspaceIntelligence()
+    @ObservationIgnored private var indexing: Task<Void, Never>?
+
+    private func resetIndex() {
+        indexing?.cancel()
+        indexing = nil
+        intelligence = WorkspaceIntelligence()
+        candidates = nil
+        externalFallback = nil
+    }
     private var download: UUID?
-    private var history: [ReadingLocation] = []
+    private var history: [(location: ReadingLocation, position: ReadingPosition)] = []
     private var secondHistory: [(location: ReadingLocation, position: ReadingPosition)] = []
 
     private(set) var repositories: [SavedRepository] = []
@@ -201,6 +204,7 @@ final class ReaderModel {
 
     func showLibrary() {
         guard canInteract else { return }
+        resetIndex()
         workspace = nil
         mainPane = nil
         closeSplit()
@@ -328,6 +332,7 @@ final class ReaderModel {
                     )
                 }
             } else {
+                await indexing?.value
                 let result = await intelligence.resolveWithContext(at: offset, in: source)
                 switch result.outcome {
                 case .resolved(let target):
@@ -344,8 +349,7 @@ final class ReaderModel {
                     )
                     return
                 case .unresolved(let reason):
-                    if source.language?.id == .swift, let symbolName = result.referenceName,
-                       !reason.contains("computed"), !reason.contains("Blocked") {
+                    if source.language?.id == .swift, let symbolName = result.referenceName {
                         if let spec = SwiftExternalSources.upstreamSource(for: symbolName) {
                             do {
                                 destination = try await SwiftStdlibCache.fetchLocation(for: spec)
@@ -385,23 +389,28 @@ final class ReaderModel {
     }
 
     func fileOutline(for file: SourceFile) async -> [OutlineNode] {
-        await intelligence.outline(for: file.path)
+        await indexing?.value
+        return await intelligence.outline(for: file.path)
     }
 
     func searchSymbols(_ query: String) async -> [SymbolDeclaration] {
-        await intelligence.searchSymbols(query: query)
+        await indexing?.value
+        return await intelligence.searchSymbols(query: query)
     }
 
     func findReferences(named name: String) async -> [NavigationTarget] {
-        await intelligence.findReferences(named: name)
+        await indexing?.value
+        return await intelligence.findReferences(named: name)
     }
 
     func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {
-        await intelligence.typeHierarchy(for: declaration)
+        await indexing?.value
+        return await intelligence.typeHierarchy(for: declaration)
     }
 
     func callHierarchy(for declaration: SymbolDeclaration) async -> CallHierarchy {
-        await intelligence.callHierarchy(for: declaration)
+        await indexing?.value
+        return await intelligence.callHierarchy(for: declaration)
     }
 
     func allFrameworkRulePacks() async -> [FrameworkRulePack] {
@@ -410,22 +419,12 @@ final class ReaderModel {
 
     func importFrameworkRulePack(from data: Data) async throws {
         _ = try await intelligence.importRulePack(from: data)
-        if let workspace {
-            let summary = await intelligence.prepare(workspace: workspace)
-            let frameworks = await intelligence.frameworks()
-            self.projectSummary = summary
-            self.detectedFrameworks = frameworks
-        }
+        detectedFrameworks = await intelligence.frameworks()
     }
 
-    func removeFrameworkRulePack(id: String) async {
-        _ = await intelligence.removeRulePack(id: id)
-        if let workspace {
-            let summary = await intelligence.prepare(workspace: workspace)
-            let frameworks = await intelligence.frameworks()
-            self.projectSummary = summary
-            self.detectedFrameworks = frameworks
-        }
+    func removeFrameworkRulePack(id: String) async throws {
+        try await intelligence.removeRulePack(id: id)
+        detectedFrameworks = await intelligence.frameworks()
     }
 
     // Records the answer to the waiver and goes where the person was going.
@@ -443,9 +442,9 @@ final class ReaderModel {
     func goBack() async {
         guard !isSplit, let workspace, let previous = history.last else { return }
         await perform(.opening) {
-            let next = try await reader.read(previous, in: workspace)
+            let next = try await reader.read(previous.location, in: workspace)
             history.removeLast()
-            mainPane = ReadingPane(page: next, position: ReadingPosition())
+            mainPane = ReadingPane(page: next, position: previous.position)
         }
     }
 
@@ -489,7 +488,7 @@ final class ReaderModel {
             }
             secondPane = next
         } else {
-            if let previous = origin ?? mainPane?.page.location { history.append(previous) }
+            if let previous = mainPane { history.append((origin ?? previous.page.location, previous.position)) }
             mainPane = next
         }
     }
@@ -525,6 +524,7 @@ final class ReaderModel {
             next = nil
         }
 
+        resetIndex()
         workspace = opened
         decompiling = Decompiling.answer(for: opened)
         mainPane = next.map { ReadingPane(page: $0, position: ReadingPosition()) }
@@ -535,10 +535,10 @@ final class ReaderModel {
         projectSummary = AppleProjectSummary()
         detectedFrameworks = []
         downloadPackages()
-        Task {
+        indexing = Task { [intelligence] in
             let summary = await intelligence.prepare(workspace: opened)
             let frameworks = await intelligence.frameworks()
-            guard self.workspace?.root == opened.root else { return }
+            guard !Task.isCancelled, self.intelligence === intelligence else { return }
             self.projectSummary = summary
             self.detectedFrameworks = frameworks
         }

@@ -31,11 +31,15 @@ flowchart LR
 4. Tap **Symbols** in the toolbar to search declarations across the workspace by exact, prefix, or substring match.
 5. Tap an identifier or macro in the code view to jump to its definition. When one declaration matches, it opens directly (in the second pane when [Split View](split-view.md) is active). When several declarations match, the **Choose Destination** sheet lists every candidate.
 
+## Reading upstream Swift source
+
+The first tap on a supported external type downloads a file from Swift or Swift Foundation at `swift-6.2-RELEASE`. Reopening that file uses the offline copy. The header identifies the upstream version, which can differ from the project toolchain. For `Int` and `UInt`, **Source template** identifies the shared integer generator input. The app displays that file as text and never runs the generator.
+
 ## When things go wrong
 
-- When no declaration exists in the indexed workspace (for example, an Apple SDK type or an external dependency not present in the repo), an alert explains that no declaration was found and keeps the current file open.
+- The reader checks selected Swift and Foundation names against pinned upstream source. Other unresolved names may offer Apple documentation links for imported modules. These links are suggestions and may lead to a missing page.
 - Multiple matches never guess; pick the intended target from **Choose Destination** or tap **Cancel**.
 
 ## Limits today
 
-Navigation uses fast, token-driven on-device indexing rather than a compiler AST, so it covers declarations inside the open workspace only. Workspace references, `Package.swift` manifests, and `.xcconfig` files are parsed internally but not yet shown as rows in the **Project** sidebar section. [Navigate Swift and Apple code](../course/09-navigate-swift-and-apple-code.md)
+Navigation uses a token index. Dynamic dispatch and complex types can remain unresolved. The Project section includes workspace references, Swift package manifests and build settings files. [Navigate Swift and Apple code](../course/09-navigate-swift-and-apple-code.md)

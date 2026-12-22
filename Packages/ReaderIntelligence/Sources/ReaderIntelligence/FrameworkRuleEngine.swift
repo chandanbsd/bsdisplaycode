@@ -57,6 +57,9 @@ public struct FrameworkRuleEngine: Sendable {
     }
 
     private static func validatePattern(_ pattern: String) -> String? {
+        if pattern.utf8.count > 512 || pattern.filter({ $0 == "*" }).count > 8 {
+            return "must be at most 512 bytes and contain at most eight wildcard characters."
+        }
         if pattern.isEmpty { return "must not be empty." }
         if pattern.hasPrefix("/") || pattern.hasPrefix("\\") { return "must be relative to the workspace." }
         if pattern.contains("://") { return "network URLs are not allowed." }
@@ -68,11 +71,17 @@ public struct FrameworkRuleEngine: Sendable {
 
     /// Parses and validates a JSON-encoded rule pack before importing it.
     public mutating func importPack(from data: Data, origin: FrameworkRuleOrigin = .userImported) throws -> FrameworkRulePack {
+        guard data.count <= 1_048_576 else {
+            throw FrameworkRuleValidationError("Rule packs must be 1 MB or smaller.")
+        }
         let decoded: FrameworkRulePack
         do {
             decoded = try JSONDecoder().decode(FrameworkRulePack.self, from: data)
         } catch {
             throw FrameworkRuleValidationError("Invalid framework rule pack JSON: \(error.localizedDescription)")
+        }
+        guard !packs.contains(where: { $0.id == decoded.id && $0.origin == .builtIn }) else {
+            throw FrameworkRuleValidationError("A built-in framework already uses this identifier.")
         }
         let normalized = FrameworkRulePack(
             schemaVersion: decoded.schemaVersion,
@@ -95,7 +104,7 @@ public struct FrameworkRuleEngine: Sendable {
     @discardableResult
     public mutating func removePack(id: String) -> Bool {
         let before = packs.count
-        packs.removeAll { $0.id == id }
+        packs.removeAll { $0.id == id && $0.origin != .builtIn }
         return packs.count != before
     }
 
@@ -124,6 +133,17 @@ public struct FrameworkRuleEngine: Sendable {
         language: LanguageID,
         workspaceFiles: [String]
     ) -> NavigationOutcome {
+        resolveIfApplicable(callName: callName, argumentLabel: argumentLabel, literalValue: literalValue,
+                            language: language, workspaceFiles: workspaceFiles)
+            ?? .unresolved(reason: "No framework rule matches '\(callName)'.")
+    }
+
+    /// nil lets the caller continue with normal symbol lookup. A matching rule's
+    /// diagnostic is a final outcome and must not be parsed to decide control flow.
+    public func resolveIfApplicable(
+        callName: String, argumentLabel: String?, literalValue: String?,
+        language: LanguageID, workspaceFiles: [String]
+    ) -> NavigationOutcome? {
         let matchingRules = packs
             .flatMap(\.rules)
             .filter { rule in
@@ -132,9 +152,7 @@ public struct FrameworkRuleEngine: Sendable {
                     && (rule.argumentLabel == nil || rule.argumentLabel == argumentLabel)
             }
 
-        guard !matchingRules.isEmpty else {
-            return .unresolved(reason: "No framework rule matches '\(callName)'.")
-        }
+        guard !matchingRules.isEmpty else { return nil }
 
         guard let rawValue = literalValue, !rawValue.isEmpty else {
             return .unresolved(
@@ -142,7 +160,7 @@ public struct FrameworkRuleEngine: Sendable {
             )
         }
 
-        if rawValue.contains("..") || rawValue.hasPrefix("/") || rawValue.contains("\\") {
+        if rawValue.contains("*") || rawValue.contains("..") || rawValue.hasPrefix("/") || rawValue.contains("\\") {
             return .unresolved(reason: "Blocked unsafe path value '\(rawValue)' outside the workspace.")
         }
 
@@ -232,7 +250,7 @@ public struct FrameworkRuleEngine: Sendable {
                     description: "SwiftUI Image asset",
                     languages: [.swift],
                     callName: "Image",
-                    targetPatterns: ["**/*.xcassets/{value}.imageset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.imageset/Contents.json"],
                     destinationKind: .resource
                 ),
                 FrameworkConventionRule(
@@ -240,7 +258,7 @@ public struct FrameworkRuleEngine: Sendable {
                     description: "SwiftUI Color asset",
                     languages: [.swift],
                     callName: "Color",
-                    targetPatterns: ["**/*.xcassets/{value}.colorset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.colorset/Contents.json"],
                     destinationKind: .resource
                 ),
                 FrameworkConventionRule(
@@ -267,7 +285,7 @@ public struct FrameworkRuleEngine: Sendable {
                     languages: [.swift, .objectiveC],
                     callName: "UIImage",
                     argumentLabel: "named",
-                    targetPatterns: ["**/*.xcassets/{value}.imageset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.imageset/Contents.json"],
                     destinationKind: .resource
                 ),
                 FrameworkConventionRule(
@@ -276,7 +294,7 @@ public struct FrameworkRuleEngine: Sendable {
                     languages: [.swift, .objectiveC],
                     callName: "UIColor",
                     argumentLabel: "named",
-                    targetPatterns: ["**/*.xcassets/{value}.colorset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.colorset/Contents.json"],
                     destinationKind: .resource
                 ),
                 FrameworkConventionRule(
@@ -303,7 +321,7 @@ public struct FrameworkRuleEngine: Sendable {
                     languages: [.swift, .objectiveC],
                     callName: "NSImage",
                     argumentLabel: "named",
-                    targetPatterns: ["**/*.xcassets/{value}.imageset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.imageset/Contents.json"],
                     destinationKind: .resource
                 ),
                 FrameworkConventionRule(
@@ -312,7 +330,7 @@ public struct FrameworkRuleEngine: Sendable {
                     languages: [.swift, .objectiveC],
                     callName: "NSColor",
                     argumentLabel: "named",
-                    targetPatterns: ["**/*.xcassets/{value}.colorset/Contents.json"],
+                    targetPatterns: ["**/*.xcassets/**/{value}.colorset/Contents.json"],
                     destinationKind: .resource
                 ),
             ]

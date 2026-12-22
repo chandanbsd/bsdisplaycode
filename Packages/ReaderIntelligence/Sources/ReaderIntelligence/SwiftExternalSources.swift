@@ -88,8 +88,8 @@ public enum SwiftExternalSources {
     private static let stdlibEntries: [String: (module: String, repo: String, path: String)] = [
         // Swift Standard Library (swiftlang/swift)
         "String": ("Swift", "swiftlang/swift", "stdlib/public/core/String.swift"),
-        "Int": ("Swift", "swiftlang/swift", "stdlib/public/core/Integers.swift"),
-        "UInt": ("Swift", "swiftlang/swift", "stdlib/public/core/Integers.swift"),
+        "Int": ("Swift", "swiftlang/swift", "stdlib/public/core/IntegerTypes.swift.gyb"),
+        "UInt": ("Swift", "swiftlang/swift", "stdlib/public/core/IntegerTypes.swift.gyb"),
         "BinaryInteger": ("Swift", "swiftlang/swift", "stdlib/public/core/Integers.swift"),
         "FixedWidthInteger": ("Swift", "swiftlang/swift", "stdlib/public/core/Integers.swift"),
         "SignedInteger": ("Swift", "swiftlang/swift", "stdlib/public/core/Integers.swift"),
@@ -102,7 +102,7 @@ public enum SwiftExternalSources {
         "Character": ("Swift", "swiftlang/swift", "stdlib/public/core/Character.swift"),
         "Result": ("Swift", "swiftlang/swift", "stdlib/public/core/Result.swift"),
         "Range": ("Swift", "swiftlang/swift", "stdlib/public/core/Range.swift"),
-        "ClosedRange": ("Swift", "swiftlang/swift", "stdlib/public/core/Range.swift"),
+        "ClosedRange": ("Swift", "swiftlang/swift", "stdlib/public/core/ClosedRange.swift"),
         "Error": ("Swift", "swiftlang/swift", "stdlib/public/core/ErrorType.swift"),
         "Codable": ("Swift", "swiftlang/swift", "stdlib/public/core/Codable.swift"),
         "Encodable": ("Swift", "swiftlang/swift", "stdlib/public/core/Codable.swift"),
@@ -216,21 +216,13 @@ public enum SwiftExternalSources {
         )
     }
 
-    /// Finds the best UTF-16 character offset for `symbolName`'s declaration inside an upstream Swift file.
-    public static func declarationOffset(of symbolName: String, in source: String) -> Int {
-        let escaped = NSRegularExpression.escapedPattern(for: symbolName)
-        let patterns = [
-            #"(?m)^(?:public\s+|frozen\s+|@frozen\s+|@available[^\n]*\s+|final\s+)*(?:struct|class|enum|protocol|actor)\s+\#(escaped)\b"#,
-            #"(?m)^(?:public\s+)*typealias\s+\#(escaped)\b"#,
-            #"\b(?:struct|class|enum|protocol|actor|typealias)\s+\#(escaped)\b"#,
-        ]
-        let ns = source as NSString
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: source, range: NSRange(location: 0, length: ns.length)) {
-                return match.range.location
-            }
-        }
-        return 0
+    /// Integer declarations are generated from a shared upstream template.
+    /// A missing declaration must not be confused with a declaration at offset zero.
+    public static func declarationOffset(of symbolName: String, in source: String) -> Int? {
+        let name = symbolName == "Int" || symbolName == "UInt" ? "${Self}" : symbolName
+        let escaped = NSRegularExpression.escapedPattern(for: name)
+        let pattern = #"(?m)^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|open|final|frozen)[ \t]+)*(?:struct|class|enum|protocol|actor|typealias)[ \t]+\#(escaped)(?!\w)"#
+        let regex = try? NSRegularExpression(pattern: pattern)
+        return regex?.firstMatch(in: source, range: NSRange(source.startIndex..., in: source))?.range.location
     }
 }

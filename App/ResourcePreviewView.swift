@@ -21,7 +21,7 @@ struct ResourcePreviewView: View {
                 stringCatalogPreview
             case .strings:
                 legacyStringsPreview
-            case .plist, .entitlements, .privacyManifest:
+            case .plist, .entitlements, .privacyManifest, .stringsDict:
                 plistPreview
             default:
                 ContentUnavailableView(
@@ -37,7 +37,7 @@ struct ResourcePreviewView: View {
     private var assetCatalogPreview: some View {
         let data = Data(pane.page.source.utf8)
         let info = AppleProjectParsers.parseAssetCatalogContents(data, filePath: file.path)
-        let bundleURL = workspace.url(of: file).deletingLastPathComponent()
+        let contents = workspace.url(of: file)
 
         List {
             Section("Asset") {
@@ -70,12 +70,12 @@ struct ResourcePreviewView: View {
             if !info.imageFiles.isEmpty {
                 Section("Images") {
                     ForEach(info.imageFiles, id: \.self) { filename in
-                        let imageURL = bundleURL.appending(path: filename)
+                        let imageURL = AppleProjectParsers.assetImageURL(named: filename, beside: contents, root: workspace.root)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(filename)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
-                            if let uiImage = UIImage(contentsOfFile: imageURL.path) {
+                            if let imageURL, let uiImage = UIImage(contentsOfFile: imageURL.path) {
                                 Image(uiImage: uiImage)
                                     .resizable()
                                     .scaledToFit()

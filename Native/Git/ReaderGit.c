@@ -131,43 +131,9 @@ char *reader_revision(const char *path, const char *branch, char **revision) {
 struct export_state {
     git_repository *repository;
     const char *destination;
+    reader_include_file include;
     char *error;
 };
-
-static bool has_extension_ci(const char *extension, const char *const *allowed, size_t count) {
-    if (extension == NULL) return false;
-    for (size_t index = 0; index < count; ++index) {
-        if (strcasecmp(extension, allowed[index]) == 0) return true;
-    }
-    return false;
-}
-
-static bool is_exportable_file(const char *prefix, const char *name) {
-    static const char *const extensions[] = {
-        ".cs", ".md", ".markdown", ".csproj", ".props", ".targets", ".dll",
-        ".swift", ".swiftinterface", ".m", ".mm", ".h", ".c", ".cc", ".cpp",
-        ".cxx", ".hpp", ".hxx", ".hh", ".metal",
-        ".pbxproj", ".xcworkspacedata", ".xcscheme", ".xcconfig",
-        ".podspec", ".xcprivacy", ".entitlements", ".plist",
-        ".xcstrings", ".strings", ".stringsdict", ".storyboard", ".xib",
-        ".json", ".xml"
-    };
-    static const char *const exact_names[] = {
-        "Package.resolved", "Podfile", "Podfile.lock"
-    };
-    if (has_extension_ci(name, exact_names, sizeof(exact_names) / sizeof(*exact_names))) return true;
-    if (strcasecmp(name, "contents") == 0 && prefix != NULL && strcasestr(prefix, ".xcdatamodel/") != NULL) {
-        return true;
-    }
-    const char *extension = strrchr(name, '.');
-    if (prefix != NULL && strcasestr(prefix, ".xcassets/") != NULL) {
-        static const char *const asset_extensions[] = {".png", ".jpg", ".jpeg", ".pdf", ".svg"};
-        if (has_extension_ci(extension, asset_extensions, sizeof(asset_extensions) / sizeof(*asset_extensions))) {
-            return true;
-        }
-    }
-    return has_extension_ci(extension, extensions, sizeof(extensions) / sizeof(*extensions));
-}
 
 static int export_entry(const char *prefix, const git_tree_entry *entry, void *context) {
     struct export_state *state = context;
@@ -179,7 +145,7 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
     if (mode != GIT_FILEMODE_TREE && mode != GIT_FILEMODE_BLOB && mode != GIT_FILEMODE_BLOB_EXECUTABLE)
         return 0;
 
-    if (mode != GIT_FILEMODE_TREE && !is_exportable_file(prefix, name)) {
+    if (mode != GIT_FILEMODE_TREE && !state->include(prefix, name)) {
         return 0;
     }
 
@@ -213,7 +179,7 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
     return state->error == NULL ? 0 : -1;
 }
 
-char *reader_export(const char *path, const char *revision, const char *destination) {
+char *reader_export(const char *path, const char *revision, const char *destination, reader_include_file include) {
     git_repository *repository = NULL;
     git_commit *commit = NULL;
     git_tree *tree = NULL;
@@ -224,7 +190,7 @@ char *reader_export(const char *path, const char *revision, const char *destinat
     if (result == 0) result = git_oid_fromstr(&oid, revision);
     if (result == 0) result = git_commit_lookup(&commit, repository, &oid);
     if (result == 0) result = git_commit_tree(&tree, commit);
-    struct export_state state = {repository, destination, NULL};
+    struct export_state state = {repository, destination, include, NULL};
     if (result == 0) result = git_tree_walk(tree, GIT_TREEWALK_PRE, export_entry, &state);
 
     char *error = state.error != NULL ? state.error : git_failure(result);

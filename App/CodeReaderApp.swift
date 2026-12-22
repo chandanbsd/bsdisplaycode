@@ -63,8 +63,10 @@ struct ReaderScreen: View {
                         }
                         if model.mainPane != nil {
                             ToolbarItemGroup(placement: .topBarTrailing) {
-                                if model.mainPane?.page.location.file.language?.capabilities.contains(.fileOutline) == true {
+                                if model.mainPane?.page.location.file.external == nil,
+                                   model.mainPane?.page.location.file.language?.capabilities.contains(.fileOutline) == true {
                                     Button("Outline", systemImage: "list.bullet.indent") {
+                                        outlineNodes = []
                                         showingOutline = true
                                         Task {
                                             if let file = model.mainPane?.page.location.file {
@@ -75,6 +77,8 @@ struct ReaderScreen: View {
                                     .disabled(!model.canInteract)
                                 }
                                 Button("Symbols", systemImage: "magnifyingglass") {
+                                    symbolResults = []
+                                    symbolQuery = ""
                                     showingSymbolSearch = true
                                 }
                                 .disabled(!model.canInteract)
@@ -237,8 +241,9 @@ struct ReaderScreen: View {
                     }
                 }
                 .searchable(text: $symbolQuery, prompt: "Search workspace symbols")
-                .onChange(of: symbolQuery) { _, query in
-                    Task { symbolResults = await model.searchSymbols(query) }
+                .task(id: symbolQuery) {
+                    let matches = await model.searchSymbols(symbolQuery)
+                    if !Task.isCancelled { symbolResults = matches }
                 }
                 .navigationTitle("Symbols")
                 .navigationBarTitleDisplayMode(.inline)
@@ -665,8 +670,7 @@ struct ReaderScreen: View {
     }
 
     private func supportsResourcePreview(_ file: SourceFile) -> Bool {
-        guard let id = file.language?.id else { return false }
-        return [.assetCatalog, .stringCatalog, .strings, .plist, .entitlements, .privacyManifest].contains(id)
+        file.language?.capabilities.contains(.resourcePreview) == true
     }
 
     @ViewBuilder

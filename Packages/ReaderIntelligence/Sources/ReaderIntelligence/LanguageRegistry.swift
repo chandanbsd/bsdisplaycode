@@ -50,6 +50,15 @@ public struct LanguageRegistry: Sendable {
         self.byExtension = byExtension
     }
 
+    /// Native providers share one dispatch path for both rendering and indexing.
+    public func provider(for id: LanguageID) -> (any LanguageProvider)? {
+        switch id {
+        case .swift: return SwiftLanguageProvider()
+        case .objectiveC, .objectiveCpp, .c, .cpp, .metal: return CFamilyLanguageProvider(languageID: id)
+        default: return nil
+        }
+    }
+
     public func descriptor(for id: LanguageID) -> LanguageDescriptor? {
         byID[id]
     }
@@ -86,6 +95,17 @@ public struct LanguageRegistry: Sendable {
     public var readableExactFileNames: Set<String> {
         Set(byExactName.keys)
     }
+
+    /// Git materializes the same readable files plus binary dependencies needed
+    /// for Roslyn and asset previews. These binaries never become text pages.
+    public func shouldExport(relativePath path: String) -> Bool {
+        if isReadableWorkspaceFile(relativePath: path) { return true }
+        let ext = (path as NSString).pathExtension.lowercased()
+        if ext == "dll" { return true }
+        return path.lowercased().contains(".xcassets/") && Self.assetImageExtensions.contains(ext)
+    }
+
+    static let assetImageExtensions: Set<String> = ["png", "jpg", "jpeg", "pdf", "svg"]
 
     public static let builtIn = LanguageRegistry(descriptors: [
         // Existing C# and Markdown support (powered by Roslyn and cmark-gfm).
@@ -286,7 +306,7 @@ public struct LanguageRegistry: Sendable {
             kind: .resource,
             fileExtensions: ["storyboard"],
             symbolImageName: "rectangle.3.group",
-            capabilities: [.resourcePreview]
+            capabilities: []
         ),
         LanguageDescriptor(
             id: .xib,
@@ -294,7 +314,7 @@ public struct LanguageRegistry: Sendable {
             kind: .resource,
             fileExtensions: ["xib"],
             symbolImageName: "rectangle.3.group",
-            capabilities: [.resourcePreview]
+            capabilities: []
         ),
         LanguageDescriptor(
             id: .coreDataModel,
@@ -302,7 +322,7 @@ public struct LanguageRegistry: Sendable {
             kind: .resource,
             exactFileNames: ["contents"],
             symbolImageName: "cylinder.split.1x2",
-            capabilities: [.resourcePreview]
+            capabilities: []
         ),
         LanguageDescriptor(
             id: .assetCatalog,
@@ -319,6 +339,14 @@ public struct LanguageRegistry: Sendable {
             fileExtensions: ["json"],
             symbolImageName: "curlybraces",
             capabilities: [.syntaxHighlighting]
+        ),
+        LanguageDescriptor(
+            id: .plainText,
+            displayName: "HTML Template",
+            kind: .resource,
+            fileExtensions: ["html", "htm"],
+            symbolImageName: "doc.text",
+            capabilities: []
         ),
         LanguageDescriptor(
             id: .xml,

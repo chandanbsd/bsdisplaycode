@@ -22,7 +22,7 @@ flowchart LR
     Manage --> Remove[Swipe to remove imported pack]
 ```
 
-1. Tap a supported literal call in Swift or Objective-C (for example, `Image("Logo")`). Matching asset catalogs, storyboards, localization files, or Core Data models open directly, or appear in **Choose Destination** when multiple files match.
+1. Tap a supported literal call in Swift (for example, `Image("Logo")`). Matching asset catalogs, storyboards, localization files, or Core Data models open directly, or appear in **Choose Destination** when multiple files match.
 2. Tap **Rules** in the toolbar to open **Framework Rules**. Built-in Apple packs (`SwiftUI`, `UIKit`, `AppKit`, `Foundation`, `Core Data & SwiftData`) show their rule counts.
 3. Tap **Import Rule Pack (JSON)** to pick a declarative JSON pack from Files. Validated packs are saved on the device and applied immediately.
 4. Swipe left on an imported pack and tap **Remove** to delete it. Built-in packs cannot be removed.
