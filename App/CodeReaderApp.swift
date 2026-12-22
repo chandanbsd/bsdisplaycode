@@ -25,6 +25,8 @@ struct ReaderScreen: View {
     @State private var showingFailures = false
     @State private var showingSymbolSearch = false
     @State private var showingOutline = false
+    @State private var showingFrameworkRules = false
+    @State private var selectedSymbolDetails: SymbolDeclaration?
     @State private var symbolQuery = ""
     @State private var symbolResults: [SymbolDeclaration] = []
     @State private var outlineNodes: [OutlineNode] = []
@@ -43,6 +45,9 @@ struct ReaderScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button("Rules", systemImage: "square.stack.3d.up") {
+                            showingFrameworkRules = true
+                        }
                         decompilingMenu
                         themeMenu
                     }
@@ -58,7 +63,7 @@ struct ReaderScreen: View {
                         }
                         if model.mainPane != nil {
                             ToolbarItemGroup(placement: .topBarTrailing) {
-                                if model.mainPane?.page.location.file.language?.id == .swift {
+                                if model.mainPane?.page.location.file.language?.capabilities.contains(.fileOutline) == true {
                                     Button("Outline", systemImage: "list.bullet.indent") {
                                         showingOutline = true
                                         Task {
@@ -215,16 +220,31 @@ struct ReaderScreen: View {
             }
             .presentationSizing(.form)
         }
+        .sheet(isPresented: $showingFrameworkRules) {
+            FrameworkRulesView(model: model)
+        }
+        .sheet(item: $selectedSymbolDetails) { symbol in
+            if let origin = model.mainPane?.page.location {
+                SymbolDetailsView(symbol: symbol, model: model, origin: origin)
+            }
+        }
         .popover(isPresented: $showingOutline) {
             NavigationStack {
                 List(outlineNodes) { node in
-                    OutlineRow(node: node) { decl in
-                        showingOutline = false
-                        let target = NavigationTarget(declaration: decl)
-                        if let current = model.mainPane?.page.location {
-                            Task { await model.openCandidate(target, from: current) }
+                    OutlineRow(
+                        node: node,
+                        onSelect: { decl in
+                            showingOutline = false
+                            let target = NavigationTarget(declaration: decl)
+                            if let current = model.mainPane?.page.location {
+                                Task { await model.openCandidate(target, from: current) }
+                            }
+                        },
+                        onInspect: { decl in
+                            showingOutline = false
+                            selectedSymbolDetails = decl
                         }
-                    }
+                    )
                 }
                 .navigationTitle("Outline")
                 .navigationBarTitleDisplayMode(.inline)
@@ -514,14 +534,23 @@ struct ReaderScreen: View {
         VStack(spacing: 0) {
             fileHeader(pane, isSecond: isSecond)
             Divider()
-            if pane.page.location.file.isCodeView || pane.position.showsMarkdownSource {
+            if pane.page.location.file.isMarkdown {
+                if pane.position.showsMarkdownSource {
+                    let theme = themeChoice.codeTheme(for: colorScheme)
+                    CodeTextView(pane: pane, theme: theme) { offset in
+                        Task { await model.goToDefinition(at: offset, from: pane) }
+                    }
+                } else {
+                    MarkdownView(pane: pane, routesLocalLinks: model.isSplit) { url in
+                        handleMarkdownLink(url, from: pane.id)
+                    }
+                }
+            } else if supportsResourcePreview(pane.page.location.file), !pane.position.showsResourceSource, let workspace = model.workspace {
+                ResourcePreviewView(pane: pane, workspace: workspace)
+            } else {
                 let theme = themeChoice.codeTheme(for: colorScheme)
                 CodeTextView(pane: pane, theme: theme) { offset in
                     Task { await model.goToDefinition(at: offset, from: pane) }
-                }
-            } else {
-                MarkdownView(pane: pane, routesLocalLinks: model.isSplit) { url in
-                    handleMarkdownLink(url, from: pane.id)
                 }
             }
         }
@@ -577,6 +606,11 @@ struct ReaderScreen: View {
         .lineLimit(1)
     }
 
+    private func supportsResourcePreview(_ file: SourceFile) -> Bool {
+        guard let id = file.language?.id else { return false }
+        return [.assetCatalog, .stringCatalog, .strings, .plist, .entitlements, .privacyManifest].contains(id)
+    }
+
     @ViewBuilder
     private func markdownPicker(_ pane: ReadingPane) -> some View {
         if pane.page.location.file.isMarkdown {
@@ -584,6 +618,14 @@ struct ReaderScreen: View {
             Picker("Markdown view", selection: $position.showsMarkdownSource) {
                 Text("Source").tag(true)
                 Text("Rendered").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .frame(idealWidth: 166, maxWidth: 200)
+        } else if supportsResourcePreview(pane.page.location.file) {
+            @Bindable var position = pane.position
+            Picker("Resource view", selection: $position.showsResourceSource) {
+                Text("Source").tag(true)
+                Text("Preview").tag(false)
             }
             .pickerStyle(.segmented)
             .frame(idealWidth: 166, maxWidth: 200)
@@ -764,28 +806,36 @@ struct ReaderScreen: View {
 private struct OutlineRow: View {
     let node: OutlineNode
     let onSelect: (SymbolDeclaration) -> Void
+    let onInspect: (SymbolDeclaration) -> Void
 
     var body: some View {
         if node.children.isEmpty {
+            rowLabel
+        } else {
+            DisclosureGroup {
+                ForEach(node.children) { child in
+                    OutlineRow(node: child, onSelect: onSelect, onInspect: onInspect)
+                }
+            } label: {
+                rowLabel
+            }
+        }
+    }
+
+    private var rowLabel: some View {
+        HStack {
             Button {
                 onSelect(node.declaration)
             } label: {
                 Label(node.declaration.name, systemImage: node.declaration.kind.systemImageName)
             }
             .buttonStyle(.plain)
-        } else {
-            DisclosureGroup {
-                ForEach(node.children) { child in
-                    OutlineRow(node: child, onSelect: onSelect)
-                }
-            } label: {
-                Button {
-                    onSelect(node.declaration)
-                } label: {
-                    Label(node.declaration.name, systemImage: node.declaration.kind.systemImageName)
-                }
-                .buttonStyle(.plain)
+            Spacer()
+            Button("Details", systemImage: "info.circle") {
+                onInspect(node.declaration)
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
         }
     }
 }

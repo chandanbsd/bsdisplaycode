@@ -20,7 +20,10 @@ actor WorkspaceIntelligence {
     private(set) var projectSummary = AppleProjectSummary()
     private(set) var detectedFrameworks: [FrameworkRulePack] = []
 
+    private var loadedPersistedRules = false
+
     func prepare(workspace: SourceWorkspace) async -> AppleProjectSummary {
+        loadPersistedUserRulesIfNeeded()
         let nextIndex = WorkspaceIndex()
         let key = workspaceKey(for: workspace)
         let revision = workspace.repository?.revision ?? "folder"
@@ -154,6 +157,71 @@ actor WorkspaceIntelligence {
 
     func frameworks() -> [FrameworkRulePack] {
         detectedFrameworks
+    }
+
+    func allRulePacks() -> [FrameworkRulePack] {
+        loadPersistedUserRulesIfNeeded()
+        return ruleEngine.packs
+    }
+
+    func importRulePack(from data: Data) throws -> FrameworkRulePack {
+        loadPersistedUserRulesIfNeeded()
+        let pack = try ruleEngine.importPack(from: data, origin: .userImported)
+        try persistUserRulePack(data: data, id: pack.id)
+        return pack
+    }
+
+    func removeRulePack(id: String) -> Bool {
+        let removed = ruleEngine.removePack(id: id)
+        if removed {
+            try? FileManager.default.removeItem(at: userRulesDirectory().appending(path: "\(id).json"))
+        }
+        return removed
+    }
+
+    func findReferences(named name: String) async -> [NavigationTarget] {
+        await index.findReferences(named: name)
+    }
+
+    func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {
+        await index.typeHierarchy(for: declaration)
+    }
+
+    func callHierarchy(for declaration: SymbolDeclaration) async -> CallHierarchy {
+        await index.callHierarchy(for: declaration)
+    }
+
+    private func loadPersistedUserRulesIfNeeded() {
+        guard !loadedPersistedRules else { return }
+        loadedPersistedRules = true
+        let dir = userRulesDirectory()
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for url in urls where url.pathExtension.lowercased() == "json" {
+            if let data = try? Data(contentsOf: url) {
+                _ = try? ruleEngine.importPack(from: data, origin: .userImported)
+            }
+        }
+    }
+
+    private func persistUserRulePack(data: Data, id: String) throws {
+        let safeName = id.replacingOccurrences(of: "/", with: "_")
+        let dir = userRulesDirectory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: dir.appending(path: "\(safeName).json"), options: .atomic)
+    }
+
+    private func userRulesDirectory() -> URL {
+        let support = (try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )) ?? FileManager.default.temporaryDirectory
+        var dir = support.appending(path: "FrameworkRules", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return dir
     }
 
     private func workspaceKey(for workspace: SourceWorkspace) -> String {

@@ -39,6 +39,7 @@ struct ReadingPage: Identifiable, Sendable {
 @Observable @MainActor
 final class ReadingPosition {
     var showsMarkdownSource = false
+    var showsResourceSource = false
     @ObservationIgnored var text: TextAnchor?
     @ObservationIgnored var markdown: [String: Any]?
 
@@ -363,6 +364,42 @@ final class ReaderModel {
 
     func searchSymbols(_ query: String) async -> [SymbolDeclaration] {
         await intelligence.searchSymbols(query: query)
+    }
+
+    func findReferences(named name: String) async -> [NavigationTarget] {
+        await intelligence.findReferences(named: name)
+    }
+
+    func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {
+        await intelligence.typeHierarchy(for: declaration)
+    }
+
+    func callHierarchy(for declaration: SymbolDeclaration) async -> CallHierarchy {
+        await intelligence.callHierarchy(for: declaration)
+    }
+
+    func allFrameworkRulePacks() async -> [FrameworkRulePack] {
+        await intelligence.allRulePacks()
+    }
+
+    func importFrameworkRulePack(from data: Data) async throws {
+        _ = try await intelligence.importRulePack(from: data)
+        if let workspace {
+            let summary = await intelligence.prepare(workspace: workspace)
+            let frameworks = await intelligence.frameworks()
+            self.projectSummary = summary
+            self.detectedFrameworks = frameworks
+        }
+    }
+
+    func removeFrameworkRulePack(id: String) async {
+        _ = await intelligence.removeRulePack(id: id)
+        if let workspace {
+            let summary = await intelligence.prepare(workspace: workspace)
+            let frameworks = await intelligence.frameworks()
+            self.projectSummary = summary
+            self.detectedFrameworks = frameworks
+        }
     }
 
     // Records the answer to the waiver and goes where the person was going.
