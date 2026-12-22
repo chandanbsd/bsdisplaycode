@@ -82,7 +82,7 @@ struct FrameworkRulesView: View {
                 Text(pack.displayName)
                     .font(.headline)
                 Spacer()
-                Text("\(pack.rules.count) rules")
+                Text(pack.rules.count == 1 ? "1 rule" : "\(pack.rules.count) rules")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
