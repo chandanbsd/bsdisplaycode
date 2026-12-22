@@ -134,6 +134,35 @@ struct export_state {
     char *error;
 };
 
+static bool has_extension_ci(const char *extension, const char *const *allowed, size_t count) {
+    if (extension == NULL) return false;
+    for (size_t index = 0; index < count; ++index) {
+        if (strcasecmp(extension, allowed[index]) == 0) return true;
+    }
+    return false;
+}
+
+static bool is_exportable_file(const char *prefix, const char *name) {
+    static const char *const extensions[] = {
+        ".cs", ".md", ".markdown", ".csproj", ".props", ".targets", ".dll",
+        ".swift", ".swiftinterface", ".m", ".mm", ".h", ".c", ".cc", ".cpp",
+        ".cxx", ".hpp", ".hxx", ".hh", ".metal",
+        ".pbxproj", ".xcworkspacedata", ".xcscheme", ".xcconfig",
+        ".podspec", ".xcprivacy", ".entitlements", ".plist",
+        ".xcstrings", ".strings", ".stringsdict", ".storyboard", ".xib",
+        ".json", ".xml"
+    };
+    static const char *const exact_names[] = {
+        "Package.resolved", "Podfile", "Podfile.lock"
+    };
+    if (has_extension_ci(name, exact_names, sizeof(exact_names) / sizeof(*exact_names))) return true;
+    if (strcasecmp(name, "contents") == 0 && prefix != NULL && strcasestr(prefix, ".xcdatamodel/") != NULL) {
+        return true;
+    }
+    const char *extension = strrchr(name, '.');
+    return has_extension_ci(extension, extensions, sizeof(extensions) / sizeof(*extensions));
+}
+
 static int export_entry(const char *prefix, const git_tree_entry *entry, void *context) {
     struct export_state *state = context;
     const char *name = git_tree_entry_name(entry);
@@ -144,13 +173,8 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
     if (mode != GIT_FILEMODE_TREE && mode != GIT_FILEMODE_BLOB && mode != GIT_FILEMODE_BLOB_EXECUTABLE)
         return 0;
 
-    if (mode != GIT_FILEMODE_TREE) {
-        const char *extension = strrchr(name, '.');
-        if (extension == NULL || (
-            strcasecmp(extension, ".cs") && strcasecmp(extension, ".md") &&
-            strcasecmp(extension, ".markdown") && strcasecmp(extension, ".csproj") &&
-            strcasecmp(extension, ".props") && strcasecmp(extension, ".targets") &&
-            strcasecmp(extension, ".dll"))) return 0;
+    if (mode != GIT_FILEMODE_TREE && !is_exportable_file(prefix, name)) {
+        return 0;
     }
 
     char *path = NULL;

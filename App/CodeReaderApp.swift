@@ -137,7 +137,7 @@ struct ReaderScreen: View {
                                 compactColumn = .detail
                                 Task { await model.openFile(file) }
                             } label: {
-                                Label(file.name, systemImage: file.isCSharp ? "chevron.left.forwardslash.chevron.right" : "doc.text")
+                                Label(file.name, systemImage: file.language?.symbolImageName ?? "doc.text")
                                     .lineLimit(1)
                             }
                             .buttonStyle(.plain)
@@ -219,7 +219,7 @@ struct ReaderScreen: View {
             if let main = model.mainPane {
                 readingArea(main)
             } else if model.workspace != nil {
-                ContentUnavailableView("No Source Files", systemImage: "doc.text.magnifyingglass", description: Text("This location contains no C# or Markdown documents."))
+                ContentUnavailableView("No Source Files", systemImage: "doc.text.magnifyingglass", description: Text("This location contains no supported source, project, or Markdown documents."))
             } else {
                 ContentUnavailableView {
                     Label("Read a Project", systemImage: "book.closed")
@@ -357,7 +357,7 @@ struct ReaderScreen: View {
         VStack(spacing: 0) {
             fileHeader(pane, isSecond: isSecond)
             Divider()
-            if pane.page.location.file.isCSharp || pane.position.showsMarkdownSource {
+            if pane.page.location.file.isCodeView || pane.position.showsMarkdownSource {
                 let theme = themeChoice.codeTheme(for: colorScheme)
                 CodeTextView(pane: pane, theme: theme) { offset in
                     Task { await model.goToDefinition(at: offset, from: pane) }
@@ -422,7 +422,7 @@ struct ReaderScreen: View {
 
     @ViewBuilder
     private func markdownPicker(_ pane: ReadingPane) -> some View {
-        if !pane.page.location.file.isCSharp {
+        if pane.page.location.file.isMarkdown {
             @Bindable var position = pane.position
             Picker("Markdown view", selection: $position.showsMarkdownSource) {
                 Text("Source").tag(true)

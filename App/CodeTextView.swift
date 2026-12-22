@@ -19,7 +19,7 @@ struct CodeTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.alwaysBounceVertical = true
-        let padding: CGFloat = page.location.file.isCSharp ? 14 : 20
+        let padding: CGFloat = page.location.file.isCodeView ? 14 : 20
         textView.textContainerInset = UIEdgeInsets(top: 20, left: padding, bottom: 24, right: padding)
         textView.textContainer.lineFragmentPadding = 0
         // Links keep the colors of their syntax role.
@@ -38,7 +38,7 @@ struct CodeTextView: UIViewRepresentable {
         coordinator.page = page.id
         coordinator.textSize = textSize
         coordinator.theme = theme
-        if !page.location.file.isCSharp {
+        if page.location.file.isMarkdown {
             textView.backgroundColor = .systemBackground
             let font = UIFontMetrics(forTextStyle: .callout).scaledFont(
                 for: .monospacedSystemFont(ofSize: 16, weight: .regular),
