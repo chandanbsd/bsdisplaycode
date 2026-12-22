@@ -112,6 +112,13 @@ actor WorkspaceIntelligence {
         return summary
     }
 
+    func resolveWithContext(at offset: Int, in file: SourceFile) async -> (outcome: NavigationOutcome, referenceName: String?, imports: [String]) {
+        let outcome = await resolve(at: offset, in: file)
+        let ref = await index.reference(at: offset, in: file.path)
+        let imports = await index.snapshot(for: file.path)?.imports ?? []
+        return (outcome, ref?.name, imports)
+    }
+
     func resolve(at offset: Int, in file: SourceFile) async -> NavigationOutcome {
         // First check if the tap is on a known framework call site (e.g. `Image("Logo")`).
         if let calls = frameworkCallsByFile[file.path],
