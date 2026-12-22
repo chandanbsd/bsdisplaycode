@@ -80,4 +80,21 @@ struct SwiftHighlightingTests {
             #expect(span.offset + span.length <= ns.length)
         }
     }
+
+    @Test("Handles multiple, nested, multiline, and raw string interpolations without crashing")
+    func stringInterpolations() {
+        let source = ##"""
+        let multiple = "a \(x) b \(y) c \(z)"
+        let nested = "outer \(wrap("inner \(val) done")) end"
+        let multi = """
+        first \(a)
+        second \(b)
+        """
+        let raw = #"raw \#(p) and \#(q)"#
+        let trailing = 123
+        """##
+        let spans = provider.highlight(source: source)
+        #expect(spans.contains { $0.kind == "number" })
+        #expect(spans.contains { $0.kind == "string" })
+    }
 }

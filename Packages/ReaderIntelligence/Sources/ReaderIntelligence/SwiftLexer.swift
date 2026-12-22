@@ -54,7 +54,12 @@ public enum SwiftLexer {
         var line = 1
         var column = 1
         var tokens: [SwiftToken] = []
-        var interpolationParenDepths: [Int] = []
+        struct InterpolationState {
+            let parenDepth: Int
+            let hashCount: Int
+            let isMultiline: Bool
+        }
+        var interpolationStack: [InterpolationState] = []
         var currentParenDepth = 0
 
         func slice(_ start: Int, _ end: Int) -> String {
@@ -85,8 +90,8 @@ public enum SwiftLexer {
             ))
         }
 
-        func scanString(hashCount: Int, start: Int, startLine: Int, startCol: Int, isContinuation: Bool = false) {
-            var multiline = false
+        func scanString(hashCount: Int, start: Int, startLine: Int, startCol: Int, isMultiline: Bool = false, isContinuation: Bool = false) {
+            var multiline = isMultiline
             if !isContinuation {
                 if index + 2 < count && chars[index] == 0x22 && chars[index + 1] == 0x22 && chars[index + 2] == 0x22 {
                     multiline = true
@@ -108,7 +113,11 @@ public enum SwiftLexer {
                     if hashes == hashCount && index + 1 + hashes < count && chars[index + 1 + hashes] == 0x28 {
                         // Start of string interpolation `\(` or `\#(`
                         advance(2 + hashes)
-                        interpolationParenDepths.append(currentParenDepth)
+                        interpolationStack.append(InterpolationState(
+                            parenDepth: currentParenDepth,
+                            hashCount: hashCount,
+                            isMultiline: multiline
+                        ))
                         currentParenDepth += 1
                         emit(.string, start: start, startLine: startLine, startCol: startCol)
                         return
@@ -142,9 +151,6 @@ public enum SwiftLexer {
             }
             emit(.string, start: start, startLine: startLine, startCol: startCol)
         }
-
-        // Track hash counts for active interpolated strings so closing `)` resumes the right string delimiter.
-        var interpolationHashCounts: [Int] = []
 
         while index < count {
             let start = index
@@ -196,12 +202,18 @@ public enum SwiftLexer {
 
             // Closing parenthesis might resume a string interpolation
             if unit == 0x29 { // ')'
-                if let targetDepth = interpolationParenDepths.last, currentParenDepth - 1 == targetDepth {
-                    interpolationParenDepths.removeLast()
-                    let hashes = interpolationHashCounts.removeLast()
+                if let active = interpolationStack.last, currentParenDepth - 1 == active.parenDepth {
+                    interpolationStack.removeLast()
                     currentParenDepth -= 1
                     advance(1)
-                    scanString(hashCount: hashes, start: start, startLine: startLine, startCol: startCol, isContinuation: true)
+                    scanString(
+                        hashCount: active.hashCount,
+                        start: start,
+                        startLine: startLine,
+                        startCol: startCol,
+                        isMultiline: active.isMultiline,
+                        isContinuation: true
+                    )
                     continue
                 }
                 if currentParenDepth > 0 { currentParenDepth -= 1 }
@@ -224,12 +236,8 @@ public enum SwiftLexer {
                     hashes += 1
                 }
                 if index + hashes < count && chars[index + hashes] == 0x22 {
-                    let prevDepth = interpolationParenDepths.count
                     advance(hashes)
                     scanString(hashCount: hashes, start: start, startLine: startLine, startCol: startCol)
-                    if interpolationParenDepths.count > prevDepth {
-                        interpolationHashCounts.append(hashes)
-                    }
                     continue
                 }
                 if index + 1 < count && isIdentifierStart(chars[index + 1]) {
@@ -253,11 +261,7 @@ public enum SwiftLexer {
 
             // Standard / multiline string literal
             if unit == 0x22 {
-                let prevDepth = interpolationParenDepths.count
                 scanString(hashCount: 0, start: start, startLine: startLine, startCol: startCol)
-                if interpolationParenDepths.count > prevDepth {
-                    interpolationHashCounts.append(0)
-                }
                 continue
             }
 
