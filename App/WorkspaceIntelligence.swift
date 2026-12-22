@@ -166,15 +166,22 @@ actor WorkspaceIntelligence {
 
     func importRulePack(from data: Data) throws -> FrameworkRulePack {
         loadPersistedUserRulesIfNeeded()
+        let previousPacks = ruleEngine.packs
         let pack = try ruleEngine.importPack(from: data, origin: .userImported)
-        try persistUserRulePack(data: data, id: pack.id)
+        do {
+            try persistUserRulePack(data: data, id: pack.id)
+        } catch {
+            ruleEngine = FrameworkRuleEngine(packs: previousPacks)
+            throw error
+        }
         return pack
     }
 
     func removeRulePack(id: String) -> Bool {
+        loadPersistedUserRulesIfNeeded()
         let removed = ruleEngine.removePack(id: id)
         if removed {
-            try? FileManager.default.removeItem(at: userRulesDirectory().appending(path: "\(id).json"))
+            try? FileManager.default.removeItem(at: ruleFileURL(for: id))
         }
         return removed
     }
@@ -205,11 +212,17 @@ actor WorkspaceIntelligence {
         }
     }
 
+    private func ruleFileURL(for id: String) -> URL {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
+        let sanitized = String(id.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        let hash = WorkspaceIndex.contentHash(of: id).prefix(12)
+        return userRulesDirectory().appending(path: "\(sanitized)-\(hash).json")
+    }
+
     private func persistUserRulePack(data: Data, id: String) throws {
-        let safeName = id.replacingOccurrences(of: "/", with: "_")
         let dir = userRulesDirectory()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try data.write(to: dir.appending(path: "\(safeName).json"), options: .atomic)
+        try data.write(to: ruleFileURL(for: id), options: .atomic)
     }
 
     private func userRulesDirectory() -> URL {

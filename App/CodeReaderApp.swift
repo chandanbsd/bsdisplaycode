@@ -297,6 +297,34 @@ struct ReaderScreen: View {
                             Label(pod.version.map { "\(pod.name) (\($0))" } ?? pod.name, systemImage: "shippingbox")
                                 .font(.subheadline)
                         }
+                        ForEach(model.projectSummary.swiftPackages, id: \.filePath) { pkg in
+                            Button {
+                                if let file = workspace.files.first(where: { $0.path == pkg.filePath }) {
+                                    compactColumn = .detail
+                                    Task { await model.openFile(file) }
+                                }
+                            } label: {
+                                Label(pkg.name ?? "Package.swift", systemImage: "swift")
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        ForEach(model.projectSummary.workspaceReferences, id: \.self) { ref in
+                            Label(ref, systemImage: "folder")
+                                .font(.subheadline)
+                        }
+                        ForEach(model.projectSummary.xcconfigs, id: \.filePath) { cfg in
+                            Button {
+                                if let file = workspace.files.first(where: { $0.path == cfg.filePath }) {
+                                    compactColumn = .detail
+                                    Task { await model.openFile(file) }
+                                }
+                            } label: {
+                                Label((cfg.filePath as NSString).lastPathComponent, systemImage: "gearshape")
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 if !model.detectedFrameworks.isEmpty {
