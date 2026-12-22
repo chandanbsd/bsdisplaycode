@@ -59,6 +59,10 @@ public struct SwiftLanguageProvider: LanguageProvider, Sendable {
         return spans
     }
 
+    public func index(source: String, path: String, contentHash: String) -> FileIndexSnapshot {
+        SwiftIndexer.index(source: source, path: path, contentHash: contentHash).0
+    }
+
     private func isUpperCamel(_ text: String) -> Bool {
         let stripped = text.trimmingCharacters(in: CharacterSet(charactersIn: "`"))
         guard let first = stripped.first else { return false }
