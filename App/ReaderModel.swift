@@ -134,6 +134,7 @@ final class ReaderModel {
 
     private let library = RepositoryLibrary()
     private let reader = SourceReader()
+    private let intelligence = WorkspaceIntelligence()
     private var download: UUID?
     private var history: [ReadingLocation] = []
     private var secondHistory: [(location: ReadingLocation, position: ReadingPosition)] = []
@@ -148,9 +149,12 @@ final class ReaderModel {
     private(set) var work: Work?
     private(set) var status: String?
     private(set) var packages = Packages.ready
+    private(set) var projectSummary = AppleProjectSummary()
+    private(set) var detectedFrameworks: [FrameworkRulePack] = []
     // This repository's answer to the decompiling waiver: nil until it has been asked.
     private(set) var decompiling: Bool?
     var waiver: DecompilingWaiver?
+    var candidates: NavigationCandidates?
     var error: String?
 
     var canGoBack: Bool { !history.isEmpty }
@@ -196,6 +200,9 @@ final class ReaderModel {
         status = nil
         download = nil
         packages = .ready
+        projectSummary = AppleProjectSummary()
+        detectedFrameworks = []
+        candidates = nil
         decompiling = nil
     }
 
@@ -290,28 +297,64 @@ final class ReaderModel {
         guard let workspace, isVisible(pane.id) else { return }
         await perform(.finding) {
             let source = pane.page.location.file
-            guard source.isCSharp else { return }
             let destination: ReadingLocation
-            do {
-                switch try await reader.definition(at: offset, in: source, workspace: workspace) {
-                case .found(let location):
-                    destination = location
-                case .needsWaiver(let request):
-                    waiver = DecompilingWaiver(
-                        repository: workspace.name, assembly: "\(request.assembly) \(request.version)",
-                        offset: offset, pane: pane
+            if source.isCSharp {
+                do {
+                    switch try await reader.definition(at: offset, in: source, workspace: workspace) {
+                    case .found(let location):
+                        destination = location
+                    case .needsWaiver(let request):
+                        waiver = DecompilingWaiver(
+                            repository: workspace.name, assembly: "\(request.assembly) \(request.version)",
+                            offset: offset, pane: pane
+                        )
+                        return
+                    }
+                } catch {
+                    guard case .downloading = packages else { throw error }
+                    throw ReaderError.message(
+                        "\(error.localizedDescription) Packages are still downloading, so try again when they finish."
+                    )
+                }
+            } else {
+                switch await intelligence.resolve(at: offset, in: source) {
+                case .resolved(let target):
+                    guard let targetFile = workspace.files.first(where: { $0.path == target.filePath }) else {
+                        throw ReaderError.message("The destination '\(target.filePath)' is not in this workspace.")
+                    }
+                    destination = ReadingLocation(file: targetFile, offset: target.offset)
+                case .ambiguous(let matches, let reason):
+                    candidates = NavigationCandidates(
+                        title: "Choose Destination",
+                        reason: reason,
+                        origin: ReadingLocation(file: source, offset: offset),
+                        targets: matches
                     )
                     return
+                case .unresolved(let reason):
+                    throw ReaderError.message(reason)
                 }
-            } catch {
-                guard case .downloading = packages else { throw error }
-                throw ReaderError.message(
-                    "\(error.localizedDescription) Packages are still downloading, so try again when they finish."
-                )
             }
             let next = try await reader.read(destination, in: workspace)
             showDestination(next, from: ReadingLocation(file: source, offset: offset))
         }
+    }
+
+    func openCandidate(_ target: NavigationTarget, from origin: ReadingLocation) async {
+        guard let workspace,
+              let file = workspace.files.first(where: { $0.path == target.filePath }) else { return }
+        await perform(.opening) {
+            let next = try await reader.read(ReadingLocation(file: file, offset: target.offset), in: workspace)
+            showDestination(next, from: origin)
+        }
+    }
+
+    func fileOutline(for file: SourceFile) async -> [OutlineNode] {
+        await intelligence.outline(for: file.path)
+    }
+
+    func searchSymbols(_ query: String) async -> [SymbolDeclaration] {
+        await intelligence.searchSymbols(query: query)
     }
 
     // Records the answer to the waiver and goes where the person was going.
@@ -418,7 +461,16 @@ final class ReaderModel {
         tree = FileNode.tree(opened.files)
         history = []
         status = nil
+        projectSummary = AppleProjectSummary()
+        detectedFrameworks = []
         downloadPackages()
+        Task {
+            let summary = await intelligence.prepare(workspace: opened)
+            let frameworks = await intelligence.frameworks()
+            guard self.workspace?.root == opened.root else { return }
+            self.projectSummary = summary
+            self.detectedFrameworks = frameworks
+        }
     }
 
     private func perform(_ operation: Work, _ body: () async throws -> Void) async {
