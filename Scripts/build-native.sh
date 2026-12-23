@@ -1,20 +1,20 @@
 #!/bin/bash
+# Builds the native libraries the app links: libgit2 and cmark-gfm from pinned sources, and the C# analysis in
+# Native/Semantics. As an Xcode build phase it also puts the framework, reference assemblies and licenses in the app.
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${PLATFORM_NAME:-iphonesimulator}"
-architecture="${CURRENT_ARCH:-arm64}"
-if [[ "$architecture" == "undefined_arch" ]]; then architecture="${ARCHS%% *}"; fi
+architecture=arm64
 build_dir="$project_dir/.build/native"
 product_dir="$build_dir/$sdk-$architecture"
 sources="$build_dir/sources"
 mkdir -p "$sources" "$product_dir"
 
-case "$sdk-$architecture" in
-    iphonesimulator-arm64) runtime=iossimulator-arm64 ;;
-    iphonesimulator-x86_64) runtime=iossimulator-x64 ;;
-    iphoneos-arm64) runtime=ios-arm64 ;;
-    *) echo "Unsupported iPadOS build destination $sdk-$architecture" >&2; exit 1 ;;
+case "$sdk" in
+    iphonesimulator) runtime=iossimulator-arm64 ;;
+    iphoneos) runtime=ios-arm64 ;;
+    *) echo "Unsupported iPadOS build destination $sdk" >&2; exit 1 ;;
 esac
 
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/Library/Application Support/dotnetup/dotnet:$HOME/.dotnet"
@@ -110,25 +110,21 @@ if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" 
 
     ref_root="$(run_dotnet msbuild "$semantics" -nologo -getProperty:NetCoreTargetingPackRoot)"
     global_packages="$(run_dotnet nuget locals global-packages --list | sed 's/^global-packages: //')"
-    reference_assembly="$(find "$ref_root/Microsoft.NETCore.App.Ref" "$global_packages/microsoft.netcore.app.ref" \
-        -path '*/ref/net10.0/System.Runtime.dll' -print 2>/dev/null | sort | tail -1 || true)"
-    if [[ -z "$reference_assembly" ]]; then
-        echo "The .NET 10 reference assemblies are needed for C# project analysis." >&2
-        exit 1
-    fi
-    web_assembly="$(find "$ref_root/Microsoft.AspNetCore.App.Ref" "$global_packages/microsoft.aspnetcore.app.ref" \
-        -path '*/ref/net10.0/Microsoft.AspNetCore.dll' -print 2>/dev/null | sort | tail -1 || true)"
-    if [[ -z "$web_assembly" ]]; then
-        echo "The ASP.NET Core 10 reference assemblies are needed for C# project analysis." >&2
-        exit 1
-    fi
+    # Copies the newest installed .NET 10 reference assemblies of one framework into the app.
+    copy_references() {
+        local pack="$1" assembly="$2" destination="$3" found
+        found="$(find "$ref_root/$pack" "$global_packages/$(tr '[:upper:]' '[:lower:]' <<< "$pack")" \
+            -path "*/ref/net10.0/$assembly" -print 2>/dev/null | sort -V | tail -1 || true)"
+        if [[ -z "$found" ]]; then
+            echo "The .NET 10 reference assemblies in $pack are needed for C# project analysis." >&2
+            exit 1
+        fi
+        mkdir -p "$destination"
+        rsync -a --delete --delete-excluded --include='*.dll' --exclude='*' "$(dirname "$found")/" "$destination/"
+    }
     resource_dir="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-    mkdir -p "$resource_dir/DotNetReference/AspNetCore"
-    rsync -a --delete --delete-excluded --include='*.dll' --exclude='*' \
-        "$(dirname "$reference_assembly")/" "$resource_dir/DotNetReference/"
-    mkdir -p "$resource_dir/DotNetReference/AspNetCore"
-    rsync -a --delete --delete-excluded --include='*.dll' --exclude='*' \
-        "$(dirname "$web_assembly")/" "$resource_dir/DotNetReference/AspNetCore/"
+    copy_references Microsoft.NETCore.App.Ref System.Runtime.dll "$resource_dir/DotNetReference"
+    copy_references Microsoft.AspNetCore.App.Ref Microsoft.AspNetCore.dll "$resource_dir/DotNetReference/AspNetCore"
     cp "$sources/libgit2-$git_version/COPYING" "$resource_dir/libgit2-license.txt"
     cp "$sources/cmark-gfm-$markdown_version/COPYING" "$resource_dir/cmark-gfm-license.txt"
     cp "$project_dir/LICENSE" "$resource_dir/LICENSE.txt"
