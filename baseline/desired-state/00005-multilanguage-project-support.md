@@ -56,9 +56,9 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 | Order | Language and project support | Frameworks and representative navigation |
 | --- | --- | --- |
 | 1 | Swift, Xcode, Swift Package Manager and CocoaPods | Apple frameworks, mixed-language targets and resources as detailed below |
-| 2 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
-| 3 | Rust with Cargo workspaces, crates, targets, features and locked dependencies | Axum, Actix, Rocket, Tokio and Serde. Follow modules, traits, implementations, handlers and statically visible attributes. |
-| 4 | Python with pyproject.toml, pip, Poetry and uv | Django, Flask, FastAPI and SQLAlchemy. Connect routes to views, models and templates. |
+| 2 | Python with pyproject.toml, pip, Poetry and uv | Django, Flask, FastAPI and SQLAlchemy. Connect routes to views, models and templates. |
+| 3 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
+| 4 | Rust with Cargo workspaces, crates, targets, features and locked dependencies | Axum, Actix, Rocket, Tokio and Serde. Follow modules, traits, implementations, handlers and statically visible attributes. |
 | 5 | Go with modules and workspaces | Standard library, Gin, Echo and GORM. Follow package imports, interface implementations, handlers and model mappings. |
 | 6 | Java with Maven and Gradle | Spring Boot, Jakarta EE and Hibernate. Follow annotated endpoints, injection candidates and entity mappings. |
 | 7 | PHP with Composer | Laravel, Symfony and WordPress. Follow routes, controller actions, service bindings, middleware, hooks, models and migrations. Resolve Laravel's `view('users.show')` to the corresponding Blade template and follow its layouts and components. |
@@ -127,6 +127,8 @@ Teams can describe conventions specific to their projects and share rules indepe
 Swift establishes the shared capabilities against real Apple projects. Each subsequent language reaches the same reading goals in the agreed order.
 
 **Not taken.** Introducing all eight languages at a basic level would leave project navigation unfinished across the board. Doing that for the remaining seven after Swift would postpone the same problem.
+
+**Amended 2026-12-22 (see `00006-python-language-support`).** Python is now delivered second, ahead of JavaScript/TypeScript and Rust. The earlier order was Swift, JavaScript/TypeScript, Rust, Python, then the rest.
 
 ### D7. Keep each language in its own PR stack
 
