@@ -386,13 +386,13 @@ struct PythonResolver {
                 if Self.classKinds.contains(declaration.kind) {
                     found.append(contentsOf: classMembers(declaration, named: name, depth: depth + 1))
                 } else {
-                    let held = heldEntities(by: declaration.name, scope: declaration.enclosingSymbol ?? "", in: declaration.filePath)
+                    let held = heldEntities(by: declaration.name, scope: declaration.enclosingSymbol ?? "", in: declaration.filePath, depth: depth + 1)
                     found.append(contentsOf: held.isEmpty ? [.unknown] : members(of: held, named: name, depth: depth + 1))
                 }
             case .instance(let declaration):
                 found.append(contentsOf: classMembers(declaration, named: name, depth: depth + 1))
             case .local(let binding, let file):
-                let held = heldEntities(by: binding.name, scope: binding.scope, in: file)
+                let held = heldEntities(by: binding.name, scope: binding.scope, in: file, depth: depth + 1)
                 found.append(contentsOf: held.isEmpty ? [.unknown] : members(of: held, named: name, depth: depth + 1))
             case .namespace(let directory):
                 let modules = modulePaths(inDirectory: directory, named: name)
@@ -412,12 +412,13 @@ struct PythonResolver {
 
     /// The classes a variable, parameter or attribute is hinted to hold: workspace classes and external
     /// ones. Empty when there is no hint or it does not resolve to a class.
-    func heldEntities(by name: String, scope: String, in file: String) -> [Entity] {
-        guard let snapshot = files[file],
+    func heldEntities(by name: String, scope: String, in file: String, depth: Int) -> [Entity] {
+        // A hint can refer to itself (`x = x.replace(...)`), so every hop spends depth.
+        guard depth < Self.maxDepth, let snapshot = files[file],
               let hint = snapshot.python?.valueHints.first(where: { $0.name == name && $0.scope == scope }) else { return [] }
         let parts = hint.typeName.split(separator: ".").map(String.init)
-        var current = lookupName(parts[0], scope: scope, offset: hint.range.offset, in: snapshot, depth: 0)
-        for part in parts.dropFirst() { current = members(of: current, named: part, depth: 0) }
+        var current = lookupName(parts[0], scope: scope, offset: hint.range.offset, in: snapshot, depth: depth + 1)
+        for part in parts.dropFirst() { current = members(of: current, named: part, depth: depth + 1) }
         let classes = current.filter { entity in
             switch entity {
             case .symbol(let declaration): return Self.classKinds.contains(declaration.kind)
@@ -431,7 +432,7 @@ struct PythonResolver {
     /// Looks a member up the base-class order. A member missing from every workspace class resolves to
     /// the external base that may provide it, or to `.unknown` when a base cannot be resolved at all.
     func classMembers(_ declaration: SymbolDeclaration, named name: String, depth: Int) -> [Entity] {
-        let order = linearize(declaration)
+        let order = linearize(declaration, resolutionDepth: depth)
         for owner in order.classes {
             let hits = files[owner.filePath]?.declarations.filter {
                 $0.name == name && $0.enclosingSymbol == owner.qualifiedName
@@ -453,7 +454,7 @@ struct PythonResolver {
 
     /// C3 linearisation of the workspace classes above `declaration`. Falls back to depth-first order when
     /// the hierarchy has no consistent C3 order.
-    func linearize(_ declaration: SymbolDeclaration) -> Linearization {
+    func linearize(_ declaration: SymbolDeclaration, resolutionDepth: Int = 0) -> Linearization {
         var externals: [String] = []
         var unresolved = false
         var visiting: Set<String> = []
@@ -465,10 +466,12 @@ struct PythonResolver {
                 let base = text.split(separator: ".").map(String.init)
                 guard let head = base.first else { continue }
                 if base.count == 1, ["object", "Generic", "Protocol"].contains(head) { continue }
+                guard resolutionDepth < Self.maxDepth else { unresolved = true; continue }
                 var current = lookupName(
-                    head, scope: declaration.enclosingSymbol ?? "", offset: declaration.range.offset, in: snapshot, depth: 0
+                    head, scope: declaration.enclosingSymbol ?? "", offset: declaration.range.offset, in: snapshot,
+                    depth: resolutionDepth + 1
                 )
-                for part in base.dropFirst() { current = members(of: current, named: part, depth: 0) }
+                for part in base.dropFirst() { current = members(of: current, named: part, depth: resolutionDepth + 1) }
                 let classes = current.compactMap { entity -> SymbolDeclaration? in
                     if case .symbol(let candidate) = entity, Self.classKinds.contains(candidate.kind) { return candidate }
                     return nil
