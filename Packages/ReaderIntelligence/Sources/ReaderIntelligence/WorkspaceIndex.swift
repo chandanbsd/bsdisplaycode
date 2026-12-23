@@ -138,13 +138,109 @@ public actor WorkspaceIndex {
             .min { $0.range.length < $1.range.length }
     }
 
+    private func javaMatches(_ ref: SymbolReference, in file: FileIndexSnapshot) -> [SymbolDeclaration] {
+        guard let java = file.java else { return [] }
+        let offset = ref.range.offset
+        let owners = file.declarations.filter {
+            $0.range.offset <= offset && offset < (java.scopeEnds[$0.range.offset] ?? 0)
+                && [.class, .struct, .enum, .protocol].contains($0.kind)
+        }.reversed()
+        func local(_ name: String) -> SymbolDeclaration? {
+            file.declarations.last {
+                $0.name == name && $0.kind == .variable && $0.range.offset <= offset
+                    && offset < (java.scopeEnds[$0.range.offset] ?? 0)
+            }
+        }
+        func visible(_ decl: SymbolDeclaration) -> Bool {
+            guard decl.language == .java else { return false }
+            if decl.filePath == file.filePath { return true }
+            if decl.modifiers.contains("private") { return false }
+            if file.filePath.contains("/main/") && decl.filePath.contains("/test/") { return false }
+            return decl.modifiers.contains("public") || filesByPath[decl.filePath]?.java?.package == java.package
+                || (decl.enclosingSymbol != nil && (declarationsByName[decl.enclosingSymbol!.split(separator: ".").last.map(String.init) ?? ""] ?? [])
+                    .contains { $0.kind == .protocol && $0.qualifiedName == decl.enclosingSymbol })
+        }
+        func types(_ name: String) -> [SymbolDeclaration] {
+            let list = (declarationsByName[name] ?? []).filter {
+                [.class, .struct, .enum, .protocol].contains($0.kind) && visible($0)
+            }
+            let explicit = file.imports.filter { $0.hasSuffix("." + name) }
+            if !explicit.isEmpty { return list.filter { explicit.contains($0.qualifiedName) } }
+            let same = list.filter { $0.qualifiedName == (java.package.isEmpty ? name : java.package + "." + name) }
+            if !same.isEmpty { return same }
+            return list.filter {
+                $0.qualifiedName == "java.lang." + name || file.imports.contains(String($0.qualifiedName.dropLast(name.count)) + "*")
+                    || owners.map(\.qualifiedName).contains($0.enclosingSymbol ?? "")
+            }
+        }
+        let candidates = (declarationsByName[ref.name] ?? []).filter(visible)
+        if ref.kind == .importModule {
+            return candidates.filter { $0.qualifiedName == (ref.qualifier ?? "") + "." + ref.name }
+        }
+        if ref.qualifier == nil, let variable = local(ref.name) { return [variable] }
+        var receivers = Array(owners)
+        if let q = ref.qualifier, q != "this" {
+            if q == "super" {
+                receivers = (owners.first?.conformances ?? []).flatMap(types)
+            } else {
+                let binding = local(q) ?? file.declarations.first {
+                    $0.kind == .property && $0.name == q && owners.map(\.qualifiedName).contains($0.enclosingSymbol ?? "")
+                }
+                receivers = types(binding.flatMap { java.types[$0.range.offset] } ?? q)
+            }
+        }
+        var visited = Set<String>()
+        while !receivers.isEmpty {
+            let names = Set(receivers.map(\.qualifiedName)).subtracting(visited)
+            if names.isEmpty { break }
+            visited.formUnion(names)
+            let members = candidates.filter { decl in
+                guard names.contains(decl.enclosingSymbol ?? ""), decl.kind != .initializer else { return false }
+                if ref.kind == .call {
+                    guard decl.kind == .method else { return false }
+                    if let n = java.arity[offset], let m = filesByPath[decl.filePath]?.java?.arity[decl.range.offset] { return n == m }
+                }
+                return true
+            }
+            if !members.isEmpty { return members }
+            receivers = receivers.filter { names.contains($0.qualifiedName) }.flatMap { $0.conformances.flatMap(types) }
+        }
+        guard ref.qualifier == nil else { return [] }
+        let imported = candidates.filter { d in
+            guard let owner = d.enclosingSymbol, d.modifiers.contains("static") else { return false }
+            return file.imports.contains(owner + "." + d.name) || file.imports.contains(owner + ".*")
+        }
+        return imported.isEmpty ? types(ref.name) : imported
+    }
+
+    public func findReferences(to declaration: SymbolDeclaration) -> [NavigationTarget] {
+        findReferences(named: declaration.name).filter { target in
+            guard let file = filesByPath[target.filePath] else { return false }
+            if declaration.language != .java { return file.language != .java }
+            guard let ref = reference(at: target.offset, in: target.filePath), ref.kind != .resourceLiteral else { return false }
+            return javaMatches(ref, in: file).contains { $0.id == declaration.id }
+        }
+    }
+
     public func resolveDefinition(
         symbolName: String,
         fromFile filePath: String? = nil,
         enclosingSymbol: String? = nil,
-        qualifier: String? = nil
+        qualifier: String? = nil,
+        offset: Int? = nil
     ) -> NavigationOutcome {
-        guard let candidates = declarationsByName[symbolName], !candidates.isEmpty else {
+        if let filePath, let file = filesByPath[filePath], file.language == .java {
+            let ref = offset.flatMap { reference(at: $0, in: filePath) }
+                ?? file.references.first { $0.name == symbolName && $0.qualifier == qualifier && $0.enclosingSymbol == enclosingSymbol }
+                ?? SymbolReference(name: symbolName, filePath: filePath, range: SourceRange(offset: offset ?? 0, length: 0, line: 1, column: 1),
+                                   enclosingSymbol: enclosingSymbol, qualifier: qualifier)
+            let matches = javaMatches(ref, in: file)
+            if matches.count == 1 { return .resolved(target(for: matches[0])) }
+            if matches.isEmpty { return .unresolved(reason: "No visible Java declaration for '\(symbolName)' in this scope. Check imports and available dependency sources.") }
+            return .ambiguous(matches.sorted(by: symbolOrder).map { target(for: $0) }, reason: "Several Java declarations match this reference.")
+        }
+        let candidates = (declarationsByName[symbolName] ?? []).filter { filePath == nil || $0.language != .java }
+        guard !candidates.isEmpty else {
             return .unresolved(reason: "No declaration for '\(symbolName)' was found in the indexed workspace.")
         }
 
@@ -213,12 +309,18 @@ public actor WorkspaceIndex {
     }
 
     public func typeHierarchy(for declaration: SymbolDeclaration) -> TypeHierarchy {
+        func inherits(_ type: SymbolDeclaration, _ base: SymbolDeclaration) -> Bool {
+            guard type.language == .java else { return base.language != .java }
+            guard let file = filesByPath[type.filePath] else { return false }
+            let ref = SymbolReference(name: base.name, filePath: type.filePath, range: type.range)
+            return javaMatches(ref, in: file).contains { $0.id == base.id }
+        }
         let supertypes = declaration.conformances.flatMap { name -> [NavigationTarget] in
             let baseName = baseTypeName(name)
-            return (declarationsByName[baseName] ?? []).sorted(by: symbolOrder).map { target(for: $0) }
+            return (declarationsByName[baseName] ?? []).filter { inherits(declaration, $0) }.sorted(by: symbolOrder).map { target(for: $0) }
         }
         let subtypes = (conformersByTypeName[declaration.name] ?? [])
-            .filter { $0.id != declaration.id }
+            .filter { $0.id != declaration.id && inherits($0, declaration) }
             .sorted(by: symbolOrder)
             .map { target(for: $0) }
         return TypeHierarchy(symbol: declaration, supertypes: supertypes, subtypes: subtypes)
@@ -226,7 +328,12 @@ public actor WorkspaceIndex {
 
     private func callable(for call: SymbolReference) -> SymbolDeclaration? {
         guard call.kind == .call else { return nil }
+        if let file = filesByPath[call.filePath], file.language == .java {
+            let matches = javaMatches(call, in: file)
+            return matches.count == 1 ? matches.first : nil
+        }
         let matches = (declarationsByName[call.name] ?? []).filter { decl in
+            guard decl.language != .java else { return false }
             switch decl.kind {
             case .function, .method, .initializer, .struct, .class, .actor, .enum, .enumCase, .macro:
                 guard let qualifier = call.qualifier else { return true }

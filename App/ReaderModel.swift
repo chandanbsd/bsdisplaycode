@@ -398,9 +398,9 @@ final class ReaderModel {
         return await intelligence.searchSymbols(query: query)
     }
 
-    func findReferences(named name: String) async -> [NavigationTarget] {
+    func findReferences(to symbol: SymbolDeclaration) async -> [NavigationTarget] {
         await indexing?.value
-        return await intelligence.findReferences(named: name)
+        return await intelligence.findReferences(to: symbol)
     }
 
     func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {

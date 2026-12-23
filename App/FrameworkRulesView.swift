@@ -176,7 +176,7 @@ struct SymbolDetailsView: View {
             .task {
                 typeHierarchy = await model.typeHierarchy(for: symbol)
                 callHierarchy = await model.callHierarchy(for: symbol)
-                references = await model.findReferences(named: symbol.name)
+                references = await model.findReferences(to: symbol)
             }
         }
         .presentationSizing(.form)
