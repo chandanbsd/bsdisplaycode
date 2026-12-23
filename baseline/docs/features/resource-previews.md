@@ -22,7 +22,7 @@ flowchart LR
 2. In asset catalog `Contents.json` files, view color swatches with hex and alpha values and inline previews of sibling image files.
 3. In `.xcstrings` and `.strings` files, use the search field to filter localization keys and translations across locales.
 4. In `.plist`, `.entitlements`, and `.xcprivacy` files, expand nested dictionaries and arrays in a collapsible tree.
-5. Toggle **Source** in the segmented control to inspect and copy the raw, syntax-highlighted JSON or XML. In [Split View](split-view.md), each pane keeps its own Preview/Source choice.
+5. Tap **Source** in the segmented control to read and copy the file's text. In [Split View](split-view.md), each pane keeps its own Preview/Source choice.
 
 ## When things go wrong
 

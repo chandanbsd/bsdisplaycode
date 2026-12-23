@@ -1,37 +1,60 @@
-# Framework rules
-covers: inspecting built-in Apple framework packs, jumping from literal framework calls to workspace resources, and importing or removing custom JSON rule packs
+# Use framework rules
+covers: seeing which framework rule packs apply, following strings in code to the files and declarations they name, and importing or removing JSON rule packs
 
 ## What it is and why
 
-Modern apps connect code to resources through framework calls such as `Image("Logo")`, `Color("Accent")`, `UIImage(named: "Hero")`, `NSLocalizedString("title")`, or `NSPersistentContainer(name: "Model")`. Declarative framework rule packs map those literal calls to matching files in the workspace without running any scripts.
+Frameworks connect code through strings: `Image("Logo")` names an image, and `render_template("home.html")` names a template. Rule packs describe such connections, so tapping the code opens what it names. You can add packs for frameworks of your own.
 
 ## Who can use it
 
-Anyone using Code Reader. Built-in packs are active automatically when their frameworks are detected, and anyone can import custom JSON rule packs from Files.
+Anyone. Built-in packs work by themselves, and anyone can import a pack from Files.
 
 ## What a person can do
 
 ```mermaid
 flowchart LR
-    Code[Tap literal framework call] --> Match{Matches workspace files?}
-    Match -->|One file| Open[Open target resource]
-    Match -->|Multiple files| Sheet[Choose Destination sheet]
-    Match -->|No match or computed value| Alert[Read reason in alert]
-    Toolbar[Tap Rules button] --> Manage[Inspect built-in and imported packs]
-    Manage --> Import[Import Rule Pack JSON]
-    Manage --> Remove[Swipe to remove imported pack]
+    Tap[Tap a call or string that a rule covers] --> Match{What does it name?}
+    Match -->|One place| Open[Open it]
+    Match -->|Several| Choose[Choose Destination]
+    Match -->|Nothing, or computed| Alert[Read the reason]
+    Rules[Tap Rules] --> List[See the packs]
+    List --> Import[Import Rule Pack]
+    List --> Remove[Swipe to remove an imported pack]
 ```
 
-1. Tap a supported literal call in Swift (for example, `Image("Logo")`). Matching asset catalogs, storyboards, localization files, or Core Data models open directly, or appear in **Choose Destination** when multiple files match.
-2. Tap **Rules** in the toolbar to open **Framework Rules**. Built-in Apple packs (`SwiftUI`, `UIKit`, `AppKit`, `Foundation`, `Core Data & SwiftData`) show their rule counts.
-3. Tap **Import Rule Pack (JSON)** to pick a declarative JSON pack from Files. Validated packs are saved on the device and applied immediately.
-4. Swipe left on an imported pack and tap **Remove** to delete it. Built-in packs cannot be removed.
+1. Tap the call's name in Swift, such as `Image` in `Image("Logo")`, or the string itself in Java and Python.
+2. Look at **Frameworks** in the sidebar to see which packs apply to the open project.
+3. Tap **Rules** to see every pack with its number of rules. Built in are SwiftUI, UIKit, AppKit, Foundation, Core Data & SwiftData, Django, Flask, FastAPI and SQLAlchemy.
+4. Tap **Import Rule Pack (JSON)** and pick a file. It is checked, saved on the iPad and used at once.
+5. Swipe left on an imported pack and tap **Remove**.
+
+This pack makes `render("home")` in Java open `templates/home.html`:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "example.templates",
+  "displayName": "Page templates",
+  "rules": [
+    {
+      "id": "render",
+      "description": "Page template",
+      "languages": ["java"],
+      "callName": "render",
+      "targetPatterns": ["templates/{value}.html"],
+      "transforms": ["identity"],
+      "destinationKind": "resource"
+    }
+  ]
+}
+```
 
 ## When things go wrong
 
-- If a call's argument is computed or interpolated (for example, `Image(name)`), an alert explains that it cannot be resolved because the argument is not a string literal.
-- Invalid JSON packs—or packs containing disallowed characters, network URLs, absolute paths, or `..` path traversal—are rejected with a **Rule Pack Error** alert.
+- **Rule Pack Error** says what is wrong with a pack. It must be at most 1 MB, use schema version `1` or `2`, have unique names, and use relative patterns without `..`, backslashes or web addresses. A message about missing data means that a field is absent. Every field of the rule above is needed.
+- An identifier of a built-in pack cannot be used again. An imported pack with the same identifier as an earlier import replaces it.
+- A string that is computed, as in `Image(name)`, cannot be followed, and an alert says so.
 
 ## Limits today
 
-Rules are strictly data-only JSON (schema version 1) and never execute scripts, access the network, or resolve files outside the open workspace. [Preview Apple resources and framework rules](../course/10-preview-apple-resources-and-rules.md)
+A pack is data. It cannot run anything, use the network or reach outside the open project. [Preview Apple resources and framework rules](../course/10-preview-apple-resources-and-rules.md)

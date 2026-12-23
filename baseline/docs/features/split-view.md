@@ -3,7 +3,7 @@ covers: opening two reading panes in one workspace and navigating, swapping, or 
 
 ## What it is and why
 
-Split View keeps a main document visible while you read another file, look up a C# definition or follow a Markdown heading. The panes sit side by side in landscape and stack in portrait. The main pane is on the left or at the top.
+Split View keeps a main document visible while you read another file, look up a definition or follow a Markdown heading. The panes sit side by side in landscape and stack in portrait. The main pane is on the left or at the top.
 
 ## Who can use it
 
@@ -23,9 +23,9 @@ flowchart LR
 ```
 
 1. Tap **Split View** in the reading toolbar. The empty pane prompts you to open a file or follow a link.
-2. Choose a sidebar file or follow a definition or local Markdown link from either pane. It opens in the second pane (or prompts with **Choose Destination** if a non-C# lookup has multiple matches). The sidebar marks both open files. Each pane scrolls independently and keeps its own **Rendered**/**Source** mode for Markdown or **Preview**/**Source** mode for supported Apple resources.
-3. Use **Back** in the second pane to reopen its previous location with its saved scroll position and Markdown mode. The button becomes available once a second destination has replaced the first.
-4. Tap **Make Main** in the second pane to swap the panes and clear the second pane's Back history. Tap **Close Split View** to keep the main pane and return to one document.
+2. Choose a sidebar file or follow a definition or local Markdown link from either pane. It opens in the second pane. If a lookup has several matches, **Choose Destination** asks first. The sidebar marks both open files. Each pane scrolls independently and keeps its own **Rendered**/**Source** mode for Markdown or **Preview**/**Source** mode for supported Apple resources.
+3. Use **Back** in the second pane to reopen its previous location where you left it. The button becomes available once a second destination has replaced the first.
+4. Tap **Make Main** in the second pane to swap the panes. Neither pane can go back afterwards. Tap **Close Split View** to keep the main pane and return to one document.
 
 ## When things go wrong
 
@@ -33,4 +33,4 @@ A failed definition lookup, unreadable file or unavailable Markdown link shows a
 
 ## Limits today
 
-Both panes belong to the same workspace, though either can show [library code](library-code.md) reached from it. Opening another workspace, switching branches or pulling a changed revision returns to a single pane. [Split View walkthrough](../course/06-read-in-split-view.md)
+Both panes belong to the same workspace, though either can show library source reached from it, such as [C# library code](library-code.md). Opening another workspace, switching branches or pulling a changed revision returns to a single pane. [Split View walkthrough](../course/06-read-in-split-view.md)
