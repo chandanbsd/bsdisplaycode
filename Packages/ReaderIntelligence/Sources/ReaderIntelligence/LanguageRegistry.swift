@@ -226,7 +226,7 @@ public struct LanguageRegistry: Sendable {
             kind: .source,
             fileExtensions: ["py", "pyi", "pyw"],
             symbolImageName: "chevron.left.forwardslash.chevron.right",
-            capabilities: [.syntaxHighlighting]
+            capabilities: [.syntaxHighlighting, .fileOutline, .symbolSearch, .documentation]
         ),
         LanguageDescriptor(
             id: .xcodeProject,

@@ -68,7 +68,7 @@ public struct PythonLanguageProvider: LanguageProvider, Sendable {
     }
 
     public func index(source: String, path: String, contentHash: String) -> FileIndexSnapshot {
-        FileIndexSnapshot(filePath: path, language: descriptor.id, contentHash: contentHash)
+        PythonIndexer.index(source: source, path: path, contentHash: contentHash)
     }
 
     /// A name is a type name when it starts with a capital letter and is not an ALL_CAPS constant.
