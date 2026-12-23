@@ -1,50 +1,39 @@
-using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-internal sealed record Definition(string Path, int Offset, ExternalDocument? External = null);
-
+// The C# projects of an open folder, compiled as far as a lookup needs.
 internal sealed class SourceWorkspace
 {
-    private static readonly EnumerationOptions SourceEnumeration = new()
-    {
-        RecurseSubdirectories = true,
-        AttributesToSkip = FileAttributes.ReparsePoint,
-        IgnoreInaccessible = true
-    };
-
     private readonly string root;
     private readonly PackageStore store;
-    private readonly ImmutableArray<string> framework;
-    private readonly ImmutableArray<string> aspNet;
+    private readonly FrameworkReferences references;
     private readonly Dictionary<string, SourceProject> projects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CSharpCompilation> compilations = new(StringComparer.Ordinal);
     private readonly HashSet<string> compiling = new(StringComparer.Ordinal);
     private readonly string[] sources;
 
-    internal SourceWorkspace(string root, string referenceDirectory, PackageStore store)
+    internal SourceWorkspace(string root, FrameworkReferences references, PackageStore store)
     {
         this.root = Path.GetFullPath(root);
         this.store = store;
-        framework = References(referenceDirectory);
-        aspNet = References(Path.Combine(referenceDirectory, "AspNetCore"));
-        sources = EnumerateSource(this.root, "*.cs").ToArray();
-        foreach (var path in EnumerateSource(this.root, "*.csproj"))
-            projects[path] = SourceProject.Read(path, this.root);
+        this.references = references;
+        sources = WorkspaceFiles.Enumerate(this.root, "*.cs").ToArray();
+        foreach (var path in WorkspaceFiles.Enumerate(this.root, "*.csproj"))
+            if (SourceProject.TryRead(path, this.root) is { } project) projects[path] = project;
     }
 
     internal Definition? FindDefinition(string file, int offset, Decompiling decompiling)
     {
         file = Path.GetFullPath(file);
-        if (!IsWorkspaceFile(root, file)) return null;
+        if (!WorkspaceFiles.Contains(root, file)) return null;
 
         var matching = projects.Values.Where(project => project.Contains(file)).ToArray();
         if (matching.Length > 1)
         {
             var nearest = matching.OrderByDescending(project => project.Directory.Length).ToArray();
             if (nearest[0].Directory.Length == nearest[1].Directory.Length)
-                throw new InvalidDataException("This file belongs to multiple projects in the same folder. Its active project is ambiguous.");
+                throw new LookupException("This file belongs to multiple projects in the same folder. Its active project is ambiguous.");
             matching = [nearest[0]];
         }
 
@@ -54,7 +43,7 @@ internal sealed class SourceWorkspace
             : CSharpCompilation.Create(
                 "LooseSource",
                 (projects.Count == 0 ? sources : [file]).Select(path => Parse(path, CSharpParseOptions.Default)),
-                framework.Concat(aspNet).Select(Reference),
+                references.All.Select(Reference),
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var tree = compilation.SyntaxTrees.FirstOrDefault(tree => tree.FilePath == file);
         if (tree == null || offset < 0 || offset >= tree.Length) return null;
@@ -66,12 +55,12 @@ internal sealed class SourceWorkspace
 
         var symbol = Symbol(model, name);
         if (symbol == null)
-            throw new InvalidDataException(project != null && Packages(project).Missing
+            throw new LookupException(project != null && Packages(project).Missing
                 ? "Some packages this project uses aren't downloaded, so this reference can't be resolved yet."
                 : "The reference could not be resolved with the available project settings and references.");
 
         var declaration = symbol.OriginalDefinition.Locations.FirstOrDefault(location =>
-            location.IsInSource && location.SourceTree is { } source && IsWorkspaceFile(root, source.FilePath));
+            location.IsInSource && location.SourceTree is { } source && WorkspaceFiles.Contains(root, source.FilePath));
         if (declaration?.SourceTree is { } declarationTree)
             return new Definition(Path.GetRelativePath(root, declarationTree.FilePath), declaration.SourceSpan.Start);
 
@@ -164,7 +153,7 @@ internal sealed class SourceWorkspace
             foreach (var package in packages)
                 assemblies.AddRange(package.ImplementationAssemblies(project.Framework));
             assemblies.AddRange(Closure(project).SelectMany(member => member.MetadataPaths)
-                .Where(path => IsWorkspaceFile(root, path)));
+                .Where(path => WorkspaceFiles.Contains(root, path)));
         }
         return Assemblies.Unify(assemblies);
     }
@@ -173,7 +162,7 @@ internal sealed class SourceWorkspace
     {
         if (compilations.TryGetValue(project.Path, out var existing)) return existing;
         if (!compiling.Add(project.Path))
-            throw new InvalidDataException("A circular project reference prevents definition lookup.");
+            throw new LookupException("A circular project reference prevents definition lookup.");
 
         try
         {
@@ -186,16 +175,16 @@ internal sealed class SourceWorkspace
 
             var closure = Closure(project);
             var packages = Packages(project).Found;
-            var assemblies = framework.ToList();
-            if (UsesAspNet(project, packages)) assemblies.AddRange(aspNet);
+            var assemblies = references.Core.ToList();
+            if (UsesAspNet(project, packages)) assemblies.AddRange(references.AspNet);
             assemblies.AddRange(packages.SelectMany(package => package.ReferenceAssemblies(project.Framework)));
             assemblies.AddRange(closure.SelectMany(member => member.MetadataPaths)
-                .Where(path => IsWorkspaceFile(root, path)));
-            var references = Assemblies.Unify(assemblies).Select(Reference).ToList();
+                .Where(path => WorkspaceFiles.Contains(root, path)));
+            var linked = Assemblies.Unify(assemblies).Select(Reference).ToList();
             foreach (var dependency in closure.Skip(1))
-                references.Add(Build(dependency).ToMetadataReference());
+                linked.Add(Build(dependency).ToMetadataReference());
 
-            var compilation = CSharpCompilation.Create(project.AssemblyName, trees, references,
+            var compilation = CSharpCompilation.Create(project.AssemblyName, trees, linked,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: project.AllowUnsafe));
             compilations[project.Path] = compilation;
             return compilation;
@@ -206,31 +195,8 @@ internal sealed class SourceWorkspace
         }
     }
 
-    internal static MetadataReference Reference(string path) => MetadataReference.CreateFromFile(path);
-
-    internal static ImmutableArray<string> References(string directory) =>
-        Directory.Exists(directory) ? [.. Directory.EnumerateFiles(directory, "*.dll")] : [];
+    private static MetadataReference Reference(string path) => MetadataReference.CreateFromFile(path);
 
     private static SyntaxTree Parse(string path, CSharpParseOptions options) =>
         CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, path);
-
-    internal static bool IsWorkspaceFile(string root, string path)
-    {
-        if (!File.Exists(path)) return false;
-        var relative = Path.GetRelativePath(root, path);
-        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal))
-            return false;
-        var current = root;
-        foreach (var component in relative.Split(Path.DirectorySeparatorChar))
-        {
-            current = Path.Combine(current, component);
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
-        }
-        return true;
-    }
-
-    internal static IEnumerable<string> EnumerateSource(string folder, string pattern) =>
-        Directory.EnumerateFiles(folder, pattern, SourceEnumeration)
-            .Where(path => !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar)
-                .Any(component => component is "bin" or "obj" or ".git" or "node_modules"));
 }

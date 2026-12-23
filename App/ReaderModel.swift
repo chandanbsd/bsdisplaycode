@@ -7,6 +7,13 @@ struct HighlightSpan: Decodable, Sendable {
     let length: Int
     let kind: String
     let link: Bool?
+
+    /// The names the native C# library writes.
+    private enum CodingKeys: String, CodingKey {
+        case offset, length
+        case kind = "role"
+        case link = "isLink"
+    }
 }
 
 struct Definition: Decodable, Sendable {

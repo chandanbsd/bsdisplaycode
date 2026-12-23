@@ -1,27 +1,22 @@
-using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using ICSharpCode.Decompiler;
-using ICSharpCode.Decompiler.CSharp;
-using ICSharpCode.Decompiler.Metadata;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using FullTypeName = ICSharpCode.Decompiler.TypeSystem.FullTypeName;
 
-// Kind is "original", "decompiled" or "signatures". Reason says why signatures are shown in place of decompiled
-// code: "license", "marked" or "declined".
-internal sealed record ExternalDocument(string Kind, string Assembly, string Version, string? Reason = null);
-
-// Code from outside the workspace, written to a file the reader can show. A note beside each file records
-// which assemblies it came with, so references inside it can be followed too.
+// Code from outside the workspace, written to a file the reader can show.
 internal static class ExternalSource
 {
     internal static readonly CSharpParseOptions ParseOptions = CSharpParseOptions.Default
-        .WithLanguageVersion(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview)
+        .WithLanguageVersion(LanguageVersion.Preview)
         .WithPreprocessorSymbols(new[] { "NET", "NETCOREAPP", "NET10_0" }
             .Concat(Enumerable.Range(5, 6).Select(version => $"NET{version}_0_OR_GREATER")));
+
+    private static string Folder(PackageStore store) => Path.Combine(store.Cache, "sources");
+
+    // Whether a file was written here, and not part of the workspace.
+    internal static bool Holds(string path, PackageStore store) =>
+        path.StartsWith(Folder(store) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     internal static Definition Open(
         ISymbol symbol, IReadOnlyList<string> implementation, PackageStore store, Decompiling decompiling)
@@ -29,7 +24,7 @@ internal static class ExternalSource
         symbol = Declared(symbol);
         var type = symbol as INamedTypeSymbol ?? symbol.ContainingType;
         if (type?.ContainingAssembly == null)
-            throw new InvalidDataException("There is no single definition to open for this name.");
+            throw new LookupException("There is no single definition to open for this name.");
         var outer = type;
         string? withheld = null;
         while (outer.ContainingType != null) outer = outer.ContainingType;
@@ -52,47 +47,48 @@ internal static class ExternalSource
             var targetType = target as INamedTypeSymbol ?? target.ContainingType;
 
             if (Original(path, targetType, target, symbol, store) is { } original)
-                return Write(original.Text, original.Offset, "original", original.Name);
+                return Write(original.Text, original.Offset, DocumentKind.Original, original.Name);
 
             var isReferenceOnly = found.ContainingAssembly.GetAttributes()
                 .Any(attribute => attribute.AttributeClass?.Name == "ReferenceAssemblyAttribute");
             if (!isReferenceOnly)
             {
                 // The package's license and its author come first, then what the person has agreed to.
-                withheld = !Licenses.IsOpenSource(path, store.Cache) ? "license"
-                    : OptsOut(found.ContainingAssembly) ? "marked"
-                    : decompiling == Decompiling.Never ? "declined" : null;
+                withheld = !Licenses.IsOpenSource(path, store.Cache) ? Withheld.License
+                    : Decompiler.OptsOut(found.ContainingAssembly) ? Withheld.Marked
+                    : decompiling == Decompiling.Never ? Withheld.Declined : null;
                 if (withheld == null && decompiling == Decompiling.Ask)
                     throw new DecompilingNotAsked(assembly.Name, version);
-                if (withheld == null && Decompile(path, implementation, MetadataName(outer)) is { } decompiled)
-                    return Write(decompiled, Declarations.Find(decompiled, symbol) ?? 0, "decompiled", outer.Name + ".cs");
+                if (withheld == null && Decompiler.Decompile(path, implementation, MetadataName(outer)) is { } decompiled)
+                    return Write(decompiled, Declarations.Find(decompiled, symbol) ?? 0, DocumentKind.Decompiled, outer.Name + ".cs");
             }
         }
 
         var signatures = Signatures.Write(outer);
-        return Write(signatures, Declarations.Find(signatures, symbol) ?? 0, "signatures", outer.Name + ".cs", withheld);
+        return Write(signatures, Declarations.Find(signatures, symbol) ?? 0, DocumentKind.Signatures, outer.Name + ".cs", withheld);
 
         Definition Write(string text, int offset, string kind, string name, string? reason = null)
         {
+            // The text is part of the name, so another version of it never replaces a file that is open.
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 $"{assembly.Name}/{version}/{MetadataName(outer)}/{text}")))[..16];
-            var file = Path.Combine(store.Cache, "sources", key, name);
+            var file = Path.Combine(Folder(store), key, name);
             var document = new ExternalDocument(kind, assembly.Name, version, reason);
             Downloads.Save(file, Encoding.UTF8.GetBytes(text));
-            Note.Save(file, document, implementation, store.Cache);
+            SourceNote.Save(file, document, implementation, store.Cache);
             return new Definition(file, offset, document);
         }
     }
 
     // Follows a reference found inside external code.
     internal static Definition? Follow(
-        string file, int offset, IReadOnlyList<string> fallback, PackageStore store, Decompiling decompiling)
+        string file, int offset, FrameworkReferences references, PackageStore store, Decompiling decompiling)
     {
-        var note = Note.Read(file, store.Cache) ??
-            throw new InvalidDataException("This file's package information is no longer available.");
+        var note = SourceNote.Read(file, store.Cache) ??
+            throw new LookupException("This file's package information is no longer available.");
         // Without a downloaded .NET, the bundled reference assemblies still name everything in it.
         var implementation = note.Assemblies.Any(path => Path.GetFileName(path) == "System.Private.CoreLib.dll")
-            ? note.Assemblies : Assemblies.Unify(note.Assemblies.Concat(fallback));
+            ? note.Assemblies : Assemblies.Unify(note.Assemblies.Concat(references.All));
         var text = File.ReadAllText(file);
         var tree = CSharpSyntaxTree.ParseText(text, ParseOptions, file);
         var usings = CSharpSyntaxTree.ParseText(
@@ -109,7 +105,7 @@ internal static class ExternalSource
         // matches, because many assemblies have internal types with the same names.
         var symbol = Resolve(model) ?? Resolve(compilation.GetSemanticModel(tree, ignoreAccessibility: true)) ??
             InOtherPart(compilation, model, name) ??
-            throw new InvalidDataException("The reference could not be resolved from this file.");
+            throw new LookupException("The reference could not be resolved from this file.");
         var here = symbol.OriginalDefinition.Locations.FirstOrDefault(location => location.SourceTree == tree);
         if (here != null) return new Definition(file, here.SourceSpan.Start, note.Document);
         return Open(symbol, implementation, store, decompiling);
@@ -165,7 +161,7 @@ internal static class ExternalSource
     }
 
     private static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees, IEnumerable<string> assemblies) =>
-        CSharpCompilation.Create("ExternalSource", trees, assemblies.Select(SourceWorkspace.Reference),
+        CSharpCompilation.Create("ExternalSource", trees, assemblies.Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true,
                 metadataImportOptions: MetadataImportOptions.All));
 
@@ -205,83 +201,6 @@ internal static class ExternalSource
         catch (Exception)
         {
             return null;
-        }
-    }
-
-    // An author can mark an assembly so that tools leave it alone. Visual Studio honors it, and so does this.
-    private static bool OptsOut(IAssemblySymbol assembly) =>
-        assembly.GetAttributes().Concat(assembly.Modules.SelectMany(module => module.GetAttributes()))
-            .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.SuppressIldasmAttribute");
-
-    private static string? Decompile(string assembly, IReadOnlyList<string> implementation, string type)
-    {
-        try
-        {
-            var decompiler = new CSharpDecompiler(assembly, new Downloaded(implementation),
-                new DecompilerSettings { ThrowOnAssemblyResolveErrors = false });
-            return decompiler.DecompileTypeAsString(new FullTypeName(type));
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    // Gives the decompiler the assemblies that were downloaded. Its own resolver searches the disk for an
-    // installed .NET, which there isn't on an iPad and which throws in the simulator.
-    private sealed class Downloaded(IReadOnlyList<string> paths) : IAssemblyResolver
-    {
-        private readonly ILookup<string, string> byName =
-            paths.ToLookup(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
-
-        public MetadataFile? Resolve(IAssemblyReference reference) =>
-            byName[reference.Name].FirstOrDefault() is { } path ? new PEFile(path, PEStreamOptions.PrefetchMetadata) : null;
-
-        public MetadataFile? ResolveModule(MetadataFile mainModule, string moduleName) => null;
-
-        public Task<MetadataFile?> ResolveAsync(IAssemblyReference reference) => Task.FromResult(Resolve(reference));
-
-        public Task<MetadataFile?> ResolveModuleAsync(MetadataFile mainModule, string moduleName) =>
-            Task.FromResult<MetadataFile?>(null);
-
-        // The list of assemblies never changes, so there is nothing to hold still.
-        public IDisposable BeginSnapshot() => Stream.Null;
-    }
-
-    // Paths are kept relative to the cache: iPadOS moves the app's container when the app is updated.
-    private sealed record Note(ExternalDocument Document, IReadOnlyList<string> Assemblies)
-    {
-        internal static void Save(string file, ExternalDocument document, IEnumerable<string> assemblies, string cache)
-        {
-            using var stream = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(stream))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("kind", document.Kind);
-                writer.WriteString("assembly", document.Assembly);
-                writer.WriteString("version", document.Version);
-                if (document.Reason != null) writer.WriteString("reason", document.Reason);
-                writer.WriteStartArray("assemblies");
-                foreach (var path in assemblies)
-                    if (path.StartsWith(cache + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                        writer.WriteStringValue(Path.GetRelativePath(cache, path));
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-            }
-            Downloads.Save(file + ".json", stream.ToArray());
-        }
-
-        internal static Note? Read(string file, string cache)
-        {
-            if (!File.Exists(file + ".json")) return null;
-            using var json = JsonDocument.Parse(File.ReadAllBytes(file + ".json"));
-            var root = json.RootElement;
-            return new Note(
-                new ExternalDocument(root.GetProperty("kind").GetString()!, root.GetProperty("assembly").GetString()!,
-                    root.GetProperty("version").GetString()!,
-                    root.TryGetProperty("reason", out var reason) ? reason.GetString() : null),
-                root.GetProperty("assemblies").EnumerateArray()
-                    .Select(value => Path.Combine(cache, value.GetString()!)).Where(File.Exists).ToList());
         }
     }
 }

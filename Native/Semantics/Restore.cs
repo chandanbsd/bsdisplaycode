@@ -4,10 +4,10 @@ using System.Collections.Concurrent;
 internal static class Restore
 {
     internal static IReadOnlyDictionary<string, string> Run(
-        string root, string referenceDirectory, PackageStore store, Action<int, int> progress)
+        string root, FrameworkReferences references, PackageStore store, Action<int, int> progress)
     {
         var failures = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!SourceWorkspace.EnumerateSource(root, "*.cs").Any()) return failures;
+        if (!WorkspaceFiles.Enumerate(root, "*.cs").Any()) return failures;
 
         var requests = new ConcurrentDictionary<string, Lazy<Task<Package?>>>(StringComparer.OrdinalIgnoreCase);
         using var slots = new SemaphoreSlim(4);
@@ -51,7 +51,7 @@ internal static class Restore
         async Task Everything()
         {
             var runtime = Runtime(false);
-            var closures = new SourceWorkspace(root, referenceDirectory, store).Closures();
+            var closures = new SourceWorkspace(root, references, store).Closures();
             var usesAspNet = closures.Any(closure => closure.Any(project => project.UsesAspNet));
             foreach (var closure in closures)
             {

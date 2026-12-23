@@ -5,6 +5,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using NuGet.Frameworks;
 using NuGet.Versioning;
 
+// A .csproj file with the shared files around it, evaluated as data. Conditions, properties and items are understood in
+// their common literal forms, and targets and tasks never run.
 internal sealed class SourceProject
 {
     private readonly Dictionary<string, string> properties = new(StringComparer.OrdinalIgnoreCase);
@@ -84,7 +86,20 @@ internal sealed class SourceProject
         properties["MSBuildProjectFullPath"] = path;
     }
 
-    internal static SourceProject Read(string path, string root)
+    // A project that cannot be read is left out, so the others in the workspace still work.
+    internal static SourceProject? TryRead(string path, string root)
+    {
+        try
+        {
+            return Read(path, root);
+        }
+        catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static SourceProject Read(string path, string root)
     {
         var document = Load(path);
         var sdkElement = document.Elements().FirstOrDefault(element => element.Name.LocalName == "Sdk");
@@ -144,7 +159,7 @@ internal sealed class SourceProject
                 {
                     var imported = System.IO.Path.GetFullPath(
                         Expand(project).Replace('\\', '/'), System.IO.Path.GetDirectoryName(source)!);
-                    if (SourceWorkspace.IsWorkspaceFile(workspaceRoot, imported))
+                    if (WorkspaceFiles.Contains(workspaceRoot, imported))
                         Evaluate(Load(imported), imported, propertiesOnly, depth + 1);
                 }
             }
@@ -278,7 +293,7 @@ internal sealed class SourceProject
         while (true)
         {
             var candidate = System.IO.Path.Combine(current, name);
-            if (SourceWorkspace.IsWorkspaceFile(workspaceRoot, candidate)) return candidate;
+            if (WorkspaceFiles.Contains(workspaceRoot, candidate)) return candidate;
             if (current == workspaceRoot) return null;
             var parent = System.IO.Path.GetDirectoryName(current);
             if (parent == null || parent == current) return null;
@@ -289,7 +304,7 @@ internal sealed class SourceProject
     private static XElement Load(string path)
     {
         using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-        return XDocument.Load(reader).Root ?? throw new InvalidDataException("A C# project file is empty.");
+        return XDocument.Load(reader).Root ?? throw new XmlException("The file is empty.");
     }
 
     private string Get(string name, string fallback = "") => properties.GetValueOrDefault(name, fallback);
