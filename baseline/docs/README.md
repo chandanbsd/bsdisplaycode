@@ -1,125 +1,124 @@
 # BSDisplayCode
-covers: what Code Reader does on iPad, how to build and run it, and where to learn the reading workflows
+covers: the whole repository, what Code Reader does on iPad, how to build and run it, and where things are
 
 ## What this is
 
-Code Reader, installed under the name **BS Display Code** (Apache 2.0), is a read-only iPad app for browsing C#, Swift, Objective-C, Objective-C++, C, C++, Metal, Apple project/config/resource files, JSON, XML, and Markdown. Open a folder from Files or clone a public Git repository into an offline library. Read Markdown in Rendered or Source, inspect Apple assets/strings/plists in Preview or Source, and use Split View to keep two documents visible. Follow C# names across projects and into .NET and NuGet packages (downloaded automatically when a project opens, shown as original source, decompiled code or signatures), or navigate Swift and C-family code with outlines, symbol search, symbol details, and literal framework rules. The Theme menu sets code syntax colors and the app's light or dark appearance.
+Code Reader, installed as **BS Display Code**, is an iPad app for reading source code. Open a folder from Files or clone a public Git repository and keep it offline. Tap a name to go to its definition in C#, Swift, Objective-C, C, C++, Java or Python, also when it lives in a library. Read Markdown as a formatted page, preview Apple resources, and keep two files side by side. The app only reads. It never builds or runs what it opens. It is licensed under Apache 2.0.
 
 ```mermaid
 flowchart LR
-    Files[Files folder or JSON rule pack] --> CodeReader[Code Reader on iPad]
-    Git[Public Git remote] -->|HTTPS| Library[On-device repository library]
-    Library --> CodeReader
-    NuGet[nuget.org] -->|HTTPS| Packages[On-device package cache]
-    Sources[Symbol servers and source hosts] -->|HTTPS| Packages
-    Packages --> CodeReader
-    CodeReader --> Code[C#, Swift, C-family, Metal, config, outlines and navigation]
-    CodeReader --> Resources[Apple resource and plist previews]
-    CodeReader --> Rules[Declarative framework rules]
-    CodeReader --> Markdown[Rendered Markdown and source]
-    CodeReader --> Split[Two reading panes in one workspace]
-    Choices[Saved theme, decompiling, rules and index caches] --> CodeReader
+    Files[Files folder] --> App[Code Reader on iPad]
+    Git[Public Git repository] -->|HTTPS| App
+    Libraries[nuget.org, symbol servers, Maven Central, PyPI, GitHub] -->|Library source and packages| App
+    App --> Code[Code with definitions, outlines and search]
+    App --> Docs[Markdown and resource previews]
+    App --> Storage[(Repositories, downloads and indexes on the iPad)]
 ```
 
 ## Prerequisites
 
-| Tool | Setup | Checked in this run |
-| --- | --- | --- |
-| Xcode on macOS | Install Xcode and the iOS SDK. Add an iPad simulator with an iOS 18 or newer runtime in Xcode. | Not run on `dd66c58`. |
-| Swift 6 toolchain | Included with Xcode; used to build and test `Packages/ReaderIntelligence`. | `swift test --package-path Packages/ReaderIntelligence` passed on `dd66c58`. |
-| .NET 10 SDK | Install the macOS .NET 10 SDK for the host architecture, with the .NET and ASP.NET Core targeting packs. Put `dotnet` on PATH or provide `DOTNET_BIN`. | Not run on `dd66c58`. |
-| CMake | Install CMake for macOS and expose `cmake` on PATH or set `CMAKE_BIN` to its executable. | Not run on `dd66c58`. |
-| Python 3 | Standard library only; runs `Scripts/check-licenses.py` and `baseline/check.py`. | Ran on `dd66c58`. |
-| Git | Install Git or use the Git supplied by Xcode Command Line Tools. Configure SSH access to the repository for the clone command below. | Read from the local checkout at `dd66c58`. |
+The app builds on a Mac. Checked on macOS 27.2.1 with an arm64 processor.
 
-A fresh build can fetch the pinned C library archives and NuGet inputs. The app's minimum deployment target is iPadOS 18.0. [Native build script](../../Scripts/build-native.sh), [Xcode build settings](../../BuildSettings.xcconfig)
+| Tool | Needed for | How to install | Checked with |
+| --- | --- | --- | --- |
+| Xcode with an iOS SDK and an iPad simulator for iPadOS 18 or newer | The app, Swift tests | App Store | 27.2 |
+| .NET 10 SDK | The C# library and its tests | [dotnet.microsoft.com](https://dotnet.microsoft.com/download) | 10.0.403, with 11.0.100 also installed |
+| CMake | libgit2 and cmark-gfm | `brew install cmake` | 4.5.1 |
+| Python 3 | License and documentation checks | Comes with Xcode's command line tools | 3.9.6 |
+| Git | Getting the code | Comes with Xcode's command line tools | 2.54.0 |
+
+The first build needs a network for the C sources and NuGet packages.
 
 ## Get it running
 
-1. Clone the repository and enter the checkout.
+1. Clone the repository.
 
    ```sh
    git clone git@github.com:chandanbsd/bsdisplaycode.git
    cd bsdisplaycode
    ```
 
-   Not run. The documented origin was read from the existing checkout.
-2. Run the `ReaderIntelligence` Swift package tests and the license inventory check.
+   Not run. The address comes from `git remote get-url origin`.
+2. Run the tests. They need no simulator.
 
    ```sh
    swift test --package-path Packages/ReaderIntelligence
-   python3 Scripts/check-licenses.py
-   python3 -m unittest Scripts/test_check_licenses.py
+   dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `dd66c58`: 29 Swift tests in 8 suites passed in 0.053s (`BENCHMARK: indexed 500 Swift files in 0.049s`); `license check: 0 errors`; 5 license-check unit tests passed in 0.010s.
-3. Check that Xcode sees the app.
+   Ran on `2eb2680`: 180 tests in 24 suites passed; 35 tests passed.
+3. Build the app for a simulator.
 
    ```sh
-   xcodebuild -list -project BSDisplayCode.xcodeproj
+   xcodebuild -project BSDisplayCode.xcodeproj -scheme BSDisplayCode -configuration Debug \
+     -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/xcode \
+     CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Not run on `dd66c58`.
-4. Build the app for an iPad simulator.
+   Ran on `2eb2680`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
+4. Start an iPad simulator, then install and open the app.
 
    ```sh
-   xcodebuild -project BSDisplayCode.xcodeproj -scheme BSDisplayCode \
-     -configuration Debug -destination 'generic/platform=iOS Simulator' \
-     -derivedDataPath .build/xcode-simulator ARCHS="$(uname -m)" build
-   ```
-
-   Not run on `dd66c58`.
-5. Start an iPad simulator in Xcode, then install and launch the app. When more than one simulator is booted, use the chosen simulator's identifier in place of `booted`.
-
-   ```sh
-   xcrun simctl list devices booted
-   xcrun simctl install booted .build/xcode-simulator/Build/Products/Debug-iphonesimulator/BSDisplayCode.app
+   xcrun simctl install booted .build/xcode/Build/Products/Debug-iphonesimulator/BSDisplayCode.app
    xcrun simctl launch booted com.chandanbsd.bsdisplaycode
    ```
 
-   Not run on `dd66c58`.
-6. Choose **Open Folder** for a Files directory or **Clone Repository** for an anonymous HTTPS Git URL. Use **Outline** and **Symbols** on Swift/C-family projects, **Preview**/**Source** on supported Apple resources, **Rules** to inspect or import declarative JSON framework rule packs, **Split View** for two panes, **Theme** for colors, and **Decompiling** for C# library code. [Feature guide](features/README.md), [Swift & Apple guide](features/swift-and-apple-reader.md), [resource previews](features/resource-previews.md), [framework rules](features/framework-rules.md), [library code](features/library-code.md), [Split View guide](features/split-view.md)
+   Not run. You can also open `BSDisplayCode.xcodeproj` in Xcode and choose **Run**.
+5. Tap **Open Folder** or **Clone Repository**. The [feature pages](features/README.md) show what to try next.
+
+Before a pull request, also run `python3 Scripts/check-licenses.py` (ran on `2eb2680`: `0 errors`), and `python3 baseline/check.py` if you changed `baseline/`.
 
 ## Repo map
 
-| Folder | What it holds |
-| --- | --- |
-| `App/` | SwiftUI screen, native reading views, resource previews, framework rules UI, symbol details, `WorkspaceIntelligence`, pane state, reader themes, source discovery, repository storage, package download calls, decompiling choice, app icon and privacy manifest. |
-| `BSDisplayCode.xcodeproj/` | App target, local `ReaderIntelligence` package reference, and shared Xcode scheme. |
-| `Native/Git/` | C bridge for libgit2, registry-aligned Git export, and Markdown rendering. |
-| `Native/Semantics/` | C# Native AOT framework for C# highlighting, definition lookup, package downloads and library code. |
-| `Packages/` | Local Swift 6 package `ReaderIntelligence` (language registry, Swift/C-family/config providers, Apple project/resource parsers, workspace index, framework rule engine, tests, and benchmark). |
-| `Scripts/` | Native build phase script, resource/license bundling, and `check-licenses.py` (with unit tests). |
-| `baseline/` | Baseline instructions, design system, validation and these docs. |
-| `.github/workflows/` | Baseline checks in GitHub Actions. |
-| `assets/` | Image used by the root README, and the app icon sources in `assets/logo/`. |
+```text
+App/                          The iPad app
+  Model/                      Windows, open workspaces, panes and files
+  Services/                   Git library, C# analysis, page reading, storage
+  Views/                      Screen, sidebar, reading panes and sheets
+Packages/ReaderIntelligence/  Swift package: every language except C#
+Native/
+  ReaderBridge.h              The C functions Swift calls
+  Git/                        C bridge to libgit2 and cmark-gfm
+  Semantics/                  C# library built on Roslyn
+  Semantics.Tests/            Its tests
+Scripts/                      Native build phase and license check
+assets/                       Icon sources
+baseline/                     Decisions, design system and these documents
+.github/workflows/            Tests, app build and documentation check
+BSDisplayCode.xcodeproj/      App target and scheme
+BuildSettings.xcconfig        Build settings and version
+```
 
-Read the [architecture](architecture/README.md) for component boundaries, the [course](course/README.md) for walkthroughs, the [deployment guide](deploy/README.md) for build details, and the [file map](reference/file-map.md) or [glossary](reference/glossary.md) for quick lookup.
+| To learn | Read |
+| --- | --- |
+| How the parts fit together | [Architecture](architecture/README.md) |
+| How each feature works in the code | [Course](course/README.md) |
+| What a person can do | [Features](features/README.md) |
+| How it is built, checked and installed | [Deployment](deploy/README.md) |
+| What a folder or a word means | [File map](reference/file-map.md), [glossary](reference/glossary.md) |
 
 ## Configuration
 
 | Name | Purpose | Default | Where set | Secret |
 | --- | --- | --- | --- | --- |
-| `CMAKE_BIN` | CMake executable | `cmake` | Build environment | No |
-| `DOTNET_BIN` | .NET CLI executable | `dotnet` | Build environment | No |
-| `IPHONEOS_DEPLOYMENT_TARGET` | Minimum iPadOS version | `18.0` | `BuildSettings.xcconfig` | No |
-| `PRODUCT_BUNDLE_IDENTIFIER` | Identifier for build and launch | `com.chandanbsd.bsdisplaycode` | `BuildSettings.xcconfig` | No |
-| `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` | Bundle version | `0.0.1`, `10` | `BuildSettings.xcconfig` | No |
-| `readerTheme` | Theme choice | `system` | **Theme** menu, kept in user defaults | No |
-| `decompileExternalCode` | App-wide decompiling switch | On | **Decompiling** menu, kept in user defaults | No |
-| `decompilingAnswers` | Waiver answer for each repository or folder | None | Waiver alert or **Decompiling** menu | No |
+| `CMAKE_BIN`, `DOTNET_BIN` | Tools the build phase runs | `cmake`, `dotnet` on the PATH | Build environment | No |
+| `CURRENT_PROJECT_VERSION`, `MARKETING_VERSION` | App version | `10`, `0.0.1` | [`BuildSettings.xcconfig`](../../BuildSettings.xcconfig) | No |
+| `IPHONEOS_DEPLOYMENT_TARGET` | Oldest iPadOS | `18.0` | `BuildSettings.xcconfig` | No |
+| `PYTHON_LIVE_TESTS` | `1` runs Python tests against the real PyPI and GitHub | Skipped | Test environment | No |
+| `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` | Folders of real projects to index in tests | Skipped | Test environment | No |
+| **Theme** | Code colors and appearance | System | In the app | No |
+| **Decompiling** | Whether libraries may be decompiled | On, asks once for each project | In the app | No |
 
-See the [build settings](../../BuildSettings.xcconfig) and [deployment configuration](deploy/README.md#configuration-and-secrets) for the full packaging inputs.
+The [deployment guide](deploy/README.md#configuration-and-secrets) lists every build setting.
 
 ## Troubleshooting
 
 | Symptom | Check | Fix |
 | --- | --- | --- |
-| Xcode cannot locate CMake or .NET | Inspect PATH and the executable overrides. | Install the required tool or set the appropriate override before running Xcode. |
-| The simulator launch cannot find the app | Check the booted device and the install command's product path. | Boot an iPad simulator and install the Debug simulator build before launching. |
-| No Source Files | Check the folder for visible supported source, project, config, resource, or Markdown files. | Open a folder that contains supported project files. |
-| The clone URL is rejected | Check anonymous HTTPS access and URL components. | Use the repository's public HTTPS clone URL without credentials, query or fragment. |
-| The build says reference assemblies are needed | Check for the .NET 10 and ASP.NET Core 10 targeting packs. | Install the .NET 10 SDK and rebuild. |
-| **N downloads failed** appears | Tap it and read the reasons. | Connect to the network and tap **Try Again**. Private packages are not supported. |
-| **Rule Pack Error** appears on import | Check schema version (`1`), unique IDs, `callName`, and relative patterns. | Remove `..`, backslashes, leading `/`, or `://` URLs and re-import. |
-| `check-licenses.py` reports a mismatch | Compare `THIRD_PARTY_INVENTORY.json` with `Scripts/build-native.sh` and `ReaderSemantics.csproj`. | Update the reviewed version and integrity checksum in `THIRD_PARTY_INVENTORY.json`. |
+| `cmake is required` or `dotnet is required` | Whether Xcode's PATH has the tool | Install it, or set `CMAKE_BIN` or `DOTNET_BIN`. |
+| `The .NET 10 reference assemblies in … are needed` | `dotnet --list-sdks` | Install a .NET 10 SDK, even if a newer one is there. |
+| The first build cannot download sources | The network, and access to github.com and nuget.org | Connect and build again. |
+| `simctl` finds no app | The path from step 3, and whether a simulator is booted | Build first, and start an iPad simulator. |
+| **No Source Files** in the app | Whether the folder has files the app shows | Open the project's own folder. |
+| **Enter a public HTTPS Git clone URL.** | User name, query or `git@` in the address | Use the plain HTTPS clone address. |
+| **N downloads failed** | Tap it to see the reasons | Connect and tap **Try Again**. Private packages are not supported. |
