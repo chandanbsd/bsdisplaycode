@@ -3,7 +3,8 @@ import Foundation
 
 /// Persisted snapshot envelope stored on disk per workspace revision.
 public struct PersistedWorkspaceIndex: Codable, Sendable {
-    public static let currentSchemaVersion = 3
+    /// 3: added the Java context. 4: references are stored compactly and the file is compressed.
+    public static let currentSchemaVersion = 4
 
     public let schemaVersion: Int
     public let workspaceKey: String
@@ -18,14 +19,44 @@ public struct PersistedWorkspaceIndex: Codable, Sendable {
     }
 }
 
+/// Entries grouped by name, and under each name by the file they came from. A name such as `run` or
+/// `__init__` can have tens of thousands of entries in a large project, so taking one file out must touch
+/// only that file's entries and never scan the rest.
+struct NameIndex<Element> {
+    private var buckets: [String: [String: [Element]]] = [:]
+
+    var names: Dictionary<String, [String: [Element]]>.Keys { buckets.keys }
+
+    /// Everything filed under `name`, in a stable order (by file).
+    subscript(name: String) -> [Element]? {
+        guard let files = buckets[name], !files.isEmpty else { return nil }
+        if files.count == 1 { return files.values.first }
+        return files.keys.sorted().flatMap { files[$0] ?? [] }
+    }
+
+    mutating func insert(_ element: Element, name: String, file: String) {
+        buckets[name, default: [:]][file, default: []].append(element)
+    }
+
+    mutating func remove(file: String, names: some Sequence<String>) {
+        for name in Set(names) {
+            guard var files = buckets[name] else { continue }
+            files[file] = nil
+            buckets[name] = files.isEmpty ? nil : files
+        }
+    }
+
+    mutating func removeAll() { buckets.removeAll() }
+}
+
 /// Incremental, bounded-memory workspace index shared across all language providers.
 /// Never guesses on ambiguous references: returns `.ambiguous` or `.unresolved` with context.
 public actor WorkspaceIndex {
     var filesByPath: [String: FileIndexSnapshot] = [:]
     private var accessOrder: [String] = []
-    var declarationsByName: [String: [SymbolDeclaration]] = [:]
-    var referencesByName: [String: [SymbolReference]] = [:]
-    private var conformersByTypeName: [String: [SymbolDeclaration]] = [:]
+    var declarationsByName = NameIndex<SymbolDeclaration>()
+    var referencesByName = NameIndex<SymbolReference>()
+    private var conformersByTypeName = NameIndex<SymbolDeclaration>()
     private var pythonPaths: Set<String> = []
     private var pythonRoots: [String] = ["", "src", "lib"]
     private var pythonSuffixMatch = true
@@ -104,13 +135,15 @@ public actor WorkspaceIndex {
         var prefix: [SymbolDeclaration] = []
         var contains: [SymbolDeclaration] = []
 
-        for (name, declarations) in declarationsByName {
+        for name in declarationsByName.names {
             let nameLower = name.lowercased()
+            guard nameLower.contains(lower) else { continue }
+            let declarations = declarationsByName[name] ?? []
             if nameLower == lower {
                 exact.append(contentsOf: declarations)
             } else if nameLower.hasPrefix(lower) {
                 prefix.append(contentsOf: declarations)
-            } else if nameLower.contains(lower) {
+            } else {
                 contains.append(contentsOf: declarations)
             }
         }
@@ -547,14 +580,20 @@ public actor WorkspaceIndex {
         return CallHierarchy(symbol: declaration, callers: callers, callees: callees)
     }
 
-    /// Saves atomically so a failed write leaves any previously persisted index intact.
-    public func save(to url: URL, workspaceKey: String, revision: String) throws {
+    /// Saves atomically so a failed write leaves any previously persisted index intact. Encoding and
+    /// compression of a large index take seconds, so they run off the actor and taps and searches keep
+    /// being answered while the index is written.
+    public func save(to url: URL, workspaceKey: String, revision: String) async throws {
         let payload = PersistedWorkspaceIndex(
             workspaceKey: workspaceKey,
             revision: revision,
             files: filesByPath.values.sorted { $0.filePath < $1.filePath }
         )
-        let data = try JSONEncoder().encode(payload)
+        try await Task.detached(priority: .utility) { try Self.write(payload, to: url) }.value
+    }
+
+    private static func write(_ payload: PersistedWorkspaceIndex, to url: URL) throws {
+        let data = try (JSONEncoder().encode(payload) as NSData).compressed(using: .lzfse) as Data
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }
@@ -562,7 +601,8 @@ public actor WorkspaceIndex {
     /// Loads a persisted index only if the schema version and revision match; otherwise leaves current state untouched.
     @discardableResult
     public func load(from url: URL, expectedWorkspaceKey: String, expectedRevision: String) -> Bool {
-        guard let data = try? Data(contentsOf: url),
+        guard let compressed = try? Data(contentsOf: url),
+              let data = try? (compressed as NSData).decompressed(using: .lzfse) as Data,
               let payload = try? JSONDecoder().decode(PersistedWorkspaceIndex.self, from: data),
               payload.schemaVersion == PersistedWorkspaceIndex.currentSchemaVersion,
               payload.workspaceKey == expectedWorkspaceKey,
@@ -597,38 +637,25 @@ public actor WorkspaceIndex {
     }
 
     private func addToInvertedIndexes(_ snapshot: FileIndexSnapshot) {
+        let file = snapshot.filePath
         for decl in snapshot.declarations {
-            declarationsByName[decl.name, default: []].append(decl)
+            declarationsByName.insert(decl, name: decl.name, file: file)
             for conformance in decl.conformances {
-                conformersByTypeName[baseTypeName(conformance), default: []].append(decl)
+                conformersByTypeName.insert(decl, name: baseTypeName(conformance), file: file)
             }
         }
         for ref in snapshot.references {
-            referencesByName[ref.name, default: []].append(ref)
+            referencesByName.insert(ref, name: ref.name, file: file)
         }
     }
 
     private func removeFromInvertedIndexes(_ snapshot: FileIndexSnapshot) {
-        let removedIDs = Set(snapshot.declarations.map(\.id))
-        for decl in snapshot.declarations {
-            if var list = declarationsByName[decl.name] {
-                list.removeAll { removedIDs.contains($0.id) }
-                declarationsByName[decl.name] = list.isEmpty ? nil : list
-            }
-            for conformance in decl.conformances {
-                let base = baseTypeName(conformance)
-                if var list = conformersByTypeName[base] {
-                    list.removeAll { removedIDs.contains($0.id) }
-                    conformersByTypeName[base] = list.isEmpty ? nil : list
-                }
-            }
-        }
-        for ref in snapshot.references {
-            if var list = referencesByName[ref.name] {
-                list.removeAll { $0.filePath == snapshot.filePath }
-                referencesByName[ref.name] = list.isEmpty ? nil : list
-            }
-        }
+        let file = snapshot.filePath
+        declarationsByName.remove(file: file, names: snapshot.declarations.map(\.name))
+        conformersByTypeName.remove(
+            file: file, names: snapshot.declarations.flatMap { $0.conformances.map(baseTypeName) }
+        )
+        referencesByName.remove(file: file, names: snapshot.references.map(\.name))
     }
 
     private func baseTypeName(_ name: String) -> String {

@@ -366,4 +366,33 @@ struct PythonResolverTests {
         expectResolved(await resolve("f", line: 3, in: "pkg/use.py", of: index, sources: sources), file: "pkg/a.py", containing: "f")
         expectResolved(await resolve("g", line: 4, in: "pkg/use.py", of: index, sources: sources), file: "pkg/sub/b.py", containing: "g")
     }
+
+    @Test("Survives type hints that refer to themselves or to each other")
+    func selfReferentialHints() async {
+        // `x = x.replace(...)` hints `x` as the class named `x.replace`, which needs the hint for `x` again.
+        let sources = [
+            "m.py": """
+            def normalize(x):
+                for c in x:
+                    x = x.replace(c, c.upper())
+                return x.strip()
+
+            a = b.make()
+            b = a.make()
+            a.run()
+            b.run()
+
+            class Node(Node.Base):
+                child = Node()
+                child.visit()
+            """,
+        ]
+        let index = await workspace(sources)
+        for (name, line) in [("replace", 3), ("strip", 4), ("run", 8), ("run", 9), ("visit", 13), ("make", 6), ("Base", 11)] {
+            let result = await resolve(name, line: line, in: "m.py", of: index, sources: sources)
+            switch result.outcome {
+            case .resolved, .ambiguous, .unresolved: break
+            }
+        }
+    }
 }
