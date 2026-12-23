@@ -16,6 +16,8 @@ public struct PythonLanguageProvider: LanguageProvider, Sendable {
 
         // Index of the last token that belongs to the dotted name of the decorator being read.
         var decoratorNameEnd = -1
+        // For each open bracket: whether it opens the arguments of a call.
+        var bracketIsCall: [Bool] = []
 
         for idx in tokens.indices {
             let token = tokens[idx]
@@ -28,12 +30,28 @@ public struct PythonLanguageProvider: LanguageProvider, Sendable {
             case .controlKeyword:
                 spans.append(SourceHighlightSpan(offset: token.offset, length: token.length, kind: "controlKeyword"))
             case .string:
-                spans.append(SourceHighlightSpan(offset: token.offset, length: token.length, kind: "string"))
+                // A short string standing alone as a call's argument may name something: a template, a model,
+                // a route. It is tappable, and following it resolves only if a framework rule applies.
+                let isArgument = bracketIsCall.last == true
+                    && (prev.map { $0.kind == .punctuation && ($0.text == "(" || $0.text == ",") }
+                        ?? false || (prev?.text == "=" && idx >= 2 && tokens[idx - 2].kind == .identifier))
+                    && (next.map { $0.kind == .punctuation && ($0.text == ")" || $0.text == ",") } ?? false)
+                let looksLikeReference = !token.isInterpolated && token.length <= 100 && token.length > 2
+                    && !token.text.contains(where: { $0 == " " || $0 == "\n" || $0 == "\t" })
+                spans.append(SourceHighlightSpan(
+                    offset: token.offset, length: token.length, kind: "string",
+                    link: isArgument && looksLikeReference ? true : nil
+                ))
             case .number:
                 spans.append(SourceHighlightSpan(offset: token.offset, length: token.length, kind: "number"))
             case .comment:
                 spans.append(SourceHighlightSpan(offset: token.offset, length: token.length, kind: "comment"))
             case .punctuation:
+                if token.text == "(" || token.text == "[" || token.text == "{" {
+                    bracketIsCall.append(token.text == "(" && (prev.map { $0.kind == .identifier } ?? false))
+                } else if token.text == ")" || token.text == "]" || token.text == "}" {
+                    _ = bracketIsCall.popLast()
+                }
                 if token.isLineStart && token.text == "@" {
                     decoratorNameEnd = Self.decoratorNameEnd(in: tokens, after: idx)
                     spans.append(SourceHighlightSpan(offset: token.offset, length: token.length, kind: "directive"))

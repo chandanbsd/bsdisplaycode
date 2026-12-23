@@ -18,6 +18,7 @@ actor WorkspaceIntelligence {
     private var importedModules: Set<String> = []
     private var workspacePaths: [String] = []
     private var pythonSummary = PythonProjectSummary()
+    private var routeSymbols: [SymbolDeclaration] = []
 
     private(set) var javaRelationships: [JavaRelationship] = []
     private(set) var javaFrameworks: [String] = []
@@ -171,6 +172,7 @@ actor WorkspaceIntelligence {
         await nextIndex.setPythonImportRoots(python.importRoots(workspacePaths: paths))
         self.pythonSummary = python
         self.index = nextIndex
+        self.routeSymbols = await nextIndex.frameworkRoutes(rules: relationRules())
         self.workspacePaths = paths
         self.importedModules = allImports
         let summary = AppleProjectSummary(
@@ -188,8 +190,16 @@ actor WorkspaceIntelligence {
     func resolveWithContext(at offset: Int, in file: SourceFile) async -> (
         outcome: NavigationOutcome, referenceName: String?, imports: [String], external: ExternalSymbolReference?
     ) {
-        guard let snapshot = await index.snapshot(for: file.path),
-              let ref = await index.reference(at: offset, in: file.path) else {
+        guard let snapshot = await index.snapshot(for: file.path) else {
+            return (.unresolved(reason: "There is no indexed reference at this position."), nil, [], nil)
+        }
+        // A string such as a template or route name follows a framework relation. Nothing else is at that spot.
+        if snapshot.language == .python, let outcome = await index.resolveFrameworkRelation(
+            at: offset, in: file.path, rules: relationRules(), workspaceFiles: workspacePaths
+        ) {
+            return (outcome, nil, snapshot.imports, nil)
+        }
+        guard let ref = await index.reference(at: offset, in: file.path) else {
             return (.unresolved(reason: "There is no indexed reference at this position."), nil, [], nil)
         }
         if let call = snapshot.frameworkCalls.first(where: { $0.range.contains(utf16Offset: offset) }),
@@ -217,7 +227,19 @@ actor WorkspaceIntelligence {
     }
 
     func searchSymbols(query: String) async -> [SymbolDeclaration] {
-        await index.searchSymbols(query: query)
+        let found = await index.searchSymbols(query: query)
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return found }
+        let routes = routeSymbols.filter { $0.qualifiedName.lowercased().contains(needle) }.prefix(20)
+        return found + routes
+    }
+
+    private func relationRules() -> [FrameworkRelationRule] {
+        ruleEngine.packs.flatMap(\.relations)
+    }
+
+    private func refreshRoutes() async {
+        routeSymbols = await index.frameworkRoutes(rules: relationRules())
     }
 
     func frameworks() -> [FrameworkRulePack] {
@@ -229,7 +251,7 @@ actor WorkspaceIntelligence {
         return ruleEngine.packs
     }
 
-    func importRulePack(from data: Data) throws -> FrameworkRulePack {
+    func importRulePack(from data: Data) async throws -> FrameworkRulePack {
         loadPersistedUserRulesIfNeeded()
         let previousPacks = ruleEngine.packs
         let pack = try ruleEngine.importPack(from: data, origin: .userImported)
@@ -239,10 +261,11 @@ actor WorkspaceIntelligence {
             ruleEngine = FrameworkRuleEngine(packs: previousPacks)
             throw error
         }
+        await refreshRoutes()
         return pack
     }
 
-    func removeRulePack(id: String) throws {
+    func removeRulePack(id: String) async throws {
         loadPersistedUserRulesIfNeeded()
         guard ruleEngine.packs.contains(where: { $0.id == id && $0.origin != .builtIn }) else { return }
         let url = ruleFileURL(for: id)
@@ -250,6 +273,7 @@ actor WorkspaceIntelligence {
             try FileManager.default.removeItem(at: url)
         }
         ruleEngine.removePack(id: id)
+        await refreshRoutes()
     }
 
     func findReferences(to symbol: SymbolDeclaration) async -> [NavigationTarget] {

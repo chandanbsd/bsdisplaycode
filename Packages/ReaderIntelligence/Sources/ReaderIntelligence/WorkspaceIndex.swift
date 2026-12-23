@@ -21,10 +21,10 @@ public struct PersistedWorkspaceIndex: Codable, Sendable {
 /// Incremental, bounded-memory workspace index shared across all language providers.
 /// Never guesses on ambiguous references: returns `.ambiguous` or `.unresolved` with context.
 public actor WorkspaceIndex {
-    private var filesByPath: [String: FileIndexSnapshot] = [:]
+    var filesByPath: [String: FileIndexSnapshot] = [:]
     private var accessOrder: [String] = []
-    private var declarationsByName: [String: [SymbolDeclaration]] = [:]
-    private var referencesByName: [String: [SymbolReference]] = [:]
+    var declarationsByName: [String: [SymbolDeclaration]] = [:]
+    var referencesByName: [String: [SymbolReference]] = [:]
     private var conformersByTypeName: [String: [SymbolDeclaration]] = [:]
     private var pythonPaths: Set<String> = []
     private var pythonRoots: [String] = ["", "src", "lib"]
@@ -321,7 +321,7 @@ public actor WorkspaceIndex {
         pythonResolver().resolveDotted(dotted)
     }
 
-    private func pythonResolver() -> PythonResolver {
+    func pythonResolver() -> PythonResolver {
         PythonResolver(
             files: filesByPath, pythonPaths: pythonPaths, roots: pythonRoots, allowsSuffixMatch: pythonSuffixMatch,
             emitsLoadHints: pythonLoadHints

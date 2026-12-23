@@ -71,6 +71,9 @@ public enum PythonIndexer {
         var imports: [PythonImport] = []
         var bindings: [PythonBinding] = []
         var valueHints: [PythonValueHint] = []
+        var callSites: [PythonCallSite] = []
+        var stringConstants: [PythonStringConstant] = []
+        var pendingDecoratorSites: [Int] = []
         var topLevelImports: [String] = []
         var declaredNames: Set<String> = []
         var instanceAttributes: [(qualified: String, declaration: PendingDeclaration)] = []
@@ -141,7 +144,7 @@ public enum PythonIndexer {
             }
             let facts = PythonFileFacts(
                 imports: imports, bindings: bindings, allNames: allNames, moduleDocumentation: moduleDocumentation,
-                valueHints: valueHints
+                valueHints: valueHints, callSites: callSites, stringConstants: stringConstants
             )
             return FileIndexSnapshot(
                 filePath: path, language: .python, contentHash: contentHash, declarations: declared,
@@ -318,7 +321,16 @@ public enum PythonIndexer {
                 let expression = Array(tokens.dropFirst())
                 let name = dottedName(in: expression)
                 decorators.append(Decorator(text: "@" + collapsedText(of: expression, limit: 160), name: name))
-                scanExpression(expression)
+                let before = callSites.count
+                scanExpression(expression, decorator: true)
+                // Only the decorator's own call decorates the next definition, not calls nested in its
+                // arguments. It is the call whose closing parenthesis ends the expression.
+                if let last = expression.indices.last, isPunct(expression[last], ")"),
+                   let open = expression.indices.first(where: { isPunct(expression[$0], "(") && matchingClose(expression, from: $0) == last }),
+                   open > 0,
+                   let site = callSites[before...].indices.first(where: { callSites[$0].calleeRange.offset == expression[open - 1].offset }) {
+                    pendingDecoratorSites.append(site)
+                }
                 return
             }
 
@@ -329,14 +341,16 @@ public enum PythonIndexer {
             }
             let lead = tokens[0]
             let pendingDecorators = decorators
+            let decoratorSites = pendingDecoratorSites
+            pendingDecoratorSites = []
 
             switch (lead.kind, lead.text) {
             case (.keyword, "def"):
                 decorators = []
-                processFunction(tokens, isAsync: isAsync, decorators: pendingDecorators)
+                processFunction(tokens, isAsync: isAsync, decorators: pendingDecorators, decoratorSites: decoratorSites)
             case (.keyword, "class"):
                 decorators = []
-                processClass(tokens, decorators: pendingDecorators)
+                processClass(tokens, decorators: pendingDecorators, decoratorSites: decoratorSites)
             default:
                 decorators = []
                 processSimpleOrCompound(tokens)
@@ -394,7 +408,9 @@ public enum PythonIndexer {
 
         // MARK: Definitions
 
-        mutating func processFunction(_ tokens: [PythonToken], isAsync: Bool, decorators: [Decorator]) {
+        mutating func processFunction(
+            _ tokens: [PythonToken], isAsync: Bool, decorators: [Decorator], decoratorSites: [Int] = []
+        ) {
             guard tokens.count > 1, tokens[1].kind == .identifier else { return }
             let nameToken = tokens[1]
             let parent = scope
@@ -440,6 +456,7 @@ public enum PythonIndexer {
                     documentation: nil, conformances: [], modifiers: modifiers
                 ))
                 declarationIndex = declarations.count - 1
+                for site in decoratorSites { callSites[site].decorates = qualified }
             }
 
             // Parameters' defaults and annotations are evaluated where the function is defined.
@@ -502,7 +519,7 @@ public enum PythonIndexer {
             }
         }
 
-        mutating func processClass(_ tokens: [PythonToken], decorators: [Decorator]) {
+        mutating func processClass(_ tokens: [PythonToken], decorators: [Decorator], decoratorSites: [Int] = []) {
             guard tokens.count > 1, tokens[1].kind == .identifier else { return }
             let nameToken = tokens[1]
             let qualified = qualify(nameToken.text)
@@ -553,6 +570,7 @@ public enum PythonIndexer {
                 documentation: nil, conformances: bases, modifiers: decorators.map(\.text)
             ))
             let index = declarations.count - 1
+            for site in decoratorSites { callSites[site].decorates = qualified }
             var newScope = Scope(kind: .class, name: nameToken.text, qualified: qualified, headerIndent: lineIndent(of: tokens))
             newScope.declarationIndex = index
             newScope.isEnum = isEnum
@@ -847,7 +865,7 @@ public enum PythonIndexer {
                 let valueTokens = equalsIndexes.first.map { Array(tokens[min($0 + 1, tokens.count)...]) } ?? []
                 bindTarget(
                     target, kind: .variable, annotation: annotation,
-                    hint: annotationHint(annotation) ?? callTarget(valueTokens)
+                    hint: annotationHint(annotation) ?? callTarget(valueTokens), constant: stringValue(of: valueTokens)
                 )
                 return
             }
@@ -862,7 +880,7 @@ public enum PythonIndexer {
             for t in 0..<(boundaries.count - 1) {
                 let target = Array(tokens[(boundaries[t] + 1)..<boundaries[t + 1]])
                 handleAllAssignment(target: target, value: value)
-                bindTarget(target, kind: .variable, hint: callTarget(value))
+                bindTarget(target, kind: .variable, hint: callTarget(value), constant: stringValue(of: value))
             }
         }
 
@@ -883,7 +901,8 @@ public enum PythonIndexer {
 
         /// Binds the names an assignment-like target introduces, and reads the rest of it.
         mutating func bindTarget(
-            _ target: [PythonToken], kind: PythonBinding.Kind, annotation: [PythonToken]? = nil, hint: String? = nil
+            _ target: [PythonToken], kind: PythonBinding.Kind, annotation: [PythonToken]? = nil, hint: String? = nil,
+            constant: String? = nil
         ) {
             var tokens = target
             while let head = tokens.first, isPunct(head, "*") { tokens.removeFirst() }
@@ -902,6 +921,11 @@ public enum PythonIndexer {
 
             if tokens.count == 1, tokens[0].kind == .identifier {
                 bindName(tokens[0], kind: kind, annotation: annotation)
+                if let constant, scope.kind != .function, stringConstants.count < 500 {
+                    stringConstants.append(PythonStringConstant(
+                        scope: scope.qualified, name: tokens[0].text, value: constant, range: range(of: tokens[0])
+                    ))
+                }
                 if let hint {
                     valueHints.append(PythonValueHint(
                         scope: scope.qualified, name: tokens[0].text, typeName: hint, range: range(of: tokens[0])
@@ -971,7 +995,7 @@ public enum PythonIndexer {
 
         // MARK: Expression references
 
-        mutating func scanExpression(_ tokens: [PythonToken], override: ReferenceKind? = nil) {
+        mutating func scanExpression(_ tokens: [PythonToken], override: ReferenceKind? = nil, decorator: Bool = false) {
             guard !tokens.isEmpty else { return }
             var skip = Set<Int>()
             var matches = [Int?](repeating: nil, count: tokens.count)
@@ -1075,6 +1099,73 @@ public enum PythonIndexer {
                 guard !skip.contains(i), token.kind == .identifier else { continue }
                 references.append(reference(for: tokens, at: i, override: override))
             }
+            recordCallSites(tokens, closes: matches)
+        }
+
+        /// Records each call that passes a plain string, with the string and name arguments it passes.
+        mutating func recordCallSites(_ tokens: [PythonToken], closes: [Int?]) {
+            for (i, token) in tokens.enumerated() where token.kind == .identifier {
+                guard i + 1 < tokens.count, isPunct(tokens[i + 1], "("), let close = closes[i + 1] else { continue }
+                var arguments: [PythonCallArgument] = []
+                for (position, part) in splitCommas(tokens, from: i + 2, to: close).enumerated() {
+                    if let argument = callArgument(part, at: position) { arguments.append(argument) }
+                }
+                guard arguments.contains(where: { $0.kind != .name }) else { continue }
+                let ref = reference(for: tokens, at: i, override: nil)
+                let callee = ref.qualifier.flatMap { $0 == PythonIndexer.unknownReceiver ? nil : $0 }
+                    .map { "\($0).\(token.text)" } ?? token.text
+                callSites.append(PythonCallSite(
+                    callee: callee, calleeRange: range(of: token), scope: scope.qualified, arguments: arguments
+                ))
+            }
+        }
+
+        func callArgument(_ part: [PythonToken], at position: Int) -> PythonCallArgument? {
+            var tokens = part
+            var label: String?
+            if tokens.count > 2, tokens[0].kind == .identifier, isPunct(tokens[1], "=") {
+                label = tokens[0].text
+                tokens.removeFirst(2)
+            }
+            guard let first = tokens.first, let last = tokens.last else { return nil }
+
+            if tokens.allSatisfy({ $0.kind == .string && !$0.isInterpolated }) {
+                let value = tokens.map { cleanedLiteral($0.text) }.joined()
+                let whole = SourceRange(offset: first.offset, length: last.offset + last.length - first.offset, line: first.line, column: first.column)
+                return PythonCallArgument(index: position, label: label, kind: .string, value: value, range: whole)
+            }
+            if (isPunct(first, "[") && isPunct(last, "]") || isPunct(first, "(") && isPunct(last, ")")),
+               matchingClose(tokens, from: 0) == tokens.count - 1 {
+                let items = splitCommas(tokens, from: 1, to: tokens.count - 1)
+                guard !items.isEmpty, items.allSatisfy({ $0.count == 1 && $0[0].kind == .string && !$0[0].isInterpolated }) else { return nil }
+                let whole = SourceRange(offset: first.offset, length: last.offset + last.length - first.offset, line: first.line, column: first.column)
+                return PythonCallArgument(
+                    index: position, label: label, kind: .stringList,
+                    value: items.map { cleanedLiteral($0[0].text) }.joined(separator: ","), range: whole
+                )
+            }
+
+            // A dotted name, possibly called: `views.orders` or `OrderView.as_view()`.
+            var names: [PythonToken] = []
+            var cursor = 0
+            while cursor < tokens.count {
+                guard isNameLike(tokens[cursor]) || tokens[cursor].kind == .identifier else { break }
+                names.append(tokens[cursor])
+                if cursor + 2 < tokens.count, isPunct(tokens[cursor + 1], "."), isNameLike(tokens[cursor + 2]) || tokens[cursor + 2].kind == .identifier {
+                    cursor += 2
+                } else {
+                    cursor += 1
+                    break
+                }
+            }
+            guard !names.isEmpty else { return nil }
+            if cursor < tokens.count {
+                guard isPunct(tokens[cursor], "("), matchingClose(tokens, from: cursor) == tokens.count - 1 else { return nil }
+            }
+            return PythonCallArgument(
+                index: position, label: label, kind: .name, value: names.map(\.text).joined(separator: "."),
+                range: range(of: names[names.count - 1]), segments: names.map { range(of: $0) }
+            )
         }
 
         func reference(for tokens: [PythonToken], at i: Int, override: ReferenceKind?) -> SymbolReference {
@@ -1111,6 +1202,12 @@ public enum PythonIndexer {
                 name: token.text, filePath: path, range: range(of: token), enclosingSymbol: enclosingName,
                 kind: kind, qualifier: qualifier
             )
+        }
+
+        /// The text of a value that is nothing but plain string literals.
+        func stringValue(of tokens: [PythonToken]) -> String? {
+            guard !tokens.isEmpty, tokens.allSatisfy({ $0.kind == .string && !$0.isInterpolated }) else { return nil }
+            return tokens.map { cleanedLiteral($0.text) }.joined()
         }
 
         /// `Name(...)` or `a.b.Name(...)` and nothing else: the dotted callee, which may be a class.
