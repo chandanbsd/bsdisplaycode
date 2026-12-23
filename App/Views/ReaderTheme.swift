@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ReaderIntelligence
 
 enum ThemeChoice: String, CaseIterable, Identifiable {
     case system, light, darkPlus, monokai
@@ -17,11 +18,19 @@ enum ThemeChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    var interfaceStyle: UIUserInterfaceStyle {
+    private var interfaceStyle: UIUserInterfaceStyle {
         switch self {
         case .system: .unspecified
         case .light: .light
         case .darkPlus, .monokai: .dark
+        }
+    }
+
+    /// Sets the appearance on the windows, so sheets and popovers follow and System can take over again.
+    @MainActor
+    func applyToWindows() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = interfaceStyle }
         }
     }
 
@@ -35,7 +44,7 @@ enum ThemeChoice: String, CaseIterable, Identifiable {
     }
 }
 
-// The values come from baseline/design-system.
+/// The colors of a code page. The values come from `baseline/design-system`.
 struct CodeTheme: Equatable {
     let background: UInt32
     let text: UInt32
@@ -73,18 +82,18 @@ struct CodeTheme: Equatable {
         italicTypes: true
     )
 
-    func color(for kind: String) -> UIColor {
-        let value = switch kind {
-        case "keyword": keyword
-        case "controlKeyword": controlKeyword
-        case "directive": directive
-        case "string": string
-        case "number": number
-        case "comment": comment
-        case "type": type
-        case "method": method
-        case "identifier": identifier
-        default: text
+    func color(for role: SyntaxRole) -> UIColor {
+        let value = switch role {
+        case .keyword: keyword
+        case .controlKeyword: controlKeyword
+        case .directive: directive
+        case .string: string
+        case .number: number
+        case .comment: comment
+        case .type: type
+        case .method: method
+        case .identifier: identifier
+        case .text: text
         }
         return UIColor(rgb: value)
     }

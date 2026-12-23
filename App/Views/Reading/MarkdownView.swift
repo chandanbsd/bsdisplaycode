@@ -1,47 +1,11 @@
 import SwiftUI
 import WebKit
 
-struct MarkdownDocument: Sendable {
-    let html: String
-    let anchors: Set<String>
-
-    init(html: String) {
-        // cmark emits headings without IDs. Assign anchors to its rendered headings.
-        let headings = #/<h([1-6])>((?s:.*?))<\/h\1>/#
-        let letters = CharacterSet.alphanumerics.union(.nonBaseCharacters)
-        var rendered = ""
-        var used: Set<String> = []
-        var start = html.startIndex
-        for match in html.matches(of: headings) {
-            let text = match.2.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "&(?:amp|quot|lt|gt|#39);", with: "", options: .regularExpression)
-                .lowercased()
-            let slug = String(text.unicodeScalars.compactMap { scalar -> Character? in
-                if CharacterSet.whitespacesAndNewlines.contains(scalar) { return "-" }
-                guard letters.contains(scalar) || scalar == "-" || scalar == "_" else { return nil }
-                return Character(String(scalar))
-            })
-            rendered += html[start..<match.range.lowerBound]
-            if slug.isEmpty {
-                rendered += match.0
-            } else {
-                var anchor = slug
-                var suffix = 1
-                while !used.insert(anchor).inserted {
-                    anchor = "\(slug)-\(suffix)"
-                    suffix += 1
-                }
-                rendered += "<h\(match.1) id=\"\(anchor)\">\(match.2)</h\(match.1)>"
-            }
-            start = match.range.upperBound
-        }
-        rendered += html[start...]
-        self.html = rendered
-        self.anchors = used
-    }
-}
-
+/// Rendered Markdown in a web view that runs none of the document's own scripts and loads nothing from the network.
 struct MarkdownView: UIViewRepresentable {
+    /// Marks links to other files of the workspace.
+    static let documentScheme = "reader-doc"
+
     let pane: ReadingPane
     let routesLocalLinks: Bool
     let onLink: (URL) -> Void
@@ -58,7 +22,8 @@ struct MarkdownView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let userContent = configuration.userContentController
-        userContent.add(context.coordinator, contentWorld: .defaultClient, name: "readingPosition")
+        // The handler is held weakly, because the web view would otherwise keep its own coordinator alive.
+        userContent.add(WeakMessageHandler(context.coordinator), contentWorld: .defaultClient, name: "readingPosition")
         userContent.addUserScript(WKUserScript(
             source: Self.positionScript, injectionTime: .atDocumentEnd,
             forMainFrameOnly: true, in: .defaultClient
@@ -81,13 +46,17 @@ struct MarkdownView: UIViewRepresentable {
         coordinator.textSize = textSize
 
         let fontSize = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: view.traitCollection)
-        let html = page.markdown?.html ?? "<p>This Markdown document could not be rendered.</p>"
         var base = URLComponents()
-        base.scheme = "reader-doc"
+        base.scheme = Self.documentScheme
         base.host = "source"
-        base.path = "/" + page.location.file.path
+        base.path = "/" + page.file.path
         coordinator.document = base.url
-        coordinator.navigation = view.loadHTMLString("""
+        let html = page.markdown?.html ?? "<p>This Markdown document could not be rendered.</p>"
+        coordinator.navigation = view.loadHTMLString(Self.document(html, fontSize: fontSize), baseURL: base.url)
+    }
+
+    private static func document(_ html: String, fontSize: CGFloat) -> String {
+        """
         <!doctype html>
         <html lang="en">
         <head>
@@ -113,7 +82,7 @@ struct MarkdownView: UIViewRepresentable {
         </head>
         <body><article>\(html)</article></body>
         </html>
-        """, baseURL: base.url)
+        """
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -132,8 +101,8 @@ struct MarkdownView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard navigation === self.navigation else { return }
-            let bookmark: Any = pane.position.markdown as Any? ?? NSNull()
-            let fragment: Any = pane.page.location.fragment as Any? ?? NSNull()
+            let bookmark: Any = pane.position.markdown?.scriptValue ?? NSNull()
+            let fragment: Any = pane.page.location.fragment ?? NSNull()
             webView.callAsyncJavaScript(
                 "readerRestore(bookmark, fragment)", arguments: ["bookmark": bookmark, "fragment": fragment],
                 in: nil, in: .defaultClient, completionHandler: nil
@@ -141,30 +110,35 @@ struct MarkdownView: UIViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            if let bookmark = message.body as? [String: Any] {
-                pane.position.markdown = bookmark
-            }
+            if let bookmark = MarkdownBookmark(message: message.body) { pane.position.markdown = bookmark }
         }
 
+        /// Lets the page show itself and nothing else. A link that was tapped goes to the reader, except one to a
+        /// heading of this document, which the page scrolls to on its own.
         func webView(
-            _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-        ) {
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel)
-                return
+            _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard let url = navigationAction.request.url else { return .cancel }
+            guard navigationAction.navigationType == .linkActivated else {
+                return url.scheme == MarkdownView.documentScheme || url.absoluteString == "about:blank" ? .allow : .cancel
             }
-            if navigationAction.navigationType == .linkActivated {
-                if !routesLocalLinks, url.scheme == "reader-doc", url.host == document?.host,
-                   url.path == document?.path, url.fragment != nil {
-                    decisionHandler(.allow)
-                    return
-                }
-                onLink(url)
-                decisionHandler(.cancel)
-            } else {
-                decisionHandler(url.scheme == "reader-doc" || url.absoluteString == "about:blank" ? .allow : .cancel)
-            }
+            let isInDocument = url.fragment() != nil && url.scheme == MarkdownView.documentScheme
+                && url.host() == document?.host() && url.path() == document?.path()
+            if isInDocument, !routesLocalLinks { return .allow }
+            onLink(url)
+            return .cancel
+        }
+    }
+
+    private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+        private weak var handler: (any WKScriptMessageHandler)?
+
+        init(_ handler: any WKScriptMessageHandler) {
+            self.handler = handler
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            handler?.userContentController(controller, didReceive: message)
         }
     }
 

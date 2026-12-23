@@ -5,11 +5,11 @@ import ReaderIntelligence
 /// Visual preview and structured inspector for Apple resource and property-list files.
 /// Always read-only and safe; falls back cleanly to Source view when binary media is unavailable.
 struct ResourcePreviewView: View {
-    let pane: ReadingPane
+    let file: SourceFile
+    let source: String
     let workspace: SourceWorkspace
     @State private var searchText = ""
 
-    private var file: SourceFile { pane.page.location.file }
     private var language: LanguageID? { file.language?.id }
 
     var body: some View {
@@ -35,7 +35,7 @@ struct ResourcePreviewView: View {
 
     @ViewBuilder
     private var assetCatalogPreview: some View {
-        let data = Data(pane.page.source.utf8)
+        let data = Data(source.utf8)
         let info = AppleProjectParsers.parseAssetCatalogContents(data, filePath: file.path)
         let contents = workspace.url(of: file)
 
@@ -104,7 +104,7 @@ struct ResourcePreviewView: View {
 
     @ViewBuilder
     private var stringCatalogPreview: some View {
-        let entries = AppleProjectParsers.parseStringCatalog(Data(pane.page.source.utf8))
+        let entries = AppleProjectParsers.parseStringCatalog(Data(source.utf8))
         let filtered = filterLocalizations(entries)
         localizationList(entries: filtered, totalCount: entries.count)
     }
@@ -112,7 +112,7 @@ struct ResourcePreviewView: View {
     @ViewBuilder
     private var legacyStringsPreview: some View {
         let locale = (file.folder as NSString).lastPathComponent.replacingOccurrences(of: ".lproj", with: "")
-        let entries = AppleProjectParsers.parseLegacyStrings(pane.page.source, locale: locale.isEmpty ? "base" : locale)
+        let entries = AppleProjectParsers.parseLegacyStrings(source, locale: locale.isEmpty ? "base" : locale)
         let filtered = filterLocalizations(entries)
         localizationList(entries: filtered, totalCount: entries.count)
     }
@@ -156,7 +156,7 @@ struct ResourcePreviewView: View {
 
     @ViewBuilder
     private var plistPreview: some View {
-        let data = Data(pane.page.source.utf8)
+        let data = Data(source.utf8)
         let parsed = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)
         List {
             if let dict = parsed as? [String: Any] {
