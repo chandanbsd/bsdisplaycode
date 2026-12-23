@@ -17,11 +17,14 @@ public struct PythonImport: Hashable, Codable, Sendable {
     public let range: SourceRange
     /// Qualified name of the function or class the statement is in. Empty for module level.
     public let scope: String
+    /// Where the imported member's own name sits in `from m import member as alias`.
+    public let memberRange: SourceRange?
 
     public init(
         localName: String?, module: String, level: Int = 0, member: String? = nil, isStar: Bool = false,
-        bindsTopLevelOnly: Bool = false, range: SourceRange, scope: String = ""
+        bindsTopLevelOnly: Bool = false, range: SourceRange, scope: String = "", memberRange: SourceRange? = nil
     ) {
+        self.memberRange = memberRange
         self.localName = localName
         self.module = module
         self.level = level
@@ -77,6 +80,26 @@ public struct PythonBinding: Hashable, Codable, Sendable {
     }
 }
 
+/// What a name is known to hold, from an annotation or from `name = Callee(...)`. The resolver uses it to
+/// follow `app.route` or `self.service.run` to a class's members. It is a hint, not type inference: a
+/// callee that is not a class in the workspace or a dependency leaves the receiver unknown.
+public struct PythonValueHint: Hashable, Codable, Sendable {
+    /// Qualified name of the scope the name is bound in: empty for module level, a class name for class
+    /// variables and instance attributes, a function name for locals and parameters.
+    public let scope: String
+    public let name: String
+    /// A dotted name that should resolve to a class, such as `Flask` or `models.Model`.
+    public let typeName: String
+    public let range: SourceRange
+
+    public init(scope: String, name: String, typeName: String, range: SourceRange) {
+        self.scope = scope
+        self.name = name
+        self.typeName = typeName
+        self.range = range
+    }
+}
+
 /// Facts about one Python file that the shared `FileIndexSnapshot` fields cannot carry.
 public struct PythonFileFacts: Hashable, Codable, Sendable {
     public let imports: [PythonImport]
@@ -84,14 +107,31 @@ public struct PythonFileFacts: Hashable, Codable, Sendable {
     /// The string items of a module-level `__all__` list or tuple, or `nil` when there is none.
     public let allNames: [String]?
     public let moduleDocumentation: String?
+    public let valueHints: [PythonValueHint]
 
     public init(
         imports: [PythonImport] = [], bindings: [PythonBinding] = [], allNames: [String]? = nil,
-        moduleDocumentation: String? = nil
+        moduleDocumentation: String? = nil, valueHints: [PythonValueHint] = []
     ) {
+        self.valueHints = valueHints
         self.imports = imports
         self.bindings = bindings
         self.allNames = allNames
         self.moduleDocumentation = moduleDocumentation
+    }
+}
+
+extension PythonFileFacts {
+    private enum CodingKeys: String, CodingKey {
+        case imports, bindings, allNames, moduleDocumentation, valueHints
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.imports = try c.decode([PythonImport].self, forKey: .imports)
+        self.bindings = try c.decode([PythonBinding].self, forKey: .bindings)
+        self.allNames = try c.decodeIfPresent([String].self, forKey: .allNames)
+        self.moduleDocumentation = try c.decodeIfPresent(String.self, forKey: .moduleDocumentation)
+        self.valueHints = try c.decodeIfPresent([PythonValueHint].self, forKey: .valueHints) ?? []
     }
 }

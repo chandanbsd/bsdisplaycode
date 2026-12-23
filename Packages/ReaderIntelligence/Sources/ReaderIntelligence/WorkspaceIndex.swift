@@ -26,6 +26,8 @@ public actor WorkspaceIndex {
     private var declarationsByName: [String: [SymbolDeclaration]] = [:]
     private var referencesByName: [String: [SymbolReference]] = [:]
     private var conformersByTypeName: [String: [SymbolDeclaration]] = [:]
+    private var pythonPaths: Set<String> = []
+    private var pythonRoots: [String] = ["", "src", "lib"]
 
     private var visibility = JavaVisibility([], sources: [:])
 
@@ -70,6 +72,7 @@ public actor WorkspaceIndex {
             accessOrder.removeAll { $0 == snapshot.filePath }
         }
         filesByPath[snapshot.filePath] = snapshot
+        if snapshot.language == .python { pythonPaths.insert(snapshot.filePath) }
         addToInvertedIndexes(snapshot)
         accessOrder.append(snapshot.filePath)
         evictIfNeeded()
@@ -77,6 +80,7 @@ public actor WorkspaceIndex {
 
     public func removeFile(at path: String) {
         guard let existing = filesByPath.removeValue(forKey: path) else { return }
+        pythonPaths.remove(path)
         removeFromInvertedIndexes(existing)
         accessOrder.removeAll { $0 == path }
     }
@@ -225,7 +229,8 @@ public actor WorkspaceIndex {
     }
 
     public func findReferences(to declaration: SymbolDeclaration) -> [NavigationTarget] {
-        findReferences(named: declaration.name).filter { target in
+        if declaration.language == .python { return pythonReferences(to: declaration) }
+        return findReferences(named: declaration.name).filter { target in
             guard let file = filesByPath[target.filePath] else { return false }
             if declaration.language != .java { return file.language != .java }
             guard let ref = reference(at: target.offset, in: target.filePath), ref.kind != .resourceLiteral else { return false }
@@ -296,6 +301,134 @@ public actor WorkspaceIndex {
         )
     }
 
+    /// Directories that are import roots for Python modules, relative to the workspace root.
+    public func setPythonImportRoots(_ roots: [String]) {
+        pythonRoots = roots.isEmpty ? [""] : roots
+    }
+
+    private func pythonResolver() -> PythonResolver {
+        PythonResolver(files: filesByPath, pythonPaths: pythonPaths, roots: pythonRoots)
+    }
+
+    /// Resolves the reference at `utf16Offset`. Python goes through import- and scope-aware resolution.
+    /// Other languages use the name-based resolver.
+    public func resolveReference(at utf16Offset: Int, in filePath: String) -> ReferenceResolution? {
+        guard let snapshot = filesByPath[filePath], let reference = reference(at: utf16Offset, in: filePath) else { return nil }
+        return resolve(reference, in: snapshot, offset: utf16Offset)
+    }
+
+    private func resolve(_ reference: SymbolReference, in snapshot: FileIndexSnapshot, offset: Int? = nil) -> ReferenceResolution {
+        if snapshot.language == .python {
+            return pythonResolver().resolve(reference, in: snapshot)
+        }
+        return ReferenceResolution(outcome: resolveDefinition(
+            symbolName: reference.name, fromFile: snapshot.filePath,
+            enclosingSymbol: reference.enclosingSymbol, qualifier: reference.qualifier, offset: offset
+        ))
+    }
+
+    /// References that resolve to `declaration`. For Python this is exact: a same-named member of another
+    /// class, or a local variable that shadows the name, is not a reference to it.
+    private func pythonReferences(to declaration: SymbolDeclaration) -> [NavigationTarget] {
+        let resolver = pythonResolver()
+        var matches: [SymbolReference] = []
+        for ref in referencesByName[declaration.name] ?? [] {
+            guard let snapshot = filesByPath[ref.filePath], snapshot.language == .python else { continue }
+            let resolution = resolver.resolve(ref, in: snapshot)
+            let hit: Bool
+            switch resolution.outcome {
+            case .resolved(let target): hit = target.id == declaration.id
+            case .ambiguous(let targets, _): hit = targets.contains { $0.id == declaration.id }
+            case .unresolved: hit = false
+            }
+            if hit { matches.append(ref) }
+        }
+        return referenceTargets(matches)
+    }
+
+    private func pythonTypeHierarchy(for declaration: SymbolDeclaration) -> TypeHierarchy {
+        let resolver = pythonResolver()
+        let supertypes = resolver.linearize(declaration).classes.dropFirst().map { resolver.target(for: $0) }
+        var subtypes: [SymbolDeclaration] = []
+        for candidate in conformersByTypeName[declaration.name] ?? [] where candidate.language == .python && candidate.id != declaration.id {
+            // `conformersByTypeName` is keyed by a base's last name component. Confirm the base resolves here.
+            let ancestors = resolver.linearize(candidate).classes.dropFirst()
+            if ancestors.contains(where: { $0.id == declaration.id }) { subtypes.append(candidate) }
+        }
+        return TypeHierarchy(
+            symbol: declaration,
+            supertypes: Array(supertypes),
+            subtypes: subtypes.sorted(by: symbolOrder).map { resolver.target(for: $0) }
+        )
+    }
+
+    private func pythonCallHierarchy(for declaration: SymbolDeclaration) -> CallHierarchy {
+        let resolver = pythonResolver()
+        // A call to a class constructs it, so the class's `__init__` is what runs.
+        func calledDeclarations(_ ref: SymbolReference, in snapshot: FileIndexSnapshot) -> [SymbolDeclaration] {
+            let resolution = resolver.resolve(ref, in: snapshot)
+            // Only an established destination makes a call edge. A list of possible matches does not.
+            guard case .resolved(let resolvedTarget) = resolution.outcome else { return [] }
+            return [resolvedTarget.id].compactMap { id in
+                guard let declaration = filesByPath.values.lazy.compactMap({ $0.declarations.first { $0.id == id } }).first
+                else { return nil }
+                if [.class, .struct, .enum].contains(declaration.kind),
+                   let initializer = filesByPath[declaration.filePath]?.declarations.first(where: {
+                       $0.kind == .initializer && $0.enclosingSymbol == declaration.qualifiedName
+                   }) { return initializer }
+                return declaration
+            }
+        }
+
+        var callers: [SymbolReference] = []
+        let names = Set([declaration.name] + (declaration.kind == .initializer
+            ? [declaration.enclosingSymbol.map { String($0.split(separator: ".").last ?? "") } ?? ""] : []))
+        for name in names {
+            for ref in referencesByName[name] ?? [] where ref.kind == .call {
+                guard let snapshot = filesByPath[ref.filePath], snapshot.language == .python else { continue }
+                if calledDeclarations(ref, in: snapshot).contains(where: { $0.id == declaration.id }) { callers.append(ref) }
+            }
+        }
+        let callerTargets = callers
+            .sorted { $0.filePath == $1.filePath ? $0.range.offset < $1.range.offset : $0.filePath < $1.filePath }
+            .map { ref in
+                NavigationTarget(
+                    id: "caller:\(ref.filePath):\(ref.range.offset):\(ref.name)",
+                    title: ref.enclosingSymbol ?? ref.filePath, subtitle: "\(ref.filePath):\(ref.range.line)",
+                    filePath: ref.filePath, offset: ref.range.offset, line: ref.range.line,
+                    symbolKind: .function, destinationKind: .workspaceSource
+                )
+            }
+
+        var callees: [NavigationTarget] = []
+        if let snapshot = filesByPath[declaration.filePath] {
+            var seen = Set<String>()
+            for call in snapshot.references where call.kind == .call && call.enclosingSymbol == declaration.qualifiedName {
+                let resolved = calledDeclarations(call, in: snapshot)
+                guard resolved.count == 1, let callee = resolved.first, seen.insert(callee.id).inserted else { continue }
+                callees.append(resolver.target(for: callee))
+            }
+        }
+        return CallHierarchy(symbol: declaration, callers: callerTargets, callees: callees)
+    }
+
+    private func referenceTargets(_ refs: [SymbolReference]) -> [NavigationTarget] {
+        refs.sorted {
+            if $0.filePath != $1.filePath {
+                return $0.filePath.localizedStandardCompare($1.filePath) == .orderedAscending
+            }
+            return $0.range.offset < $1.range.offset
+        }.map { ref in
+            let context = ref.enclosingSymbol.map { "\($0) · \(ref.filePath):\(ref.range.line)" }
+                ?? "\(ref.filePath):\(ref.range.line)"
+            return NavigationTarget(
+                id: "ref:\(ref.filePath):\(ref.range.offset):\(ref.name)", title: ref.name, subtitle: context,
+                filePath: ref.filePath, offset: ref.range.offset, line: ref.range.line,
+                symbolKind: .other, destinationKind: .workspaceSource
+            )
+        }
+    }
+
     public func findReferences(named symbolName: String) -> [NavigationTarget] {
         guard let refs = referencesByName[symbolName] else { return [] }
         return refs.sorted {
@@ -320,6 +453,7 @@ public actor WorkspaceIndex {
     }
 
     public func typeHierarchy(for declaration: SymbolDeclaration) -> TypeHierarchy {
+        if declaration.language == .python { return pythonTypeHierarchy(for: declaration) }
         func inherits(_ type: SymbolDeclaration, _ base: SymbolDeclaration) -> Bool {
             guard type.language == .java else { return base.language != .java }
             guard let file = filesByPath[type.filePath] else { return false }
@@ -357,6 +491,7 @@ public actor WorkspaceIndex {
     }
 
     public func callHierarchy(for declaration: SymbolDeclaration) -> CallHierarchy {
+        if declaration.language == .python { return pythonCallHierarchy(for: declaration) }
         let callers = (referencesByName[declaration.name] ?? [])
             .filter { callable(for: $0)?.id == declaration.id }
             .sorted { $0.filePath == $1.filePath ? $0.range.offset < $1.range.offset : $0.filePath < $1.filePath }
@@ -416,6 +551,7 @@ public actor WorkspaceIndex {
         declarationsByName.removeAll()
         referencesByName.removeAll()
         conformersByTypeName.removeAll()
+        pythonPaths.removeAll()
         for snapshot in payload.files {
             upsert(snapshot)
         }

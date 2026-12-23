@@ -70,6 +70,7 @@ public enum PythonIndexer {
         var references: [SymbolReference] = []
         var imports: [PythonImport] = []
         var bindings: [PythonBinding] = []
+        var valueHints: [PythonValueHint] = []
         var topLevelImports: [String] = []
         var declaredNames: Set<String> = []
         var instanceAttributes: [(qualified: String, declaration: PendingDeclaration)] = []
@@ -139,7 +140,8 @@ public enum PythonIndexer {
                 )
             }
             let facts = PythonFileFacts(
-                imports: imports, bindings: bindings, allNames: allNames, moduleDocumentation: moduleDocumentation
+                imports: imports, bindings: bindings, allNames: allNames, moduleDocumentation: moduleDocumentation,
+                valueHints: valueHints
             )
             return FileIndexSnapshot(
                 filePath: path, language: .python, contentHash: contentHash, declarations: declared,
@@ -456,7 +458,13 @@ public enum PythonIndexer {
                 if index < items.count, isPunct(items[index], ":") {
                     var end = index + 1
                     while end < items.count, !(isPunct(items[end], "=") && depthIsZero(items, upTo: end)) { end += 1 }
-                    scanExpression(Array(items[(index + 1)..<end]), override: .typeReference)
+                    let annotation = Array(items[(index + 1)..<end])
+                    scanExpression(annotation, override: .typeReference)
+                    if let hint = annotationHint(annotation) {
+                        valueHints.append(PythonValueHint(
+                            scope: qualified, name: nameTok.text, typeName: hint, range: range(of: nameTok)
+                        ))
+                    }
                     index = end
                 }
                 if index < items.count, isPunct(items[index], "=") {
@@ -712,7 +720,7 @@ public enum PythonIndexer {
                 let bound = alias ?? head
                 imports.append(PythonImport(
                     localName: bound.text, module: module, level: level, member: head.text,
-                    range: range(of: bound), scope: scope.qualified
+                    range: range(of: bound), scope: scope.qualified, memberRange: range(of: head)
                 ))
             }
         }
@@ -836,7 +844,11 @@ public enum PythonIndexer {
                     scanExpression(Array(tokens[(equals + 1)...]))
                     handleAllAssignment(target: target, value: Array(tokens[(equals + 1)...]))
                 }
-                bindTarget(target, kind: .variable, annotation: annotation)
+                let valueTokens = equalsIndexes.first.map { Array(tokens[min($0 + 1, tokens.count)...]) } ?? []
+                bindTarget(
+                    target, kind: .variable, annotation: annotation,
+                    hint: annotationHint(annotation) ?? callTarget(valueTokens)
+                )
                 return
             }
             guard !equalsIndexes.isEmpty else {
@@ -850,7 +862,7 @@ public enum PythonIndexer {
             for t in 0..<(boundaries.count - 1) {
                 let target = Array(tokens[(boundaries[t] + 1)..<boundaries[t + 1]])
                 handleAllAssignment(target: target, value: value)
-                bindTarget(target, kind: .variable)
+                bindTarget(target, kind: .variable, hint: callTarget(value))
             }
         }
 
@@ -871,7 +883,7 @@ public enum PythonIndexer {
 
         /// Binds the names an assignment-like target introduces, and reads the rest of it.
         mutating func bindTarget(
-            _ target: [PythonToken], kind: PythonBinding.Kind, annotation: [PythonToken]? = nil
+            _ target: [PythonToken], kind: PythonBinding.Kind, annotation: [PythonToken]? = nil, hint: String? = nil
         ) {
             var tokens = target
             while let head = tokens.first, isPunct(head, "*") { tokens.removeFirst() }
@@ -890,6 +902,11 @@ public enum PythonIndexer {
 
             if tokens.count == 1, tokens[0].kind == .identifier {
                 bindName(tokens[0], kind: kind, annotation: annotation)
+                if let hint {
+                    valueHints.append(PythonValueHint(
+                        scope: scope.qualified, name: tokens[0].text, typeName: hint, range: range(of: tokens[0])
+                    ))
+                }
                 return
             }
             // `self.attribute = value` declares an instance attribute on the enclosing class.
@@ -897,6 +914,11 @@ public enum PythonIndexer {
                isPunct(tokens[1], "."), tokens[2].kind == .identifier,
                let classScope = enclosingClassScope() {
                 declareInstanceAttribute(tokens[2], in: classScope, annotation: annotation)
+                if let hint {
+                    valueHints.append(PythonValueHint(
+                        scope: classScope.qualified, name: tokens[2].text, typeName: hint, range: range(of: tokens[2])
+                    ))
+                }
             }
             scanExpression(tokens)
         }
@@ -1089,6 +1111,37 @@ public enum PythonIndexer {
                 name: token.text, filePath: path, range: range(of: token), enclosingSymbol: enclosingName,
                 kind: kind, qualifier: qualifier
             )
+        }
+
+        /// `Name(...)` or `a.b.Name(...)` and nothing else: the dotted callee, which may be a class.
+        func callTarget(_ tokens: [PythonToken]) -> String? {
+            let name = dottedName(in: tokens)
+            guard !name.isEmpty else { return nil }
+            let consumed = name.split(separator: ".").count * 2 - 1
+            guard consumed < tokens.count, isPunct(tokens[consumed], "("),
+                  matchingClose(tokens, from: consumed) == tokens.count - 1 else { return nil }
+            return name
+        }
+
+        /// A dotted class name from an annotation: `Foo`, `"Foo"`, `Foo | None` or `Optional[Foo]`.
+        func annotationHint(_ tokens: [PythonToken]) -> String? {
+            guard !tokens.isEmpty else { return nil }
+            if tokens.count == 1, tokens[0].kind == .string, !tokens[0].isInterpolated {
+                let literal = cleanedLiteral(tokens[0].text)
+                return literal.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." } && !literal.isEmpty ? literal : nil
+            }
+            if tokens.contains(where: { isPunct($0, "|") }) {
+                let operands = tokens.split(whereSeparator: { isPunct($0, "|") }).map(Array.init)
+                    .filter { !($0.count == 1 && $0[0].text == "None") }
+                return operands.count == 1 ? annotationHint(operands[0]) : nil
+            }
+            if tokens.count >= 4, tokens[0].text == "Optional", isPunct(tokens[1], "["),
+               matchingClose(tokens, from: 1) == tokens.count - 1 {
+                return annotationHint(Array(tokens[2..<(tokens.count - 1)]))
+            }
+            let name = dottedName(in: tokens)
+            guard !name.isEmpty, name.split(separator: ".").count * 2 - 1 == tokens.count else { return nil }
+            return name
         }
 
         func isNameLike(_ token: PythonToken) -> Bool {
