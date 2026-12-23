@@ -138,7 +138,21 @@ public struct LanguageRegistry: Sendable {
         LanguageDescriptor(
             id: .java, displayName: "Java", kind: .source, fileExtensions: ["java"],
             capabilities: [.syntaxHighlighting, .fileOutline, .symbolSearch, .definition, .references,
-                           .typeHierarchy, .callHierarchy, .documentation, .frameworkConventions]
+                           .typeHierarchy, .callHierarchy, .documentation, .frameworkConventions,
+                           .projectDiscovery, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .maven, displayName: "Maven", kind: .project, exactFileNames: ["pom.xml"],
+            symbolImageName: "shippingbox", capabilities: [.projectDiscovery, .dependencyNavigation, .syntaxHighlighting]
+        ),
+        LanguageDescriptor(
+            id: .gradle, displayName: "Gradle", kind: .project, fileExtensions: ["gradle", "lockfile"],
+            exactFileNames: ["build.gradle.kts", "settings.gradle.kts", "libs.versions.toml", "gradle.properties"],
+            symbolImageName: "shippingbox", capabilities: [.projectDiscovery, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .javaResource, displayName: "Project resource", kind: .resource,
+            fileExtensions: ["properties", "yaml", "yml", "sql", "jsp", "ftl", "xhtml"]
         ),
 
         // Milestone 1: Swift and Apple ecosystem.
