@@ -63,3 +63,69 @@ struct JavaTests {
         else { Issue.record("Unknown method resolved"); return }
     }
 }
+
+extension JavaTests {
+    @Test func manifests() throws {
+        let projects = JavaProject.parse([
+            "pom.xml": """
+            <project><artifactId>sample</artifactId><modules><module>api</module></modules>
+            <properties><v>1.2</v></properties><dependencyManagement><dependencies>
+            <dependency><groupId>org.demo</groupId><artifactId>lib</artifactId><version>${v}</version></dependency>
+            </dependencies></dependencyManagement><dependencies><dependency><groupId>org.demo</groupId>
+            <artifactId>lib</artifactId></dependency></dependencies></project>
+            """,
+            "build.gradle.kts": "implementation(libs.demo.core)\nimplementation(project(\":shared\"))",
+            "gradle/libs.versions.toml": "v = \"2\"\ndemo-core = { module = \"org.demo:core\", version.ref = \"v\" }",
+            "gradle.lockfile": "org.demo:core:2.1=runtimeClasspath",
+        ])
+        let maven = try #require(projects.first { $0.name == "sample" })
+        #expect(maven.modules == ["api"])
+        #expect(maven.dependencies.last?.sourceURL?.absoluteString == "https://repo.maven.apache.org/maven2/org/demo/lib/1.2/lib-1.2-sources.jar")
+        let gradle = try #require(projects.first { $0.id == "build.gradle.kts" })
+        #expect(gradle.dependencies.first?.version == "2.1")
+        #expect(gradle.modules == ["shared"])
+        #expect(JavaDependency(module: "bad:../lib", version: "1", configuration: "").sourceURL == nil)
+        #expect(JavaDependency(module: "org.demo:lib", version: "1.+", configuration: "").sourceURL == nil)
+        #expect(JavaProject.parse(["pom.xml": "<!DOCTYPE x><project/>"]).first?.dependencies.isEmpty == true)
+    }
+}
+
+extension JavaTests {
+    @Test func offlineUpdate() async throws {
+        let index = WorkspaceIndex()
+        let first = snapshot("class A {}")
+        await index.upsert(first)
+        let cache = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        try await index.save(to: cache, workspaceKey: "demo", revision: "1")
+        let reopened = WorkspaceIndex()
+        #expect(await reopened.load(from: cache, expectedWorkspaceKey: "demo", expectedRevision: "1"))
+        #expect(await reopened.snapshot(for: "App.java") == first)
+        await reopened.upsert(snapshot("\nclass A {}"))
+        #expect(await reopened.searchSymbols(query: "A").map(\.range.line) == [2])
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JAVA_READER_FIXTURE"] != nil))
+    func realWorkspace() async throws {
+        let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["JAVA_READER_FIXTURE"]))
+        let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        let files = enumerator.compactMap { $0 as? URL }.filter { $0.pathExtension == "java" }
+        let index = WorkspaceIndex()
+        let started = Date()
+        var maxRead: TimeInterval = 0
+        for (i, file) in files.enumerated() {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            await index.upsert(snapshot(source, String(file.path.dropFirst(root.path.count + 1))))
+            if i.isMultiple(of: 100) {
+                let read = Date()
+                _ = provider.highlight(source: source, path: file.path)
+                maxRead = max(maxRead, Date().timeIntervalSince(read))
+            }
+        }
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        print("Java files \(files.count), elapsed \(Date().timeIntervalSince(started)), peak RSS \(usage.ru_maxrss), max sampled highlight \(maxRead)")
+        #expect(await index.indexedFileCount == files.count)
+        #expect(!files.isEmpty)
+    }
+}

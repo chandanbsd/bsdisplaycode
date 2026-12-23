@@ -27,6 +27,12 @@ public actor WorkspaceIndex {
     private var referencesByName: [String: [SymbolReference]] = [:]
     private var conformersByTypeName: [String: [SymbolDeclaration]] = [:]
 
+    private var visibility = JavaVisibility([], sources: [:])
+
+    public func setJavaProjects(_ projects: [JavaProject], sources: [String: String]) {
+        visibility = JavaVisibility(projects, sources: sources)
+    }
+
     public let maxCachedFiles: Int
 
     public init(maxCachedFiles: Int = 5_000) {
@@ -154,6 +160,7 @@ public actor WorkspaceIndex {
         func visible(_ decl: SymbolDeclaration) -> Bool {
             guard decl.language == .java else { return false }
             if decl.filePath == file.filePath { return true }
+            guard visibility.allows(decl.filePath, from: file.filePath) else { return false }
             if decl.modifiers.contains("private") { return false }
             if file.filePath.contains("/main/") && decl.filePath.contains("/test/") { return false }
             return decl.modifiers.contains("public") || filesByPath[decl.filePath]?.java?.package == java.package
@@ -412,6 +419,9 @@ public actor WorkspaceIndex {
     }
 
     private func target(for declaration: SymbolDeclaration) -> NavigationTarget {
+        if declaration.language == .java && declaration.filePath.hasPrefix("/") {
+            return NavigationTarget(declaration: declaration, destinationKind: .dependencySource)
+        }
         let kind: DestinationKind = declaration.filePath.hasSuffix(".swiftinterface") ? .interface : .workspaceSource
         return NavigationTarget(declaration: declaration, destinationKind: kind)
     }
