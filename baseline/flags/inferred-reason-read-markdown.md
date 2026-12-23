@@ -2,4 +2,4 @@
 kind: inferred-reason
 about: baseline/docs/course/04-read-markdown.md
 
-The [Markdown walkthrough](../docs/course/04-read-markdown.md#alternatives-and-why-this-one) infers that WebKit was chosen to display the structured HTML already emitted by cmark-gfm. Confirm the reason or supply the original rationale.
+The [Markdown chapter](../docs/course/04-read-markdown.md#alternatives-and-why-this-one) infers that a web view was chosen because cmark-gfm already produces HTML for tables, code blocks and task lists. Confirm the reason or give the original one.

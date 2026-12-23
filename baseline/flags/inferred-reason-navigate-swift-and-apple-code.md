@@ -1,5 +1,5 @@
-# Confirm why Swift and C-family indexing uses token-driven lexers
+# Confirm why Swift and C-family code is read as tokens
 kind: inferred-reason
 about: baseline/docs/course/09-navigate-swift-and-apple-code.md
 
-The [Swift and Apple walkthrough](../docs/course/09-navigate-swift-and-apple-code.md#alternatives-and-why-this-one) infers that zero-dependency token lexers and pure-data parsers were chosen instead of SourceKit or libclang to keep the iPad bundle self-contained, fast offline, and free of Apple SDK redistribution. Confirm the reason or supply the original rationale.
+The [Swift chapter](../docs/course/09-navigate-swift-and-apple-code.md#alternatives-and-why-this-one) infers that tokens were chosen over SourceKit or libclang so that the app is self-contained and works on a folder that was never built. Confirm the reason or give the original one.
