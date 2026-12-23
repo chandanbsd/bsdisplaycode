@@ -166,25 +166,24 @@ actor WorkspaceIntelligence {
     }
 
     func resolveWithContext(at offset: Int, in file: SourceFile) async -> (
-        outcome: NavigationOutcome, referenceName: String?, imports: [String]
+        outcome: NavigationOutcome, referenceName: String?, imports: [String], external: ExternalSymbolReference?
     ) {
         guard let snapshot = await index.snapshot(for: file.path),
               let ref = await index.reference(at: offset, in: file.path) else {
-            return (.unresolved(reason: "There is no indexed reference at this position."), nil, [])
+            return (.unresolved(reason: "There is no indexed reference at this position."), nil, [], nil)
         }
         if let call = snapshot.frameworkCalls.first(where: { $0.range.contains(utf16Offset: offset) }),
            let outcome = ruleEngine.resolveIfApplicable(
                callName: call.callName, argumentLabel: call.argumentLabel,
                literalValue: call.literalValue, language: snapshot.language, workspaceFiles: workspacePaths
            ) {
-            return (outcome, nil, snapshot.imports)
+            return (outcome, nil, snapshot.imports, nil)
         }
 
-        let outcome = await index.resolveDefinition(
-            symbolName: ref.name, fromFile: file.path,
-            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier, offset: offset
-        )
-        return (outcome, ref.name, snapshot.imports)
+        guard let resolution = await index.resolveReference(at: offset, in: file.path) else {
+            return (.unresolved(reason: "There is no indexed reference at this position."), nil, [], nil)
+        }
+        return (resolution.outcome, ref.name, snapshot.imports, resolution.external)
     }
 
     func outline(for filePath: String) async -> [OutlineNode] {
