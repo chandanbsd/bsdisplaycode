@@ -32,15 +32,17 @@ The machine-readable inventory in [`THIRD_PARTY_INVENTORY.json`](THIRD_PARTY_INV
 
 ## Downloaded, never bundled
 
-The Python reader fetches these by commit into an on-device cache the first time a reader follows a name into them. They are not committed to this repository and not copied into the app bundle. The reader marks each file it shows with the package, version and license.
+The app fetches these into an on-device cache when someone follows a name into them or asks for them. They are not committed to this repository and not copied into the app bundle. The header of each file names the library and version, and for Swift and Python also the license.
 
 | Component | Version | License | Source distribution | App Store distribution |
 | --- | --- | --- | --- | --- |
 | CPython standard library source (`3.8`–`3.15` series) | pinned per series in `PythonSourcePins.swift` | PSF-2.0 | Approved exception | Approved exception |
 | typeshed standard library stubs | pinned commit in `PythonSourcePins.swift` | Apache-2.0 | Approved | Approved |
+| Swift standard library, concurrency and swift-foundation source | release tag in `SwiftSourceCatalog.swift` | Apache-2.0 | Not redistributed | Not redistributed |
+| Java library source archives from Maven Central | the exact release a project declares | as the library declares, not shown in the app | Not redistributed | Not redistributed |
 | Python dependencies pinned by a project | the exact release the project pins | as the package declares | Not redistributed | Not redistributed |
 
-A dependency is downloaded from PyPI only at a version a lock file or an `==` pin names, is checked against the SHA-256 PyPI publishes, and only its Python files are unpacked. Its declared license is shown in the file header. Downloaded code is never executed.
+A Python dependency is downloaded from PyPI only at a version a lock file or an `==` pin names, is checked against the SHA-256 PyPI publishes, and only its Python files are unpacked. Its declared license is shown in the file header. Downloaded code is never executed.
 
 ## Exception note: PSF-2.0
 

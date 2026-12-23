@@ -232,7 +232,7 @@
         "algorithm": "git-commit",
         "value": "39b2f82717a69dde7212bc39b673b0f55c99e6a3"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -250,7 +250,7 @@
         "algorithm": "git-commit",
         "value": "0bbaf5de9744ae1acea3e2c9ad2257d1cc68e847"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -268,7 +268,7 @@
         "algorithm": "git-commit",
         "value": "acb4dc12b6df8615af7b43120ef601e04072f7d2"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -286,7 +286,7 @@
         "algorithm": "git-commit",
         "value": "26badd80b6dc7786cd8fb63c3608a31f04754219"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -304,7 +304,7 @@
         "algorithm": "git-commit",
         "value": "2c2462afc5d978d31f3d073001fc202d269917ff"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -322,7 +322,7 @@
         "algorithm": "git-commit",
         "value": "0d4bd512fc429e3d4eacdd113c975e161f21644d"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -340,7 +340,7 @@
         "algorithm": "git-commit",
         "value": "28de0e370c679378fe11ef1de8aecc6df1329e99"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -358,7 +358,7 @@
         "algorithm": "git-commit",
         "value": "3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved-exception",
         "appStoreDistribution": "approved-exception",
@@ -376,7 +376,7 @@
         "algorithm": "git-commit",
         "value": "93cacbfd349f35fd174b25d1d66d8829ee5dee12"
       },
-      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift",
       "distributionReview": {
         "sourceDistribution": "approved",
         "appStoreDistribution": "approved",
