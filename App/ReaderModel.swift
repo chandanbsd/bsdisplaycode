@@ -175,6 +175,10 @@ final class ReaderModel {
     private(set) var projectSummary = AppleProjectSummary()
     private(set) var detectedFrameworks: [FrameworkRulePack] = []
     private(set) var pythonSummary = PythonProjectSummary()
+    private(set) var pythonDownload = PythonDownloadState.idle
+    private let pythonSources = PythonExternalSources(
+        cacheDirectory: PythonSourceCache.directory(), transport: URLSessionPythonTransport()
+    )
     // This repository's answer to the decompiling waiver: nil until it has been asked.
     private(set) var decompiling: Bool?
     var waiver: DecompilingWaiver?
@@ -366,6 +370,18 @@ final class ReaderModel {
                         externalFallback = docs
                         return
                     }
+                    if source.language?.id == .python, let external = result.external {
+                        switch await pythonSources.locate(external, fromFile: source.path, summary: pythonSummary) {
+                        case .found(let location):
+                            destination = ReadingLocation(
+                                file: SourceFile(path: location.fileURL.path, external: ExternalCode(python: location)),
+                                offset: location.offset
+                            )
+                        case .unavailable(let unavailable):
+                            throw ReaderError.message(unavailable.reason)
+                        }
+                        break
+                    }
                     if source.language?.id == .swift, let symbolName = result.referenceName {
                         if let spec = SwiftExternalSources.upstreamSource(for: symbolName) {
                             do {
@@ -393,6 +409,17 @@ final class ReaderModel {
             }
             let next = try await reader.read(destination, in: workspace)
             showDestination(next, from: ReadingLocation(file: source, offset: offset))
+        }
+    }
+
+    /// Downloads every exactly pinned main dependency so its source reads offline.
+    func downloadPythonDependencies() {
+        guard pythonDownload != .running else { return }
+        pythonDownload = .running
+        let summary = pythonSummary
+        Task {
+            let failures = await pythonSources.prefetchPinnedDependencies(summary: summary)
+            pythonDownload = .finished(failures: failures)
         }
     }
 
@@ -574,6 +601,7 @@ final class ReaderModel {
         status = nil
         projectSummary = AppleProjectSummary()
         pythonSummary = PythonProjectSummary()
+        pythonDownload = .idle
         detectedFrameworks = []
         downloadPackages()
         startIndexing(opened)

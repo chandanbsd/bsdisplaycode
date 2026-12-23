@@ -36,11 +36,22 @@ struct PythonResolver {
     let pythonPaths: Set<String>
     /// Directories that act as import roots, relative to the workspace root. `""` is the workspace root.
     let roots: [String]
+    /// Whether a module that no root contains may be matched by a unique path suffix. Library trees turn
+    /// this off, since their files are loaded lazily and a suffix match could pick the wrong module.
+    let allowsSuffixMatch: Bool
+    /// Library trees load files on demand. In that mode a module, submodule or star-import target that is
+    /// not loaded yet is reported as `external`, so the loader knows what to fetch next.
+    let emitsLoadHints: Bool
 
-    init(files: [String: FileIndexSnapshot], pythonPaths: Set<String>, roots: [String] = ["", "src", "lib"]) {
+    init(
+        files: [String: FileIndexSnapshot], pythonPaths: Set<String>, roots: [String] = ["", "src", "lib"],
+        allowsSuffixMatch: Bool = true, emitsLoadHints: Bool = false
+    ) {
         self.files = files
         self.pythonPaths = pythonPaths
         self.roots = roots
+        self.allowsSuffixMatch = allowsSuffixMatch
+        self.emitsLoadHints = emitsLoadHints
     }
 
     // MARK: - Entities
@@ -222,6 +233,9 @@ struct PythonResolver {
         if found.isEmpty, (path as NSString).lastPathComponent.hasPrefix("__init__.") {
             let directory = (path as NSString).deletingLastPathComponent
             for candidate in modulePaths(inDirectory: directory, named: name) { found.append(.module(path: candidate)) }
+            if found.isEmpty, emitsLoadHints, let package = dottedName(forStem: directory), !package.isEmpty {
+                found.append(.external("\(package).\(name)"))
+            }
         }
         return unique(found)
     }
@@ -230,6 +244,10 @@ struct PythonResolver {
         guard depth < Self.maxDepth else { return [] }
         var found: [Entity] = []
         for module in moduleEntities(dotted: star.module, level: star.level, from: snapshot.filePath, absoluteFallback: true) {
+            if emitsLoadHints, case .external(let dotted) = module {
+                found.append(.external("\(dotted).\(name)"))
+                continue
+            }
             guard case .module(let path) = module, let target = files[path] else { continue }
             let exported = target.python?.allNames
             if let exported {
@@ -249,10 +267,14 @@ struct PythonResolver {
             for _ in 1..<level { base = (base as NSString).deletingLastPathComponent }
             if dotted.isEmpty {
                 let initPath = join(base, "__init__")
-                return modulePath(initPath).map { [.module(path: $0)] } ?? []
+                if let found = modulePath(initPath) { return [.module(path: found)] }
+                if absoluteFallback, let name = dottedName(forStem: base), !name.isEmpty { return [.external(name)] }
+                return []
             }
             let relative = join(base, dotted.replacingOccurrences(of: ".", with: "/"))
-            return pathsForModule(relative).map { Entity.module(path: $0) }
+            let found = pathsForModule(relative).map { Entity.module(path: $0) }
+            if found.isEmpty, absoluteFallback, let name = dottedName(forStem: relative) { return [.external(name)] }
+            return found
         }
         let relativePath = dotted.replacingOccurrences(of: ".", with: "/")
         for root in roots {
@@ -261,12 +283,45 @@ struct PythonResolver {
         }
         // No configured root contains the module. A module whose path ends with the dotted path and is
         // the only one with it is the only workspace file that can be meant.
-        let suffixHits = pythonPaths.filter { path in
+        let suffixHits = !allowsSuffixMatch ? [] : pythonPaths.filter { path in
             let stem = Self.moduleStem(path)
             return stem == relativePath || stem.hasSuffix("/" + relativePath)
         }
         if !suffixHits.isEmpty { return suffixHits.sorted().map { Entity.module(path: $0) } }
         return absoluteFallback ? [.external(dotted)] : []
+    }
+
+    /// The dotted module name for a path without extension, relative to the import root that contains it.
+    func dottedName(forStem stem: String) -> String? {
+        for root in roots.sorted(by: { $0.count > $1.count }) {
+            if root.isEmpty { return stem.replacingOccurrences(of: "/", with: ".") }
+            if stem == root { return "" }
+            if stem.hasPrefix(root + "/") { return String(stem.dropFirst(root.count + 1)).replacingOccurrences(of: "/", with: ".") }
+        }
+        return nil
+    }
+
+    /// Resolves a dotted name such as `os.path.join` against the files in this index: the longest prefix
+    /// that is a module file, then the rest as members. A name whose module is not indexed yet comes back
+    /// as `external` with the dotted name to load next.
+    func resolveDotted(_ dotted: String) -> ReferenceResolution {
+        let parts = dotted.split(separator: ".").map(String.init)
+        let anchor = FileIndexSnapshot(filePath: "", language: .python, contentHash: "")
+        for end in stride(from: parts.count, through: 1, by: -1) {
+            let module = parts[0..<end].joined(separator: ".")
+            let entities = moduleEntities(dotted: module, level: 0, from: "", absoluteFallback: false)
+            guard !entities.isEmpty else { continue }
+            var current = entities
+            for attribute in parts[end...] { current = members(of: current, named: attribute, depth: 0) }
+            let reference = SymbolReference(
+                name: parts.last ?? dotted, filePath: "", range: SourceRange(offset: 0, length: 0, line: 1, column: 1)
+            )
+            return outcome(for: current, reference: reference, snapshot: anchor)
+        }
+        return ReferenceResolution(
+            outcome: .unresolved(reason: "'\(dotted)' is not in the loaded sources."),
+            external: ExternalSymbolReference(language: .python, dotted: dotted)
+        )
     }
 
     func pathsForModule(_ basePath: String) -> [String] {
@@ -469,7 +524,19 @@ struct PythonResolver {
     ) -> ReferenceResolution {
         var targets: [NavigationTarget] = []
         var externals: [String] = []
-        for entity in unique(entities) {
+        // `@overload` declarations are signatures. When the real definition is also there, it is the one.
+        var candidates = unique(entities)
+        func isOverload(_ entity: Entity) -> Bool {
+            guard case .symbol(let declaration) = entity else { return false }
+            return declaration.modifiers.contains { $0 == "@overload" || $0.hasSuffix(".overload") }
+        }
+        if candidates.contains(where: isOverload), candidates.contains(where: { entity in
+            if case .symbol = entity { return !isOverload(entity) }
+            return false
+        }) {
+            candidates.removeAll(where: isOverload)
+        }
+        for entity in candidates {
             switch entity {
             case .module(let path):
                 targets.append(NavigationTarget(

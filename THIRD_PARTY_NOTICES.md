@@ -30,6 +30,22 @@ The machine-readable inventory in [`THIRD_PARTY_INVENTORY.json`](THIRD_PARTY_INV
 | `Microsoft.NETCore.App.Ref` | `10.0.x` | Bundled reference pack | MIT | Not committed | Approved |
 | `Microsoft.AspNetCore.App.Ref` | `10.0.15` | Bundled reference pack | MIT | Not committed | Approved |
 
+## Downloaded, never bundled
+
+The Python reader fetches these by commit into an on-device cache the first time a reader follows a name into them. They are not committed to this repository and not copied into the app bundle. The reader marks each file it shows with the package, version and license.
+
+| Component | Version | License | Source distribution | App Store distribution |
+| --- | --- | --- | --- | --- |
+| CPython standard library source (`3.8`–`3.15` series) | pinned per series in `PythonSourcePins.swift` | PSF-2.0 | Approved exception | Approved exception |
+| typeshed standard library stubs | pinned commit in `PythonSourcePins.swift` | Apache-2.0 | Approved | Approved |
+| Python dependencies pinned by a project | the exact release the project pins | as the package declares | Not redistributed | Not redistributed |
+
+A dependency is downloaded from PyPI only at a version a lock file or an `==` pin names, is checked against the SHA-256 PyPI publishes, and only its Python files are unpacked. Its declared license is shown in the file header. Downloaded code is never executed.
+
+## Exception note: PSF-2.0
+
+The Python Software Foundation License 2.0 is permissive, but it requires its notice to remain with the code. CPython source is therefore only ever shown with its license named in the file header, and it is not redistributed.
+
 ## Exception note: `libgit2`
 
 `libgit2` 1.9.7 is licensed under GPLv2 with an explicit linking exception in its upstream `COPYING` file permitting linking into combinations with other programs and distributing those combinations without imposing GPL restrictions on the host application. Any modifications to `libgit2` itself remain subject to GPLv2. Its `COPYING` file is copied into the app bundle as `libgit2-license.txt`.

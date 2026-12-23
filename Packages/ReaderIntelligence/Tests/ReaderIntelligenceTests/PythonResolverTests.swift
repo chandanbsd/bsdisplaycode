@@ -317,4 +317,31 @@ struct PythonResolverTests {
         let callees = await index.callHierarchy(for: make).callees
         #expect(callees.map(\.title) == ["__init__"])
     }
+
+    @Test("Prefers the implementation over its @overload signatures")
+    func overloads() async {
+        let sources = [
+            "lib.py": """
+            from typing import overload
+
+            @overload
+            def load(x: int) -> int: ...
+            @overload
+            def load(x: str) -> str: ...
+            def load(x):
+                return x
+            """,
+            "use.py": "from lib import load\nload(1)\n",
+            "stub.pyi": "from typing import overload\n@overload\ndef f(x: int) -> int: ...\n@overload\ndef f(x: str) -> str: ...\n",
+            "use2.py": "from stub import f\nf(1)\n",
+        ]
+        let index = await workspace(sources)
+        let implementation = await resolve("load", line: 2, in: "use.py", of: index, sources: sources)
+        guard case .resolved(let target) = implementation.outcome else { Issue.record("expected resolved: \(implementation.outcome)"); return }
+        #expect(target.line == 7)
+        // When every definition is an overload, they stay candidates.
+        let stubOnly = await resolve("f", line: 2, in: "use2.py", of: index, sources: sources)
+        guard case .ambiguous(let targets, _) = stubOnly.outcome else { Issue.record("expected ambiguous"); return }
+        #expect(targets.count == 2)
+    }
 }
