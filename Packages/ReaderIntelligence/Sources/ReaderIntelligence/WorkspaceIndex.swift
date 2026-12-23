@@ -310,6 +310,11 @@ public actor WorkspaceIndex {
         PythonResolver(files: filesByPath, pythonPaths: pythonPaths, roots: pythonRoots)
     }
 
+    /// Resolves a `module:attribute` entry point named in a manifest to its function or class.
+    public func resolvePythonEntryPoint(_ entry: PythonEntryPoint, manifest: String) -> ReferenceResolution {
+        pythonResolver().resolveObject(module: entry.module, attribute: entry.attribute, from: manifest)
+    }
+
     /// Resolves the reference at `utf16Offset`. Python goes through import- and scope-aware resolution.
     /// Other languages use the name-based resolver.
     public func resolveReference(at utf16Offset: Int, in filePath: String) -> ReferenceResolution? {

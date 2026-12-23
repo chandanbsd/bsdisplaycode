@@ -17,6 +17,7 @@ actor WorkspaceIntelligence {
     private var ruleEngine = FrameworkRuleEngine()
     private var importedModules: Set<String> = []
     private var workspacePaths: [String] = []
+    private var pythonSummary = PythonProjectSummary()
 
     private(set) var javaRelationships: [JavaRelationship] = []
     private(set) var javaFrameworks: [String] = []
@@ -66,6 +67,7 @@ actor WorkspaceIntelligence {
         var packagePins: [SwiftPackagePin] = []
         var cocoaPods: [CocoaPodDependency] = []
         var xcconfigs: [XCConfigInfo] = []
+        var python = PythonProjectSummary()
 
         for file in allFiles {
             guard !Task.isCancelled else { return AppleProjectSummary() }
@@ -123,6 +125,22 @@ actor WorkspaceIntelligence {
                 if file.name.lowercased() == "podfile", let text = try? workspace.text(of: file) {
                     cocoaPods.append(contentsOf: AppleProjectParsers.parsePodfile(text))
                 }
+            case .toml:
+                if file.name.lowercased() == "pyproject.toml", let text = try? workspace.text(of: file) {
+                    python.projects.append(PythonProjectParsers.parsePyproject(text, filePath: file.path))
+                }
+            case .lockfile:
+                if ["uv.lock", "poetry.lock"].contains(file.name.lowercased()), let text = try? workspace.text(of: file) {
+                    python.lockedPackages.append(contentsOf: PythonProjectParsers.parseLockFile(text, filePath: file.path))
+                }
+            case .text:
+                if PythonProjectParsers.isRequirementsFile(path: file.path), let text = try? workspace.text(of: file) {
+                    python.requirementsFiles.append(PythonProjectParsers.parseRequirements(text, filePath: file.path))
+                }
+            case .pythonVersion:
+                if let text = try? workspace.text(of: file), let version = PythonProjectParsers.parsePythonVersionFile(text) {
+                    python.pythonVersionFiles[file.path] = version
+                }
             default:
                 break
             }
@@ -150,6 +168,8 @@ actor WorkspaceIntelligence {
         self.javaProjects = projects
         self.javaFiles = external
         self.javaEntries = entries
+        await nextIndex.setPythonImportRoots(python.importRoots(workspacePaths: paths))
+        self.pythonSummary = python
         self.index = nextIndex
         self.workspacePaths = paths
         self.importedModules = allImports
@@ -184,6 +204,12 @@ actor WorkspaceIntelligence {
             return (.unresolved(reason: "There is no indexed reference at this position."), nil, [], nil)
         }
         return (resolution.outcome, ref.name, snapshot.imports, resolution.external)
+    }
+
+    func pythonProjectSummary() -> PythonProjectSummary { pythonSummary }
+
+    func resolveEntryPoint(_ entry: PythonEntryPoint, manifest: String) async -> ReferenceResolution {
+        await index.resolvePythonEntryPoint(entry, manifest: manifest)
     }
 
     func outline(for filePath: String) async -> [OutlineNode] {
