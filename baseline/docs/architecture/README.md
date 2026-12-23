@@ -48,23 +48,23 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| [SwiftUI screen](../../../App/CodeReaderApp.swift) | Owns the sidebar (`Project`, `Frameworks`, `Files`), reading pane layout, per-pane controls, `Rules`/`Outline`/`Symbols` controls, candidate picker, symbol details sheet, folder picker, clone sheet, branch controls, Theme and Decompiling menus, download status, waiver alert, window appearance, and alerts. |
-| [Resource preview view](../../../App/ResourcePreviewView.swift) | Read-only structured preview for `.xcassets` `Contents.json`, `.xcstrings`, `.strings`, `.plist`, `.entitlements`, and `.xcprivacy` files. |
-| [Framework rules and symbol details views](../../../App/FrameworkRulesView.swift) | Sheet for inspecting built-in Apple packs and importing/removing user JSON rule packs, plus `SymbolDetailsView` for declaration metadata, type hierarchy, call hierarchy, and references. |
-| [Reader themes](../../../App/ReaderTheme.swift) | Maps the four theme choices to an app appearance and one of three code color tables, and maps each highlight role to a color. |
-| [ReaderModel and SourceReader](../../../App/ReaderModel.swift) | The main-actor observable model owns workspace, pane, history, download, waiver, candidate, project summary, and detected-framework state and serializes reading operations. The reader actor reads text and dispatches highlighting to Roslyn (C#), cmark-gfm (Markdown), or `ReaderIntelligence` (Swift, C-family, config/XML/JSON). |
-| [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift) | Actor coordinating `WorkspaceIndex`, `FrameworkRuleEngine`, Apple project parsing, Swift/C-family indexing, framework detection, persisted revision index caches, and persisted user rule packs. |
-| [Swift source workspace](../../../App/SourceWorkspace.swift) | Holds the origin and visible files classified via `LanguageRegistry.builtIn`, descends into readable Apple package directories, manages security-scoped access, decodes text, and builds the sidebar hierarchy. |
-| [RepositoryLibrary](../../../App/RepositoryLibrary.swift) | Actor owning on-disk repository metadata, branch selection, and snapshot lifecycle. |
-| [PackageDownloads](../../../App/PackageDownloads.swift) | Creates the package cache directory and runs the two blocking native calls, restore and resolve, on background queues. |
-| [Decompiling choice](../../../App/Decompiling.swift) | Stores the app-wide switch and per-workspace answer, and converts them into the mode passed to the C# resolver. |
-| [Reading views](../../../App/CodeTextView.swift) | UIKit displays selectable text and adds theme colors, line numbers, and symbol actions for all non-Markdown code views. [The Markdown view](../../../App/MarkdownView.swift) hosts rendered HTML and delegates link actions. Both capture and restore pane reading positions. |
-| [Language registry and descriptors](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/LanguageDescriptor.swift), [registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/LanguageRegistry.swift) | Defines `LanguageID`, selectable `LanguageCapabilities`, `FileKind`, `SourceHighlightSpan`, `LanguageProvider`, readable Apple package extensions, excluded directories, and the built-in registry of 28 descriptors. |
-| [Symbol models and WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SymbolModels.swift), [index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift) | Defines declarations, references, outlines, `NavigationTarget`, three-way `NavigationOutcome`, hierarchies, and `PersistedWorkspaceIndex`. The `WorkspaceIndex` actor holds bounded LRU file snapshots (`maxCachedFiles = 5_000`) and inverted indexes for definitions, references, and conformances. |
-| [Swift lexer, highlighter, and indexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SwiftLexer.swift), [provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SwiftLanguageProvider.swift), [indexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SwiftIndexer.swift) | Zero-dependency single-pass UTF-16 Swift lexer (nested block comments, raw/multiline strings, interpolation, directives, attributes, macros), theme-role highlighter, and token-driven declaration/reference/doc-comment/framework-call indexer. |
-| [C-family and config providers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamilyLanguageProvider.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/ConfigLanguageProviders.swift) | UTF-16 lexer/highlighter/indexer for Objective-C, Objective-C++, C, C++, and Metal, plus lightweight highlighters for `.xcconfig`, JSON, and XML/plist/storyboard/xib/Core Data files. |
-| [Apple project models and parsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/AppleProjectModels.swift), [parsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/AppleProjectParsers.swift) | Pure-data parsers for `.pbxproj`, `.xcworkspacedata`, `.xcscheme`, `.xcconfig`, `Package.swift`, `Package.resolved` (v1/v2/v3), `Podfile`, asset catalog `Contents.json`, `.xcstrings`, and legacy `.strings`. |
-| [Framework rules and engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/FrameworkRules.swift), [engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/FrameworkRuleEngine.swift) | Versioned data-only `FrameworkRulePack` schema, validator, safe glob matcher, workspace framework detector, literal call resolver, and 5 built-in Apple packs (`SwiftUI`, `UIKit`, `AppKit`, `Foundation`, `Core Data & SwiftData`). |
+| [SwiftUI screen](../../../App/Views/ReaderScreen.swift) | Owns the sidebar (`Project`, `Frameworks`, `Files`), reading pane layout, per-pane controls, `Rules`/`Outline`/`Symbols` controls, candidate picker, symbol details sheet, folder picker, clone sheet, branch controls, Theme and Decompiling menus, download status, waiver alert, window appearance, and alerts. |
+| [Resource preview view](../../../App/Views/Reading/ResourcePreviewView.swift) | Read-only structured preview for `.xcassets` `Contents.json`, `.xcstrings`, `.strings`, `.plist`, `.entitlements`, and `.xcprivacy` files. |
+| [Framework rules and symbol details views](../../../App/Views/Sheets/FrameworkRulesView.swift) | Sheet for inspecting built-in Apple packs and importing/removing user JSON rule packs, plus `SymbolDetailsView` for declaration metadata, type hierarchy, call hierarchy, and references. |
+| [Reader themes](../../../App/Views/ReaderTheme.swift) | Maps the four theme choices to an app appearance and one of three code color tables, and maps each highlight role to a color. |
+| [ReaderModel and SourceReader](../../../App/Model/ReaderModel.swift) | The main-actor observable model owns workspace, pane, history, download, waiver, candidate, project summary, and detected-framework state and serializes reading operations. The reader actor reads text and dispatches highlighting to Roslyn (C#), cmark-gfm (Markdown), or `ReaderIntelligence` (Swift, C-family, config/XML/JSON). |
+| [WorkspaceIntelligence](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift) | Actor coordinating `WorkspaceIndex`, `FrameworkRuleEngine`, Apple project parsing, Swift/C-family indexing, framework detection, persisted revision index caches, and persisted user rule packs. |
+| [Swift source workspace](../../../App/Model/SourceWorkspace.swift) | Holds the origin and visible files classified via `LanguageRegistry.builtIn`, descends into readable Apple package directories, manages security-scoped access, decodes text, and builds the sidebar hierarchy. |
+| [RepositoryLibrary](../../../App/Services/RepositoryLibrary.swift) | Actor owning on-disk repository metadata, branch selection, and snapshot lifecycle. |
+| [PackageDownloads](../../../App/Services/CSharpAnalyzer.swift) | Creates the package cache directory and runs the two blocking native calls, restore and resolve, on background queues. |
+| [Decompiling choice](../../../App/Services/DecompilingPermission.swift) | Stores the app-wide switch and per-workspace answer, and converts them into the mode passed to the C# resolver. |
+| [Reading views](../../../App/Views/Reading/CodeTextView.swift) | UIKit displays selectable text and adds theme colors, line numbers, and symbol actions for all non-Markdown code views. [The Markdown view](../../../App/Views/Reading/MarkdownView.swift) hosts rendered HTML and delegates link actions. Both capture and restore pane reading positions. |
+| [Language registry and descriptors](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageDescriptor.swift), [registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift) | Defines `LanguageID`, selectable `LanguageCapabilities`, `FileKind`, `SourceHighlightSpan`, `LanguageProvider`, readable Apple package extensions, excluded directories, and the built-in registry of 28 descriptors. |
+| [Symbol models and WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Symbols/SymbolDeclaration.swift), [index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift) | Defines declarations, references, outlines, `NavigationTarget`, three-way `NavigationOutcome`, hierarchies, and `PersistedWorkspaceIndex`. The `WorkspaceIndex` actor holds bounded LRU file snapshots (`maxCachedFiles = 5_000`) and inverted indexes for definitions, references, and conformances. |
+| [Swift lexer, highlighter, and indexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftLexer.swift), [provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftLanguageProvider.swift), [indexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftIndexer.swift) | Zero-dependency single-pass UTF-16 Swift lexer (nested block comments, raw/multiline strings, interpolation, directives, attributes, macros), theme-role highlighter, and token-driven declaration/reference/doc-comment/framework-call indexer. |
+| [C-family and config providers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamily/CFamilyLanguageProvider.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift) | UTF-16 lexer/highlighter/indexer for Objective-C, Objective-C++, C, C++, and Metal, plus lightweight highlighters for `.xcconfig`, JSON, and XML/plist/storyboard/xib/Core Data files. |
+| [Apple project models and parsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectModels.swift), [parsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift) | Pure-data parsers for `.pbxproj`, `.xcworkspacedata`, `.xcscheme`, `.xcconfig`, `Package.swift`, `Package.resolved` (v1/v2/v3), `Podfile`, asset catalog `Contents.json`, `.xcstrings`, and legacy `.strings`. |
+| [Framework rules and engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift) | Versioned data-only `FrameworkRulePack` schema, validator, safe glob matcher, workspace framework detector, literal call resolver, and 5 built-in Apple packs (`SwiftUI`, `UIKit`, `AppKit`, `Foundation`, `Core Data & SwiftData`). |
 | [C bridge](../../../Native/Git/ReaderGit.c) | Initializes libgit2 and cmark-gfm, operates on the bare repository, exports eligible commit-tree files (matching the language registry plus `.dll` for C# analysis), and turns Markdown into HTML. |
 | [AOT exports](../../../Native/Semantics/Exports.cs) | C-callable entry points for C# highlighting, definition resolution, package restore, and memory freeing. |
 | [Managed C# workspace](../../../Native/Semantics/SourceWorkspace.cs) and [project reader](../../../Native/Semantics/SourceProject.cs) | Evaluate supported MSBuild XML, build Roslyn compilations across project references and packages, and bind the activated C# symbol. |
@@ -135,7 +135,7 @@ sequenceDiagram
     end
 ```
 
-A Pull that finds no new commit keeps the workspace and starts both background tasks again. [Reader model](../../../App/ReaderModel.swift)
+A Pull that finds no new commit keeps the workspace and starts both background tasks again. [Reader model](../../../App/Model/ReaderModel.swift)
 
 ### Index a workspace and discover Apple projects
 
@@ -253,7 +253,7 @@ sequenceDiagram
     Screen->>View: Recolor cached spans and restore scroll position
 ```
 
-All highlighters emit the same role names (`keyword`, `controlKeyword`, `directive`, `string`, `number`, `comment`, `type`, `method`, `identifier`, `text`) with no colors, so switching themes reuses spans already on the page. [Reader model](../../../App/ReaderModel.swift), [theme tables](../../../App/ReaderTheme.swift), [code view](../../../App/CodeTextView.swift)
+All highlighters emit the same role names (`keyword`, `controlKeyword`, `directive`, `string`, `number`, `comment`, `type`, `method`, `identifier`, `text`) with no colors, so switching themes reuses spans already on the page. [Reader model](../../../App/Model/ReaderModel.swift), [theme tables](../../../App/Views/ReaderTheme.swift), [code view](../../../App/Views/Reading/CodeTextView.swift)
 
 ### Jump to a definition (C# and non-C#)
 
@@ -292,7 +292,7 @@ sequenceDiagram
     Model-->>UI: Open in main pane or second pane (Split View)
 ```
 
-For non-C# navigation, `WorkspaceIndex.resolveDefinition` checks qualifier matches first, then enclosing-scope matches, then a unique workspace match, and otherwise returns `.ambiguous` rather than guessing. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift), [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift)
+For non-C# navigation, `WorkspaceIndex.resolveDefinition` checks qualifier matches first, then enclosing-scope matches, then a unique workspace match, and otherwise returns `.ambiguous` rather than guessing. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift), [WorkspaceIntelligence](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift)
 
 ### Preview an Apple resource or property list
 
@@ -309,7 +309,7 @@ flowchart TD
     Kind -->|plist, stringsDict, entitlements, privacyManifest| Plist[PropertyListSerialization disclosure tree]
 ```
 
-`supportsResourcePreview(_:)` enables Preview/Source toggling for 7 formats: `.stringsDict`, `.assetCatalog`, `.stringCatalog`, `.strings`, `.plist`, `.entitlements`, and `.privacyManifest`. [SwiftUI screen](../../../App/CodeReaderApp.swift), [resource preview](../../../App/ResourcePreviewView.swift)
+`supportsResourcePreview(_:)` enables Preview/Source toggling for 7 formats: `.stringsDict`, `.assetCatalog`, `.stringCatalog`, `.strings`, `.plist`, `.entitlements`, and `.privacyManifest`. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [resource preview](../../../App/Views/Reading/ResourcePreviewView.swift)
 
 ### Show code from outside the workspace (C#)
 
@@ -381,7 +381,7 @@ sequenceDiagram
     end
 ```
 
-The panes each occupy half of the reading area in Split View, arranged horizontally in landscape and vertically in portrait. [SwiftUI screen](../../../App/CodeReaderApp.swift)
+The panes each occupy half of the reading area in Split View, arranged horizontally in landscape and vertically in portrait. [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
 
 ## Data
 
@@ -409,9 +409,9 @@ Application Support holds four backup-excluded directories:
 
 | Folder in Application Support | Holds | Written by |
 | --- | --- | --- |
-| `Repositories/<uuid>/` | Bare `Git/` store, `Repository.json` manifest, and `Snapshots/<revision>/` copies. | [RepositoryLibrary](../../../App/RepositoryLibrary.swift), [libgit2 bridge](../../../Native/Git/ReaderGit.c) |
-| `Indexes/<sha256-16>.json` | `PersistedWorkspaceIndex` (schema version 1) keyed by repository ID and revision, storing `FileIndexSnapshot` arrays. | [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift), [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift) |
-| `FrameworkRules/<sanitized-id>-<hash>.json` | User-imported declarative `FrameworkRulePack` JSON files (schema version 1). | [WorkspaceIntelligence](../../../App/WorkspaceIntelligence.swift) |
+| `Repositories/<uuid>/` | Bare `Git/` store, `Repository.json` manifest, and `Snapshots/<revision>/` copies. | [RepositoryLibrary](../../../App/Services/RepositoryLibrary.swift), [libgit2 bridge](../../../Native/Git/ReaderGit.c) |
+| `Indexes/<sha256-16>.json` | `PersistedWorkspaceIndex` (schema version 1) keyed by repository ID and revision, storing `FileIndexSnapshot` arrays. | [WorkspaceIntelligence](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift), [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift) |
+| `FrameworkRules/<sanitized-id>-<hash>.json` | User-imported declarative `FrameworkRulePack` JSON files (schema version 1). | [WorkspaceIntelligence](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift) |
 | `Packages/` | Shared C# cache: `packages/<id>/<version>/`, `partial/`, `symbols/`, `fetched/`, and `sources/` (with relative-path JSON notes). | [PackageStore](../../../Native/Semantics/PackageStore.cs), [SourceLink](../../../Native/Semantics/SourceLink.cs), [ExternalSource](../../../Native/Semantics/ExternalSource.cs) |
 
 In memory, `ReaderModel` holds up to two `ReadingPane` values, each pairing a `ReadingPage` with a `ReadingPosition` (`showsMarkdownSource`, `showsResourceSource`, `text` anchor, and `markdown` anchor). Main history stores locations; second history stores locations and positions.
@@ -446,11 +446,11 @@ public enum NavigationOutcome: Hashable, Sendable {
 }
 ```
 
-[SymbolModels](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SymbolModels.swift)
+[SymbolModels](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Symbols/SymbolDeclaration.swift)
 
 ## State machines
 
-Workspace C# package download status. [Reader model](../../../App/ReaderModel.swift)
+Workspace C# package download status. [Reader model](../../../App/Model/ReaderModel.swift)
 
 ```mermaid
 stateDiagram-v2
@@ -463,7 +463,7 @@ stateDiagram-v2
     incomplete --> ready: back to Library
 ```
 
-Decompiling answer per repository or folder (overridden to `never` when the app-wide switch is off; forgotten when a repository is removed). [Decompiling choice](../../../App/Decompiling.swift)
+Decompiling answer per repository or folder (overridden to `never` when the app-wide switch is off; forgotten when a repository is removed). [Decompiling choice](../../../App/Services/DecompilingPermission.swift)
 
 ```mermaid
 stateDiagram-v2
@@ -478,21 +478,21 @@ stateDiagram-v2
 
 ## Failure model
 
-- Highlight failures return empty spans (AOT) or no spans (decoding failure), rendering plain text in the theme's text color without symbol links. [AOT exports](../../../Native/Semantics/Exports.cs), [reader actor](../../../App/ReaderModel.swift)
-- `ReaderModel.perform` rejects concurrent user actions while an operation runs and shows thrown errors in an alert. Panes and histories update only after the destination is readable. [Reader model](../../../App/ReaderModel.swift)
-- Ambiguous non-C# navigation opens the **Choose Destination** sheet; unresolved navigation shows an alert with the reason (including computed/interpolated framework call arguments or blocked unsafe values). [Reader model](../../../App/ReaderModel.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/FrameworkRuleEngine.swift)
-- Package downloads and `WorkspaceIntelligence.prepare` run outside `perform`, so reading stays responsive. Stale download results are ignored by UUID check; stale `prepare` results are dropped by checking `self.workspace?.root == opened.root`. [Reader model](../../../App/ReaderModel.swift)
-- Corrupt, wrong-schema, or mismatched-revision index JSON files return `false` from `WorkspaceIndex.load` and leave the current index untouched; saves write atomically. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/WorkspaceIndex.swift)
-- Invalid rule packs fail validation with descriptive errors and are rejected before storage or registration. [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/FrameworkRuleEngine.swift)
+- Highlight failures return empty spans (AOT) or no spans (decoding failure), rendering plain text in the theme's text color without symbol links. [AOT exports](../../../Native/Semantics/Exports.cs), [reader actor](../../../App/Model/ReaderModel.swift)
+- `ReaderModel.perform` rejects concurrent user actions while an operation runs and shows thrown errors in an alert. Panes and histories update only after the destination is readable. [Reader model](../../../App/Model/ReaderModel.swift)
+- Ambiguous non-C# navigation opens the **Choose Destination** sheet; unresolved navigation shows an alert with the reason (including computed/interpolated framework call arguments or blocked unsafe values). [Reader model](../../../App/Model/ReaderModel.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
+- Package downloads and `WorkspaceIntelligence.prepare` run outside `perform`, so reading stays responsive. Stale download results are ignored by UUID check; stale `prepare` results are dropped by checking `self.workspace?.root == opened.root`. [Reader model](../../../App/Model/ReaderModel.swift)
+- Corrupt, wrong-schema, or mismatched-revision index JSON files return `false` from `WorkspaceIndex.load` and leave the current index untouched; saves write atomically. [WorkspaceIndex](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift)
+- Invalid rule packs fail validation with descriptive errors and are rejected before storage or registration. [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
 - Network timeouts: `.NET` HTTP client uses 15s connect, 15s source file, 30s version list/symbol file, and 5m package timeouts. Git uses 15s connect and 45s I/O timeouts. [Downloads](../../../Native/Semantics/Downloads.cs), [Source Link](../../../Native/Semantics/SourceLink.cs), [C bridge](../../../Native/Git/ReaderGit.c)
 
 ## Security
 
-- Folder browsing uses security-scoped URLs and skips symbolic links and excluded build/dependency directories (`bin`, `obj`, `node_modules`). Only allow-listed Apple package bundles (`.xcodeproj`, `.xcworkspace`, `.xcassets`, `.imageset`, `.colorset`, `.appiconset`, `.symbolset`, `.xcdatamodeld`, `.xcdatamodel`, `.lproj`) are descended into. [Swift workspace](../../../App/SourceWorkspace.swift), [LanguageRegistry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/LanguageRegistry.swift)
-- Git clone requires anonymous HTTPS without credentials, query strings, or fragments; redirects are disabled; snapshot export accepts only trees and ordinary blob types matching `is_exportable_file`. [RepositoryLibrary](../../../App/RepositoryLibrary.swift), [C bridge](../../../Native/Git/ReaderGit.c)
-- All Apple project/resource parsers and `FrameworkRulePack` JSON files are pure data: no SwiftPM manifests, CocoaPods Ruby files, build scripts, or plugins execute. Rule pack validation rejects empty fields, disallowed `callName` characters, absolute paths, `..` traversal, backslashes, and `://` network URLs. At lookup time, framework calls only match plain uninterpolated string literals and block values containing `..`, leading `/`, or `\`. [AppleProjectParsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/AppleProjectParsers.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/FrameworkRuleEngine.swift), [SwiftIndexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/SwiftIndexer.swift)
+- Folder browsing uses security-scoped URLs and skips symbolic links and excluded build/dependency directories (`bin`, `obj`, `node_modules`). Only allow-listed Apple package bundles (`.xcodeproj`, `.xcworkspace`, `.xcassets`, `.imageset`, `.colorset`, `.appiconset`, `.symbolset`, `.xcdatamodeld`, `.xcdatamodel`, `.lproj`) are descended into. [Swift workspace](../../../App/Model/SourceWorkspace.swift), [LanguageRegistry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
+- Git clone requires anonymous HTTPS without credentials, query strings, or fragments; redirects are disabled; snapshot export accepts only trees and ordinary blob types matching `is_exportable_file`. [RepositoryLibrary](../../../App/Services/RepositoryLibrary.swift), [C bridge](../../../Native/Git/ReaderGit.c)
+- All Apple project/resource parsers and `FrameworkRulePack` JSON files are pure data: no SwiftPM manifests, CocoaPods Ruby files, build scripts, or plugins execute. Rule pack validation rejects empty fields, disallowed `callName` characters, absolute paths, `..` traversal, backslashes, and `://` network URLs. At lookup time, framework calls only match plain uninterpolated string literals and block values containing `..`, leading `/`, or `\`. [AppleProjectParsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift), [SwiftIndexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftIndexer.swift)
 - Decompiling C# requires a downloaded package with an allowed open-source license expression, no `SuppressIldasmAttribute`, the app-wide switch on, and an accepted waiver. [Decompiling rules](../../../Native/Semantics/Decompiling.cs)
-- Markdown disables page JavaScript and blocks subresources via CSP. MSBuild XML disables DTDs and resolvers. [Markdown view](../../../App/MarkdownView.swift), [project reader](../../../Native/Semantics/SourceProject.cs)
+- Markdown disables page JavaScript and blocks subresources via CSP. MSBuild XML disables DTDs and resolvers. [Markdown view](../../../App/Views/Reading/MarkdownView.swift), [project reader](../../../Native/Semantics/SourceProject.cs)
 - BS Display Code is licensed under Apache 2.0 ([LICENSE](../../../LICENSE), [NOTICE](../../../NOTICE)). Third-party components and reviews are tracked in [THIRD_PARTY_INVENTORY.json](../../../THIRD_PARTY_INVENTORY.json) and [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md), checked by [check-licenses.py](../../../Scripts/check-licenses.py). Apple SDK contents are explicitly excluded from the repository and app bundle.
 
 ## Quality

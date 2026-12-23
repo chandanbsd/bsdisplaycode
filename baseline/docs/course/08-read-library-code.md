@@ -59,10 +59,10 @@ The result is an ordinary reading page whose header says what kind of code it is
    }
    ```
 
-   The answer is kept in user defaults for that repository or folder. [Reader model](../../../App/ReaderModel.swift), [decompiling choice](../../../App/Decompiling.swift)
+   The answer is kept in user defaults for that repository or folder. [Reader model](../../../App/Model/ReaderModel.swift), [decompiling choice](../../../App/Services/DecompilingPermission.swift)
 6. Decompiling uses `ICSharpCode.Decompiler` on the whole outer type. The app gives it its own assembly resolver over the downloaded files, because the library's resolver searches the disk for an installed .NET, which an iPad does not have. [External source](../../../Native/Semantics/ExternalSource.cs)
 7. When neither works, `Signatures.Write` produces the type's public and protected members with no bodies. [Signatures](../../../Native/Semantics/Signatures.cs)
-8. Each result is saved under `sources/` with a JSON note listing the assemblies it came with. A lookup inside such a file takes a second path, `ExternalSource.Follow`, which compiles that one file against the noted assemblies and may call `Open` again. Swift marks the `SourceFile` with its `ExternalCode`, so the header can read **Original source**, **Decompiled** or a **Signatures only** line. [Exports](../../../Native/Semantics/Exports.cs), [Swift workspace](../../../App/SourceWorkspace.swift)
+8. Each result is saved under `sources/` with a JSON note listing the assemblies it came with. A lookup inside such a file takes a second path, `ExternalSource.Follow`, which compiles that one file against the noted assemblies and may call `Open` again. Swift marks the `SourceFile` with its `ExternalCode`, so the header can read **Original source**, **Decompiled** or a **Signatures only** line. [Exports](../../../Native/Semantics/Exports.cs), [Swift workspace](../../../App/Model/SourceWorkspace.swift)
 
 ## Alternatives and why this one
 
@@ -76,7 +76,7 @@ The result is an ordinary reading page whose header says what kind of code it is
 - A `PackageReference` to a package that is not on disk can leave a name unbound, and the alert says packages are missing. [Managed workspace](../../../Native/Semantics/SourceWorkspace.cs)
 - A DLL committed to the workspace is not in the package cache, so it shows published source or signatures and is never decompiled. [Decompiling rules](../../../Native/Semantics/Decompiling.cs)
 - Overloads in a published file are matched by parameter count and written type names, which can pick a neighbor of the intended one. [Declaration finder](../../../Native/Semantics/Declarations.cs)
-- A lookup can take a few seconds while it fetches symbols and source. [PackageDownloads](../../../App/PackageDownloads.swift)
+- A lookup can take a few seconds while it fetches symbols and source. [PackageDownloads](../../../App/Services/CSharpAnalyzer.swift)
 
 ## Practice
 
