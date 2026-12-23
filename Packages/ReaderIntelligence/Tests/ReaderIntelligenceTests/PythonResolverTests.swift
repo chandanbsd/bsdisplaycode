@@ -344,4 +344,26 @@ struct PythonResolverTests {
         guard case .ambiguous(let targets, _) = stubOnly.outcome else { Issue.record("expected ambiguous"); return }
         #expect(targets.count == 2)
     }
+
+    @Test("Resolves through namespace packages that have no __init__.py")
+    func namespacePackages() async {
+        let sources = [
+            "pkg/a.py": "def f(): ...\n",
+            "pkg/sub/b.py": "def g(): ...\n",
+            "main.py": "import pkg.sub.b\nfrom pkg import a\nfrom pkg.sub import b as bb\n\na.f()\npkg.sub.b.g()\nbb.g()\n",
+            "pkg/use.py": "from . import a\nfrom .sub import b\na.f()\nb.g()\n",
+        ]
+        let index = await workspace(sources)
+        expectResolved(await resolve("f", line: 5, in: "main.py", of: index, sources: sources), file: "pkg/a.py", containing: "f")
+        expectResolved(await resolve("g", line: 6, in: "main.py", of: index, sources: sources), file: "pkg/sub/b.py", containing: "g")
+        expectResolved(await resolve("g", line: 7, in: "main.py", of: index, sources: sources), file: "pkg/sub/b.py", containing: "g")
+        // The module file in the middle of a dotted import is a real file, the packages above it are not.
+        expectResolved(await resolve("b", line: 1, in: "main.py", of: index, sources: sources), file: "pkg/sub/b.py")
+        let package = await resolve("pkg", line: 1, in: "main.py", of: index, sources: sources)
+        guard case .unresolved = package.outcome else { Issue.record("a namespace package has no file: \(package.outcome)"); return }
+        #expect(package.external == nil)
+        // Relative imports inside a namespace package.
+        expectResolved(await resolve("f", line: 3, in: "pkg/use.py", of: index, sources: sources), file: "pkg/a.py", containing: "f")
+        expectResolved(await resolve("g", line: 4, in: "pkg/use.py", of: index, sources: sources), file: "pkg/sub/b.py", containing: "g")
+    }
 }

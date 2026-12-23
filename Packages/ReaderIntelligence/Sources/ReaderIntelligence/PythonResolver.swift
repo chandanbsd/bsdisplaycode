@@ -61,6 +61,8 @@ struct PythonResolver {
         case symbol(SymbolDeclaration)
         case local(PythonBinding, file: String)
         case instance(of: SymbolDeclaration)
+        /// A directory of modules with no `__init__.py`: a namespace package. It has no file of its own.
+        case namespace(directory: String)
         case external(String)
         case unknown
     }
@@ -207,6 +209,8 @@ struct PythonResolver {
                 found.append(contentsOf: moduleMembers(path: path, named: member, depth: depth + 1))
             case .external(let dotted):
                 found.append(.external("\(dotted).\(member)"))
+            case .namespace:
+                found.append(contentsOf: members(of: [module], named: member, depth: depth + 1))
             default:
                 break
             }
@@ -268,11 +272,13 @@ struct PythonResolver {
             if dotted.isEmpty {
                 let initPath = join(base, "__init__")
                 if let found = modulePath(initPath) { return [.module(path: found)] }
+                if holdsModules(base) { return [.namespace(directory: base)] }
                 if absoluteFallback, let name = dottedName(forStem: base), !name.isEmpty { return [.external(name)] }
                 return []
             }
             let relative = join(base, dotted.replacingOccurrences(of: ".", with: "/"))
             let found = pathsForModule(relative).map { Entity.module(path: $0) }
+            if found.isEmpty, holdsModules(relative) { return [.namespace(directory: relative)] }
             if found.isEmpty, absoluteFallback, let name = dottedName(forStem: relative) { return [.external(name)] }
             return found
         }
@@ -280,6 +286,10 @@ struct PythonResolver {
         for root in roots {
             let hits = pathsForModule(join(root, relativePath))
             if !hits.isEmpty { return hits.map { Entity.module(path: $0) } }
+        }
+        // A directory of modules without `__init__.py` is a namespace package.
+        for root in roots where holdsModules(join(root, relativePath)) {
+            return [.namespace(directory: join(root, relativePath))]
         }
         // No configured root contains the module. A module whose path ends with the dotted path and is
         // the only one with it is the only workspace file that can be meant.
@@ -289,6 +299,13 @@ struct PythonResolver {
         }
         if !suffixHits.isEmpty { return suffixHits.sorted().map { Entity.module(path: $0) } }
         return absoluteFallback ? [.external(dotted)] : []
+    }
+
+    /// Whether any indexed Python file sits somewhere under `directory`.
+    func holdsModules(_ directory: String) -> Bool {
+        guard !directory.isEmpty else { return false }
+        let prefix = directory + "/"
+        return pythonPaths.contains { $0.hasPrefix(prefix) }
     }
 
     /// The dotted module name for a path without extension, relative to the import root that contains it.
@@ -377,6 +394,13 @@ struct PythonResolver {
             case .local(let binding, let file):
                 let held = heldEntities(by: binding.name, scope: binding.scope, in: file)
                 found.append(contentsOf: held.isEmpty ? [.unknown] : members(of: held, named: name, depth: depth + 1))
+            case .namespace(let directory):
+                let modules = modulePaths(inDirectory: directory, named: name)
+                if !modules.isEmpty {
+                    found.append(contentsOf: modules.map { Entity.module(path: $0) })
+                } else if holdsModules(join(directory, name)) {
+                    found.append(.namespace(directory: join(directory, name)))
+                }
             case .external(let dotted):
                 found.append(.external("\(dotted).\(name)"))
             case .unknown:
@@ -554,7 +578,7 @@ struct PythonResolver {
                 ))
             case .external(let dotted):
                 externals.append(dotted)
-            case .unknown:
+            case .namespace, .unknown:
                 break
             }
         }

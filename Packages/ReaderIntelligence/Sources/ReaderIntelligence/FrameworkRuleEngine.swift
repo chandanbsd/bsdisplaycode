@@ -13,10 +13,13 @@ public struct FrameworkRuleEngine: Sendable {
     public static func validate(_ pack: FrameworkRulePack) -> [FrameworkRuleValidationError] {
         var errors: [FrameworkRuleValidationError] = []
 
-        if pack.schemaVersion != FrameworkRulePack.currentSchemaVersion {
+        if !FrameworkRulePack.supportedSchemaVersions.contains(pack.schemaVersion) {
             errors.append(FrameworkRuleValidationError(
-                "Unsupported rule pack schema version \(pack.schemaVersion). Expected \(FrameworkRulePack.currentSchemaVersion)."
+                "Unsupported rule pack schema version \(pack.schemaVersion). Expected \(FrameworkRulePack.supportedSchemaVersions.lowerBound) or \(FrameworkRulePack.supportedSchemaVersions.upperBound)."
             ))
+        }
+        if pack.schemaVersion < 2 && !pack.relations.isEmpty {
+            errors.append(FrameworkRuleValidationError("Rule pack '\(pack.id)' uses relations, which need schema version 2."))
         }
         if pack.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             errors.append(FrameworkRuleValidationError("Rule pack 'id' must not be empty."))
@@ -24,11 +27,12 @@ public struct FrameworkRuleEngine: Sendable {
         if pack.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             errors.append(FrameworkRuleValidationError("Rule pack 'displayName' must not be empty."))
         }
-        if pack.rules.isEmpty {
+        if pack.rules.isEmpty && pack.relations.isEmpty {
             errors.append(FrameworkRuleValidationError("Rule pack '\(pack.id)' must define at least one rule."))
         }
 
         var seenRuleIDs: Set<String> = []
+        errors.append(contentsOf: validateRelations(pack.relations, seenIDs: &seenRuleIDs))
         for rule in pack.rules {
             if rule.id.isEmpty || !seenRuleIDs.insert(rule.id).inserted {
                 errors.append(FrameworkRuleValidationError("Rule '\(rule.id)' must have a unique non-empty id."))
@@ -51,6 +55,55 @@ public struct FrameworkRuleEngine: Sendable {
                 if let issue = validatePattern(pattern) {
                     errors.append(FrameworkRuleValidationError("Rule '\(rule.id)' target pattern '\(pattern)': \(issue)"))
                 }
+            }
+        }
+        return errors
+    }
+
+    private static let allowedRelationSymbolKinds: Set<SymbolKind> = [.class, .struct, .enum, .protocol, .function, .variable, .module]
+
+    private static func validateRelations(
+        _ relations: [FrameworkRelationRule], seenIDs: inout Set<String>
+    ) -> [FrameworkRuleValidationError] {
+        var errors: [FrameworkRuleValidationError] = []
+        func fail(_ rule: FrameworkRelationRule, _ message: String) {
+            errors.append(FrameworkRuleValidationError("Relation '\(rule.id)' \(message)"))
+        }
+        func isName(_ text: String, dots: Bool) -> Bool {
+            !text.isEmpty && text.count <= 200
+                && text.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || (dots && $0 == ".") }
+                && !text.hasPrefix(".") && !text.hasSuffix(".") && !text.contains("..")
+        }
+        func isValid(_ selector: FrameworkArgumentSelector) -> Bool {
+            guard selector.index != nil || selector.label != nil else { return false }
+            if let index = selector.index, !(0...16).contains(index) { return false }
+            if let label = selector.label, !isName(label, dots: false) { return false }
+            return true
+        }
+
+        if relations.count > 200 { errors.append(FrameworkRuleValidationError("A rule pack may define at most 200 relations.")) }
+        for rule in relations {
+            if rule.id.isEmpty || !seenIDs.insert(rule.id).inserted { fail(rule, "must have a unique non-empty id.") }
+            if rule.description.count > 200 { fail(rule, "description must be at most 200 characters.") }
+            if rule.callees.isEmpty { fail(rule, "must name at least one callee.") }
+            for callee in rule.callees where !isName(callee, dots: true) {
+                fail(rule, "callee '\(callee)' must be a dotted name of letters, digits and underscores.")
+            }
+            if !isValid(rule.argument) { fail(rule, "must select an argument by index (0 to 16) or keyword.") }
+            if let handler = rule.handlerArgument, !isValid(handler) { fail(rule, "handlerArgument must select an argument by index (0 to 16) or keyword.") }
+            for suffix in rule.stripSuffixes where !suffix.hasPrefix(".") || !isName(String(suffix.dropFirst()), dots: false) {
+                fail(rule, "stripSuffixes entry '\(suffix)' must be a dot and a name.")
+            }
+            if let label = rule.routeLabel, !isName(label, dots: false) { fail(rule, "routeLabel must be a keyword name.") }
+            if rule.kind == .resource {
+                if rule.targetPatterns.isEmpty { fail(rule, "needs at least one target pattern.") }
+                for pattern in rule.targetPatterns {
+                    if let issue = validatePattern(pattern) { fail(rule, "target pattern '\(pattern)': \(issue)") }
+                }
+            }
+            if rule.kind == .symbol {
+                if rule.symbolKinds.isEmpty { fail(rule, "needs at least one symbol kind.") }
+                if rule.symbolKinds.contains(where: { !allowedRelationSymbolKinds.contains($0) }) { fail(rule, "names a symbol kind that cannot be a target.") }
             }
         }
         return errors
@@ -90,7 +143,8 @@ public struct FrameworkRuleEngine: Sendable {
             origin: origin,
             license: decoded.license,
             detection: decoded.detection,
-            rules: decoded.rules
+            rules: decoded.rules,
+            relations: decoded.relations
         )
         let issues = Self.validate(normalized)
         if !issues.isEmpty {
@@ -212,6 +266,11 @@ public struct FrameworkRuleEngine: Sendable {
     }
 
     private func match(pattern: String, in files: [String]) -> [String] {
+        Self.glob(pattern, in: files)
+    }
+
+    /// Matches safe glob patterns (`**/` and single-segment `*`) against workspace-relative paths.
+    static func glob(_ pattern: String, in files: [String]) -> [String] {
         // Converts safe glob syntax (`**/` and single-segment `*`) into a case-insensitive anchored regex.
         var regex = "^"
         var index = pattern.startIndex
@@ -237,7 +296,9 @@ public struct FrameworkRuleEngine: Sendable {
         }
     }
 
-    public static let builtInPacks: [FrameworkRulePack] = [
+    public static let builtInPacks: [FrameworkRulePack] = appleBuiltInPacks + PythonFrameworkPacks.all
+
+    private static let appleBuiltInPacks: [FrameworkRulePack] = [
         FrameworkRulePack(
             id: "apple.swiftui",
             displayName: "SwiftUI",
