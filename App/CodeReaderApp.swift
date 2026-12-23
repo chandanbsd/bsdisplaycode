@@ -301,7 +301,7 @@ struct ReaderScreen: View {
     private var sidebar: some View {
         if let workspace = model.workspace {
             List {
-                if !model.javaProjects.isEmpty || !model.javaEntries.isEmpty {
+                if !model.javaProjects.isEmpty || !model.javaEntries.isEmpty || !model.javaRelationships.isEmpty || !model.javaFrameworks.isEmpty {
                     JavaProjectSection(model: model, workspace: workspace)
                 }
                 if !model.projectSummary.isEmpty {

@@ -145,6 +145,8 @@ final class ReaderModel {
         indexing?.cancel()
         indexing = nil
         intelligence = WorkspaceIntelligence()
+        javaRelationships = []
+        javaFrameworks = []
         javaProjects = []
         javaFiles = [:]
         javaEntries = []
@@ -165,6 +167,8 @@ final class ReaderModel {
     private(set) var work: Work?
     private(set) var status: String?
     private(set) var packages = Packages.ready
+    private(set) var javaRelationships: [JavaRelationship] = []
+    private(set) var javaFrameworks: [String] = []
     private(set) var javaProjects: [JavaProject] = []
     private(set) var javaFiles: [String: SourceFile] = [:]
     private(set) var javaEntries: [NavigationTarget] = []
@@ -565,10 +569,14 @@ final class ReaderModel {
             let summary = await intelligence.prepare(workspace: opened)
             let frameworks = await intelligence.frameworks()
             guard !Task.isCancelled, self.intelligence === intelligence else { return }
+            let relationships = await intelligence.javaRelationships
+            let javaFrameworks = await intelligence.javaFrameworks
             let projects = await intelligence.javaProjects
             let files = await intelligence.javaFiles
             let entries = await intelligence.javaEntries
             guard !Task.isCancelled, self.intelligence === intelligence else { return }
+            self.javaRelationships = relationships
+            self.javaFrameworks = javaFrameworks
             self.javaProjects = projects
             self.javaFiles = files
             self.javaEntries = entries
