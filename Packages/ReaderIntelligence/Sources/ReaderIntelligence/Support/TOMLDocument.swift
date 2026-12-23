@@ -50,6 +50,7 @@ public enum TOMLDocument {
         var i = 0
         var root: [String: TOMLValue] = [:]
         var currentTable: [String] = []
+        private let stack = StackSpace()
 
         init(_ text: String) {
             s = Array(text.unicodeScalars)
@@ -193,7 +194,7 @@ public enum TOMLDocument {
         // MARK: Values
 
         mutating func parseValue() -> TOMLValue? {
-            guard let c = peek() else { return nil }
+            guard let c = peek(), !stack.isLow else { return nil }
             switch c {
             case "\"":
                 if matches("\"\"\"") { return parseBasicString(multiline: true).map(TOMLValue.string) }

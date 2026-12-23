@@ -367,7 +367,7 @@ struct PythonFrameworkTests {
         rejects(base(#"{"id":"a","description":"d","kind":"symbol","callees":["x.y"],"argument":{"index":0}}"#, 2), containing: "symbol kind")
         rejects(base(#"{"id":"a","description":"d","kind":"route","callees":["x.y"],"argument":{"index":99}}"#, 2), containing: "argument")
         rejects(base(#"{"id":"a","description":"d","kind":"route","callees":["x.y"],"argument":{"index":0},"stripSuffixes":["as_view"]}"#, 2), containing: "stripSuffixes")
-        rejects(#"{"schemaVersion": 3, "id": "p", "displayName": "P", "relations": []}"#, containing: "Unsupported")
+        rejects(#"{"schemaVersion": 4, "id": "p", "displayName": "P", "relations": []}"#, containing: "Unsupported")
     }
 
     @Test("Keeps the built-in packs valid, serialisable and free of executable content")
@@ -406,6 +406,13 @@ struct PythonFrameworkTests {
             at: offset, in: "app.py", rules: engine.packs.flatMap(\.relations), workspaceFiles: ["pages/blog/index.html"]
         )
         #expect(resolved(outcome)?.filePath == "pages/blog/index.html")
+
+        // The reason says where this rule looks, since each has places of its own.
+        let missing = await index.followFrameworkRelation(
+            at: offset, in: "app.py", rules: engine.packs.flatMap(\.relations), workspaceFiles: []
+        )
+        guard case .unresolved(let reason)? = missing else { Issue.record("expected unresolved"); return }
+        #expect(reason == "The app shows no file for 'blog.index' in this workspace. It would be 'pages/blog/index.html'.")
     }
 }
 

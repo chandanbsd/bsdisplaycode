@@ -66,8 +66,8 @@ struct PythonIndexer {
     var imports: [PythonImport] = []
     var bindings: [PythonBinding] = []
     var valueHints: [PythonValueHint] = []
-    var callSites: [PythonCallSite] = []
-    var stringConstants: [PythonStringConstant] = []
+    var callSites: [CallSite] = []
+    var stringConstants: [StringConstant] = []
     var topLevelImports: [String] = []
     /// The names in `__all__`, once the module assigns it.
     var exportedNames: [String]?

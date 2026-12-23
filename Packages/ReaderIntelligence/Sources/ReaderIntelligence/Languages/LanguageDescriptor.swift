@@ -28,6 +28,8 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let text = LanguageID("text")
     public static let ini = LanguageID("ini")
     public static let pythonVersion = LanguageID("python-version")
+    public static let rust = LanguageID("rust")
+    public static let go = LanguageID("go")
     public static let objectiveC = LanguageID("objective-c")
     public static let objectiveCpp = LanguageID("objective-cpp")
     public static let c = LanguageID("c")

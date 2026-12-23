@@ -56,7 +56,7 @@ The code is never imported or run. When the source does not settle what a name m
    ),
    ```
 
-   Packs exist for Django, Flask, FastAPI and SQLAlchemy. `PythonFrameworkNavigator` also lists routes, so **Symbols** finds a view by its URL. [Python packs](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonFrameworkPacks.swift), [navigator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonFrameworkNavigator.swift)
+   Packs exist for Django, Flask, FastAPI and SQLAlchemy. `FrameworkRelationNavigator` also lists routes, so **Symbols** finds a view by its URL. [Python packs](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonFrameworkPacks.swift), [navigator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRelationNavigator.swift)
 6. A name that leaves the workspace becomes a dotted path, such as `os.path.join`. `PythonSourceStore` asks first whether a declared dependency provides it, and then the standard library. [Source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift)
 7. A dependency opens only at a version that the project fixes. The nearest folder wins. Within a folder, a lock file outranks a requirements file, which outranks the manifest. The archive from PyPI must match its published SHA-256:
 

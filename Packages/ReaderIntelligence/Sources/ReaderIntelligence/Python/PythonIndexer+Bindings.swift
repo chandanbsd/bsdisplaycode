@@ -144,7 +144,7 @@ extension PythonIndexer {
         } else if tokens.count == 1, first.kind == .identifier {
             bindName(first, as: kind, isTypeAlias: value.isTypeAlias)
             if let text = value.text, scope.kind != .function, stringConstants.count < Self.maxStringConstants {
-                stringConstants.append(PythonStringConstant(
+                stringConstants.append(StringConstant(
                     scope: scope.qualifiedName, name: first.text, value: text, range: first.range
                 ))
             }

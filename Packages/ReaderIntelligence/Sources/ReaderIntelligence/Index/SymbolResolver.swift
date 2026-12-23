@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A resolver answers only what the indexed files establish. When several declarations fit it returns all of
 /// them, and when none does it says why. It never picks one by guessing.
-protocol SymbolResolver {
+protocol SymbolResolver: Sendable {
     var table: SymbolTable { get }
 
     /// Whether this resolver answers for files in `language`.
