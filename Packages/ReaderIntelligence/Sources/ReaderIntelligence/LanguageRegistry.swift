@@ -29,6 +29,7 @@ public struct LanguageRegistry: Sendable {
         "bin",
         "obj",
         "node_modules",
+        "__pycache__",
     ]
 
     public init(descriptors: [LanguageDescriptor]) {
@@ -55,6 +56,7 @@ public struct LanguageRegistry: Sendable {
         switch id {
         case .java: return JavaLanguageProvider()
         case .swift: return SwiftLanguageProvider()
+        case .python: return PythonLanguageProvider()
         case .objectiveC, .objectiveCpp, .c, .cpp, .metal: return CFamilyLanguageProvider(languageID: id)
         default: return nil
         }
@@ -215,6 +217,15 @@ public struct LanguageRegistry: Sendable {
             kind: .source,
             fileExtensions: ["metal"],
             symbolImageName: "square.stack.3d.up",
+            capabilities: [.syntaxHighlighting]
+        ),
+        // Milestone 2: Python.
+        LanguageDescriptor(
+            id: .python,
+            displayName: "Python",
+            kind: .source,
+            fileExtensions: ["py", "pyi", "pyw"],
+            symbolImageName: "chevron.left.forwardslash.chevron.right",
             capabilities: [.syntaxHighlighting]
         ),
         LanguageDescriptor(
