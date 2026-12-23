@@ -213,3 +213,27 @@ extension JavaTests {
         #expect(JavaProject.jdkDocumentation(symbol: "String", imports: [], projects: [])?.documentationLinks.isEmpty == true)
     }
 }
+
+extension JavaTests {
+    @Test func localParentAndTestScope() throws {
+        let projects = JavaProject.parse([
+            "pom.xml": """
+            <project><groupId>sample</groupId><artifactId>parent</artifactId><version>1</version>
+            <dependencyManagement><dependencies><dependency><groupId>sample</groupId>
+            <artifactId>lib</artifactId><version>2</version></dependency></dependencies></dependencyManagement></project>
+            """,
+            "app/pom.xml": """
+            <project><parent><groupId>sample</groupId><artifactId>parent</artifactId><version>1</version></parent>
+            <artifactId>app</artifactId><dependencies><dependency><groupId>sample</groupId><artifactId>lib</artifactId>
+            <scope>test</scope></dependency></dependencies></project>
+            """,
+            "lib/pom.xml": "<project><groupId>sample</groupId><artifactId>lib</artifactId><version>2</version></project>",
+            "old/pom.xml": "<project><groupId>sample</groupId><artifactId>lib</artifactId><version>1</version></project>"
+        ])
+        #expect(projects.first { $0.name == "app" }?.dependencies.first?.version == "2")
+        let context = JavaVisibility(projects, sources: [:])
+        #expect(context.allows("lib/A.java", from: "app/src/test/App.java"))
+        #expect(!context.allows("old/A.java", from: "app/src/test/App.java"))
+        #expect(!context.allows("lib/A.java", from: "app/src/main/App.java"))
+    }
+}

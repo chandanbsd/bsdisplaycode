@@ -24,6 +24,10 @@ public struct JavaProject: Sendable, Identifiable {
     public var details: [String] = []
     public var dependencies: [JavaDependency] = []
     public var modules: [String] = []
+    var coordinate: String?
+    var release: String?
+    var parent: String?
+    var management: [String: String] = [:]
 
     public static func parse(_ manifests: [String: String]) -> [JavaProject] {
         var projects: [JavaProject] = []
@@ -90,6 +94,24 @@ public struct JavaProject: Sendable, Identifiable {
             }
             projects.append(project)
         }
+        // Only inherit from a checked-in parent whose complete coordinates match.
+        let parents = Dictionary(grouping: projects.filter { $0.coordinate != nil && $0.release != nil }) {
+            ($0.coordinate ?? "") + ":" + ($0.release ?? "")
+        }
+        for i in projects.indices {
+            var seen = Set<String>()
+            var next = projects[i].parent
+            var versions = projects[i].management
+            while let key = next, seen.insert(key).inserted, let matches = parents[key],
+                  matches.count == 1, let parent = matches.first {
+                versions.merge(parent.management) { child, _ in child }
+                next = parent.parent
+            }
+            projects[i].dependencies = projects[i].dependencies.map { dep in
+                guard dep.version == nil, let version = versions[dep.module] else { return dep }
+                return JavaDependency(module: dep.module, version: version, configuration: dep.configuration)
+            }
+        }
         return projects
     }
 
@@ -126,18 +148,27 @@ private final class Pom: NSObject, XMLParserDelegate {
             return input
         }
         project.name = fields["project.artifactId"] ?? path
+        if let group = fields["project.groupId"] ?? fields["project.parent.groupId"] {
+            project.coordinate = group + ":" + project.name
+        }
+        project.release = expand(fields["project.version"] ?? fields["project.parent.version"])
+        if let group = fields["project.parent.groupId"], let artifact = fields["project.parent.artifactId"],
+           let release = fields["project.parent.version"] {
+            project.parent = group + ":" + artifact + ":" + release
+        }
         project.modules = modules
         project.details = details
         if let parent = fields["project.parent.artifactId"] {
             project.details.append("Parent " + parent + " " + (fields["project.parent.version"] ?? "unverified"))
         }
         var managed: [String: String] = [:]
-        for entry in entries where entry["managed"] != nil {
+        for entry in entries where entry["managed"] != nil && entry["profile"] == nil {
             if let key = entry["key"] { managed[key] = expand(entry["version"]) }
         }
+        project.management = managed
         for entry in entries {
             guard let key = entry["key"] else { continue }
-            let version = entry["version"] == nil ? managed[key] : expand(entry["version"])
+            let version = entry["version"] == nil ? managed[key] : (expand(entry["version"]) ?? entry["version"])
             project.dependencies.append(JavaDependency(module: key, version: version,
                 configuration: entry["managed"] ?? entry["profile"] ?? entry["scope"] ?? "compile"))
         }
@@ -178,21 +209,27 @@ struct JavaVisibility {
     var roots = Set<String>()
     var edges: [String: Set<String>] = [:]
     var archives: [String: Set<String>] = [:]
+    var testArchives: [String: Set<String>] = [:]
+    var testEdges: [String: Set<String>] = [:]
 
     init(_ projects: [JavaProject], sources: [String: String]) {
         let builds = projects.filter { $0.id.hasSuffix("pom.xml") || ($0.id as NSString).lastPathComponent.hasPrefix("build.gradle") }
         for build in builds {
             let root = (build.id as NSString).deletingLastPathComponent
             roots.insert(root)
-            for module in build.modules {
+            for module in build.modules where !build.id.hasSuffix("pom.xml") {
                 edges[root, default: []].insert(module.replacingOccurrences(of: ":", with: "/"))
             }
             for dep in build.dependencies where !["Managed", "Conditional profile"].contains(dep.configuration) {
-                for other in builds where dep.module.hasSuffix(":" + other.name) {
-                    edges[root, default: []].insert((other.id as NSString).deletingLastPathComponent)
+                let test = dep.configuration.lowercased().hasPrefix("test")
+                for other in builds where dep.module == other.coordinate && dep.version != nil && dep.version == other.release {
+                    let peer = (other.id as NSString).deletingLastPathComponent
+                    if test { testEdges[root, default: []].insert(peer) }
+                    else { edges[root, default: []].insert(peer) }
                 }
                 if let url = dep.sourceURL, let dir = sources[url.absoluteString] {
-                    archives[root, default: []].insert(dir + "/")
+                    if test { testArchives[root, default: []].insert(dir + "/") }
+                    else { archives[root, default: []].insert(dir + "/") }
                 }
             }
         }
@@ -203,9 +240,17 @@ struct JavaVisibility {
     }
 
     func allows(_ path: String, from source: String) -> Bool {
-        guard !source.hasPrefix("/"), let origin = root(source) else { return true }
+        if source.hasPrefix("/") {
+            return archives.values.joined().contains { source.hasPrefix($0) && path.hasPrefix($0) }
+                || testArchives.values.joined().contains { source.hasPrefix($0) && path.hasPrefix($0) }
+        }
+        guard let origin = root(source) else { return !path.hasPrefix("/") && root(path) == nil }
         let destination = root(path)
         var queue = [origin], seen: Set<String> = []
+        if source.contains("src/test/") {
+            queue += testEdges[origin] ?? []
+            if testArchives[origin]?.contains(where: { path.hasPrefix($0) }) == true { return true }
+        }
         while let current = queue.popLast() {
             guard seen.insert(current).inserted else { continue }
             if path.hasPrefix("/") {
