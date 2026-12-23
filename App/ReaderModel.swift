@@ -85,7 +85,7 @@ actor SourceReader {
         } else if let lang = location.file.language?.id {
             let spans = LanguageRegistry.builtIn.provider(for: lang)?.highlight(source: source, path: location.file.path)
                 ?? ConfigHighlighter.highlight(source: source, language: lang)
-            highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: location.file.external == nil ? $0.link : nil) }
+            highlights = spans.map { HighlightSpan(offset: $0.offset, length: $0.length, kind: $0.kind, link: location.file.external == nil || lang == .java ? $0.link : nil) }
             markdown = nil
         } else {
             highlights = []
@@ -119,6 +119,7 @@ actor SourceReader {
 @Observable @MainActor
 final class ReaderModel {
     enum Work: String {
+        case javaSources = "Downloading Java sources"
         case opening = "Opening source"
         case cloning = "Cloning repository"
         case switching = "Switching branches"
@@ -144,6 +145,11 @@ final class ReaderModel {
         indexing?.cancel()
         indexing = nil
         intelligence = WorkspaceIntelligence()
+        javaRelationships = []
+        javaFrameworks = []
+        javaProjects = []
+        javaFiles = [:]
+        javaEntries = []
         candidates = nil
         externalFallback = nil
     }
@@ -161,6 +167,11 @@ final class ReaderModel {
     private(set) var work: Work?
     private(set) var status: String?
     private(set) var packages = Packages.ready
+    private(set) var javaRelationships: [JavaRelationship] = []
+    private(set) var javaFrameworks: [String] = []
+    private(set) var javaProjects: [JavaProject] = []
+    private(set) var javaFiles: [String: SourceFile] = [:]
+    private(set) var javaEntries: [NavigationTarget] = []
     private(set) var projectSummary = AppleProjectSummary()
     private(set) var detectedFrameworks: [FrameworkRulePack] = []
     // This repository's answer to the decompiling waiver: nil until it has been asked.
@@ -336,7 +347,7 @@ final class ReaderModel {
                 let result = await intelligence.resolveWithContext(at: offset, in: source)
                 switch result.outcome {
                 case .resolved(let target):
-                    guard let targetFile = workspace.files.first(where: { $0.path == target.filePath }) else {
+                    guard let targetFile = javaFiles[target.filePath] ?? workspace.files.first(where: { $0.path == target.filePath }) else {
                         throw ReaderError.message("The destination '\(target.filePath)' is not in this workspace.")
                     }
                     destination = ReadingLocation(file: targetFile, offset: target.offset)
@@ -349,6 +360,11 @@ final class ReaderModel {
                     )
                     return
                 case .unresolved(let reason):
+                    if source.language?.id == .java, let name = result.referenceName,
+                       let docs = JavaProject.jdkDocumentation(symbol: name, imports: result.imports, projects: javaProjects) {
+                        externalFallback = docs
+                        return
+                    }
                     if source.language?.id == .swift, let symbolName = result.referenceName {
                         if let spec = SwiftExternalSources.upstreamSource(for: symbolName) {
                             do {
@@ -381,7 +397,7 @@ final class ReaderModel {
 
     func openCandidate(_ target: NavigationTarget, from origin: ReadingLocation) async {
         guard let workspace,
-              let file = workspace.files.first(where: { $0.path == target.filePath }) else { return }
+              let file = javaFiles[target.filePath] ?? workspace.files.first(where: { $0.path == target.filePath }) else { return }
         await perform(.opening) {
             let next = try await reader.read(ReadingLocation(file: file, offset: target.offset), in: workspace)
             showDestination(next, from: origin)
@@ -398,9 +414,9 @@ final class ReaderModel {
         return await intelligence.searchSymbols(query: query)
     }
 
-    func findReferences(named name: String) async -> [NavigationTarget] {
+    func findReferences(to symbol: SymbolDeclaration) async -> [NavigationTarget] {
         await indexing?.value
-        return await intelligence.findReferences(named: name)
+        return await intelligence.findReferences(to: symbol)
     }
 
     func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {
@@ -535,10 +551,35 @@ final class ReaderModel {
         projectSummary = AppleProjectSummary()
         detectedFrameworks = []
         downloadPackages()
+        startIndexing(opened)
+    }
+
+    func downloadJava(_ dependency: JavaDependency) async {
+        guard let workspace else { return }
+        await perform(.javaSources) {
+            try await JavaSources.download(dependency)
+            startIndexing(workspace)
+            await indexing?.value
+        }
+    }
+
+    private func startIndexing(_ opened: SourceWorkspace) {
+        indexing?.cancel()
         indexing = Task { [intelligence] in
             let summary = await intelligence.prepare(workspace: opened)
             let frameworks = await intelligence.frameworks()
             guard !Task.isCancelled, self.intelligence === intelligence else { return }
+            let relationships = await intelligence.javaRelationships
+            let javaFrameworks = await intelligence.javaFrameworks
+            let projects = await intelligence.javaProjects
+            let files = await intelligence.javaFiles
+            let entries = await intelligence.javaEntries
+            guard !Task.isCancelled, self.intelligence === intelligence else { return }
+            self.javaRelationships = relationships
+            self.javaFrameworks = javaFrameworks
+            self.javaProjects = projects
+            self.javaFiles = files
+            self.javaEntries = entries
             self.projectSummary = summary
             self.detectedFrameworks = frameworks
         }

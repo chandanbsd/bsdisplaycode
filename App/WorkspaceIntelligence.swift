@@ -18,19 +18,45 @@ actor WorkspaceIntelligence {
     private var importedModules: Set<String> = []
     private var workspacePaths: [String] = []
 
+    private(set) var javaRelationships: [JavaRelationship] = []
+    private(set) var javaFrameworks: [String] = []
+    private(set) var javaProjects: [JavaProject] = []
+    private(set) var javaFiles: [String: SourceFile] = [:]
+    private(set) var javaEntries: [NavigationTarget] = []
+
     private var loadedPersistedRules = false
 
     func prepare(workspace: SourceWorkspace) async -> AppleProjectSummary {
         loadPersistedUserRulesIfNeeded()
         let nextIndex = WorkspaceIndex()
         var cacheChanged = false
-        if let repository = workspace.repository {
-            let key = repository.id.uuidString
-            await nextIndex.load(from: indexCacheURL(key: key), expectedWorkspaceKey: key,
-                                 expectedRevision: repository.revision)
+        let key = workspace.repository?.id.uuidString ?? workspace.root.path
+        let revision = workspace.repository?.revision ?? "folder"
+        await nextIndex.load(from: indexCacheURL(key: key), expectedWorkspaceKey: key, expectedRevision: revision)
+        var manifests: [String: String] = [:]
+        for file in workspace.files where file.language?.id == .maven || file.language?.id == .gradle {
+            manifests[file.path] = try? workspace.text(of: file)
         }
-
+        let projects = JavaProject.parse(manifests)
+        var external: [String: SourceFile] = [:]
+        var sources: [String: String] = [:]
+        for dependency in Set(projects.flatMap(\.dependencies)) {
+            if let url = dependency.sourceURL { sources[url.absoluteString] = JavaSources.folder(dependency)?.path }
+            for file in JavaSources.files(dependency) { external[file.path] = file }
+        }
+        await nextIndex.setJavaProjects(projects, sources: sources)
         let paths = workspace.files.map(\.path)
+        let allFiles = Array(external.values) + workspace.files
+        let count = await nextIndex.indexedFileCount
+        await nextIndex.retainOnly(paths: Set(allFiles.map(\.path)))
+        cacheChanged = await nextIndex.indexedFileCount != count
+        var entries: [NavigationTarget] = []
+        func entryPoints(_ snapshot: FileIndexSnapshot) -> [NavigationTarget] {
+            guard snapshot.language == .java else { return [] }
+            return snapshot.declarations.filter {
+                $0.name == "main" && $0.kind == .method && $0.modifiers.contains("static")
+            }.map { NavigationTarget(declaration: $0) }
+        }
         var allImports: Set<String> = []
 
         var xcodeProjects: [XcodeProjectInfo] = []
@@ -41,23 +67,34 @@ actor WorkspaceIntelligence {
         var cocoaPods: [CocoaPodDependency] = []
         var xcconfigs: [XCConfigInfo] = []
 
-        for file in workspace.files {
+        for file in allFiles {
             guard !Task.isCancelled else { return AppleProjectSummary() }
             guard let lang = file.language?.id else { continue }
             if let provider = LanguageRegistry.builtIn.provider(for: lang) {
                 // A Git snapshot is immutable. Reuse its complete index, including
                 // framework calls. Manifests still need the separate project parser.
                 let cached = await nextIndex.snapshot(for: file.path)
-                if let cached { allImports.formUnion(cached.imports) }
                 let isManifest = file.name.lowercased() == "package.swift"
-                if cached != nil && !isManifest { continue }
-                guard let text = try? workspace.text(of: file) else { continue }
-                if cached == nil {
-                    let snapshot = provider.index(source: text, path: file.path, contentHash: WorkspaceIndex.contentHash(of: text))
+                if let cached, workspace.repository != nil, !isManifest {
+                    allImports.formUnion(cached.imports)
+                    entries += entryPoints(cached)
+                    continue
+                }
+                guard let text = try? workspace.text(of: file) else {
+                    await nextIndex.removeFile(at: file.path)
+                    continue
+                }
+                let hash = WorkspaceIndex.contentHash(of: text)
+                let snapshot: FileIndexSnapshot
+                if let cached, cached.contentHash == hash {
+                    snapshot = cached
+                } else {
+                    snapshot = provider.index(source: text, path: file.path, contentHash: hash)
                     await nextIndex.upsert(snapshot)
                     cacheChanged = true
-                    allImports.formUnion(snapshot.imports)
                 }
+                allImports.formUnion(snapshot.imports)
+                entries += entryPoints(snapshot)
                 if isManifest {
                     swiftPackages.append(AppleProjectParsers.parsePackageSwift(text, filePath: file.path))
                 }
@@ -92,11 +129,27 @@ actor WorkspaceIntelligence {
         }
 
         guard !Task.isCancelled else { return AppleProjectSummary() }
-        if cacheChanged, let repository = workspace.repository {
-            let key = repository.id.uuidString
-            try? await nextIndex.save(to: indexCacheURL(key: key), workspaceKey: key, revision: repository.revision)
+        if cacheChanged {
+            try? await nextIndex.save(to: indexCacheURL(key: key), workspaceKey: key, revision: revision)
         }
 
+        var schemas: [String: String] = [:]
+        if workspace.files.contains(where: { $0.language?.id == .java }) {
+            var remaining = 2_000_000
+            for file in workspace.files where file.path.hasSuffix(".sql") && remaining > 0 {
+                guard let size = try? workspace.url(of: file).resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= remaining, let text = try? workspace.text(of: file) else { continue }
+                remaining -= size
+                schemas[file.path] = text
+            }
+        }
+        self.javaRelationships = await nextIndex.javaRelationships(schemas: schemas)
+        self.javaFrameworks = [
+            ("org.springframework.", "Spring"), ("jakarta.", "Jakarta EE"), ("org.hibernate.", "Hibernate")
+        ].compactMap { prefix, name in allImports.contains(where: { $0.hasPrefix(prefix) }) ? name : nil }
+        self.javaProjects = projects
+        self.javaFiles = external
+        self.javaEntries = entries
         self.index = nextIndex
         self.workspacePaths = paths
         self.importedModules = allImports
@@ -129,7 +182,7 @@ actor WorkspaceIntelligence {
 
         let outcome = await index.resolveDefinition(
             symbolName: ref.name, fromFile: file.path,
-            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier
+            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier, offset: offset
         )
         return (outcome, ref.name, snapshot.imports)
     }
@@ -174,8 +227,8 @@ actor WorkspaceIntelligence {
         ruleEngine.removePack(id: id)
     }
 
-    func findReferences(named name: String) async -> [NavigationTarget] {
-        await index.findReferences(named: name)
+    func findReferences(to symbol: SymbolDeclaration) async -> [NavigationTarget] {
+        await index.findReferences(to: symbol)
     }
 
     func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {

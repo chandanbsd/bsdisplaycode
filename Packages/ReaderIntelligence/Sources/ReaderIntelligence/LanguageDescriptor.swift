@@ -17,6 +17,10 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
 
     public static let csharp = LanguageID("csharp")
     public static let markdown = LanguageID("markdown")
+    public static let maven = LanguageID("maven")
+    public static let gradle = LanguageID("gradle")
+    public static let javaResource = LanguageID("java-resource")
+    public static let java = LanguageID("java")
     public static let swift = LanguageID("swift")
     public static let objectiveC = LanguageID("objective-c")
     public static let objectiveCpp = LanguageID("objective-cpp")

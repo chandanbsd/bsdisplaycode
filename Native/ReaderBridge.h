@@ -11,6 +11,7 @@ char *reader_default_branch(const char *repository, char **branch);
 char *reader_markdown(const char *source);
 void reader_dispose(char *buffer);
 
+int reader_java_sources(const char *archive, const char *directory);
 char *reader_highlight(const char *source);
 char *reader_resolve(const char *root, const char *file, const char *framework, const char *cache, int offset, int decompile);
 

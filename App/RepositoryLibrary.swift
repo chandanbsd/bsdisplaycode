@@ -26,7 +26,7 @@ enum ReaderError: LocalizedError {
 
 actor RepositoryLibrary {
     private let manager = FileManager.default
-    private static let exportMarker = "export-v3-"
+    private static let exportMarker = "export-v4-"
 
     private var directory: URL {
         get throws {
@@ -168,7 +168,7 @@ actor RepositoryLibrary {
 
     private func export(_ revision: String, location: URL) throws {
         let root = snapshot(revision, location: location)
-        // Re-export legacy C#-only snapshots from their local Git objects once.
+        // Re-export snapshots created before Java support from their local Git objects once.
         // The marker sits outside the checkout so repository files cannot forge it.
         let marker = location.appending(path: Self.exportMarker + revision)
         if manager.fileExists(atPath: root.path), manager.fileExists(atPath: marker.path) { return }

@@ -53,6 +53,7 @@ public struct LanguageRegistry: Sendable {
     /// Native providers share one dispatch path for both rendering and indexing.
     public func provider(for id: LanguageID) -> (any LanguageProvider)? {
         switch id {
+        case .java: return JavaLanguageProvider()
         case .swift: return SwiftLanguageProvider()
         case .objectiveC, .objectiveCpp, .c, .cpp, .metal: return CFamilyLanguageProvider(languageID: id)
         default: return nil
@@ -132,6 +133,26 @@ public struct LanguageRegistry: Sendable {
             fileExtensions: ["csproj", "props", "targets"],
             symbolImageName: "shippingbox",
             capabilities: [.projectDiscovery, .dependencyNavigation]
+        ),
+
+        LanguageDescriptor(
+            id: .java, displayName: "Java", kind: .source, fileExtensions: ["java"],
+            capabilities: [.syntaxHighlighting, .fileOutline, .symbolSearch, .definition, .references,
+                           .typeHierarchy, .callHierarchy, .documentation, .frameworkConventions,
+                           .projectDiscovery, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .maven, displayName: "Maven", kind: .project, exactFileNames: ["pom.xml"],
+            symbolImageName: "shippingbox", capabilities: [.projectDiscovery, .dependencyNavigation, .syntaxHighlighting]
+        ),
+        LanguageDescriptor(
+            id: .gradle, displayName: "Gradle", kind: .project, fileExtensions: ["gradle", "lockfile"],
+            exactFileNames: ["build.gradle.kts", "settings.gradle.kts", "libs.versions.toml", "gradle.properties"],
+            symbolImageName: "shippingbox", capabilities: [.projectDiscovery, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .javaResource, displayName: "Project resource", kind: .resource,
+            fileExtensions: ["properties", "yaml", "yml", "sql", "jsp", "ftl", "xhtml"]
         ),
 
         // Milestone 1: Swift and Apple ecosystem.
