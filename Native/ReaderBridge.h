@@ -38,9 +38,6 @@ char *reader_highlight(const char *source);
 // `decompile` is 0 for never, 1 for allowed and 2 to ask first, which answers with a waiver.
 char *reader_resolve(const char *root, const char *file, const char *framework, const char *cache, int offset, int decompile);
 
-// Unpacks the Java files of an archive into an empty directory and returns how many there were, or 0.
-int reader_java_sources(const char *archive, const char *directory);
-
 typedef void (*reader_progress)(void *context, int finished, int total);
 // Downloads what the workspace refers to, and returns the failures as [{name, reason}]. Progress arrives on any thread.
 char *reader_restore(const char *root, const char *framework, const char *cache, reader_progress progress, void *context);

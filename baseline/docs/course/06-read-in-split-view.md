@@ -18,7 +18,7 @@ Split View fits inside the detail column of the sidebar navigation. The two pane
 
 ## Walkthrough
 
-1. The toolbar calls `ReaderModel.toggleSplit` when a main pane exists. `ReaderScreen` lays out the panes by the window scene's interface orientation. `AnyLayout` lets SwiftUI switch the arrangement of the same pane views. `ForEach` identifies each pane by its page ID, which travels with it when the panes swap. [SwiftUI screen](../../../App/CodeReaderApp.swift), [reader model](../../../App/ReaderModel.swift)
+1. The toolbar calls `ReaderModel.toggleSplit` when a main pane exists. `ReaderScreen` lays out the panes by the window scene's interface orientation. `AnyLayout` lets SwiftUI switch the arrangement of the same pane views. `ForEach` identifies each pane by its page ID, which travels with it when the panes swap. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [reader model](../../../App/Model/ReaderModel.swift)
 2. The sidebar calls `openFile`. A symbol action in any code view carries the originating pane and UTF-16 offset to `goToDefinition` (opening the **Choose Destination** sheet when non-C# navigation returns multiple candidates). A rendered Markdown link carries its URL and originating pane ID to the model. Each path reads the destination before calling `showDestination`. Under Split View, the model saves the previous second pane when there is one.
 
    ```swift
@@ -28,19 +28,19 @@ Split View fits inside the detail column of the sidebar navigation. The two pane
    secondPane = next
    ```
 
-   [Reader model](../../../App/ReaderModel.swift)
-3. UIKit records the character nearest the top of the viewport and its vertical offset. After a size change it lays out the text again and restores that anchor. In Rendered Markdown, an app script in a WebKit content world saves the nearest article text node, character offset and viewport position, with a fallback to vertical scroll pixels. The web view restores the saved position after a resize or a page load that reuses it. [Code view](../../../App/CodeTextView.swift), [Markdown view](../../../App/MarkdownView.swift)
-4. **Back** in the second pane rereads the last saved location and attaches the existing `ReadingPosition`, which carries both `showsMarkdownSource` and `showsResourceSource`. **Make Main** swaps the two panes with their positions and clears the second pane's history. **Close Split View** drops the second pane and its history. The main single-pane history is available again after closing. [Reader model](../../../App/ReaderModel.swift)
+   [Reader model](../../../App/Model/ReaderModel.swift)
+3. UIKit records the character nearest the top of the viewport and its vertical offset. After a size change it lays out the text again and restores that anchor. In Rendered Markdown, an app script in a WebKit content world saves the nearest article text node, character offset and viewport position, with a fallback to vertical scroll pixels. The web view restores the saved position after a resize or a page load that reuses it. [Code view](../../../App/Views/Reading/CodeTextView.swift), [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
+4. **Back** in the second pane rereads the last saved location and attaches the existing `ReadingPosition`, which carries both `showsMarkdownSource` and `showsResourceSource`. **Make Main** swaps the two panes with their positions and clears the second pane's history. **Close Split View** drops the second pane and its history. The main single-pane history is available again after closing. [Reader model](../../../App/Model/ReaderModel.swift)
 
 ## Alternatives and why this one
 
-- Saving only the vertical pixel offset can recover that distance in a viewport with the same wrapping. The comment in `MarkdownView` explains the use of text node offsets. They survive line wrapping when the pane changes width. The text view also maps a character back to the new layout. [Markdown position script](../../../App/MarkdownView.swift), [code view](../../../App/CodeTextView.swift)
+- Saving only the vertical pixel offset can recover that distance in a viewport with the same wrapping. The comment in `MarkdownView` explains the use of text node offsets. They survive line wrapping when the pane changes width. The text view also maps a character back to the new layout. [Markdown position script](../../../App/Views/Reading/MarkdownView.swift), [code view](../../../App/Views/Reading/CodeTextView.swift)
 
 ## Pitfalls and failure modes
 
-- The first second-pane destination creates no second-pane history entry. Back becomes available after a second destination replaces the first. Selecting the same file already in that pane leaves it in place, while a link with a heading fragment can open a different position in that file. [Reader model](../../../App/ReaderModel.swift)
-- A failed read, definition lookup or local Markdown link leaves the visible panes and their history in place and shows an alert. [Reader model](../../../App/ReaderModel.swift)
-- Opening another workspace, switching branches or applying a changed Pull clears the pane state. Refreshing the branch list and a same-revision Pull preserve it. [Reader model](../../../App/ReaderModel.swift)
+- The first second-pane destination creates no second-pane history entry. Back becomes available after a second destination replaces the first. Selecting the same file already in that pane leaves it in place, while a link with a heading fragment can open a different position in that file. [Reader model](../../../App/Model/ReaderModel.swift)
+- A failed read, definition lookup or local Markdown link leaves the visible panes and their history in place and shows an alert. [Reader model](../../../App/Model/ReaderModel.swift)
+- Opening another workspace, switching branches or applying a changed Pull clears the pane state. Refreshing the branch list and a same-revision Pull preserve it. [Reader model](../../../App/Model/ReaderModel.swift)
 
 ## Practice
 
