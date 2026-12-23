@@ -1,5 +1,5 @@
-# Confirm why folder access stays with the Files copy
+# Confirm why a folder is read in place
 kind: inferred-reason
 about: baseline/docs/course/01-open-a-files-folder.md
 
-The [folder walkthrough](../docs/course/01-open-a-files-folder.md#alternatives-and-why-this-one) infers that scoped access avoids duplicating the selected tree. Confirm the reason or supply the original rationale.
+The [folder chapter](../docs/course/01-open-a-files-folder.md#alternatives-and-why-this-one) infers that a folder is read in place to avoid a second copy of what Files already has. Confirm the reason or give the original one.

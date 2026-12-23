@@ -1,5 +1,5 @@
-# Confirm why definition lookup uses semantic binding
+# Confirm why definition lookup binds names
 kind: inferred-reason
 about: baseline/docs/course/03-follow-a-csharp-definition.md
 
-The [C# walkthrough](../docs/course/03-follow-a-csharp-definition.md#alternatives-and-why-this-one) infers that semantic binding was chosen to distinguish same-name candidates at a call site. Confirm the reason or supply the original rationale.
+The [C# chapter](../docs/course/03-follow-a-csharp-definition.md#alternatives-and-why-this-one) infers that names are bound with a compilation to tell apart declarations that share a name. Confirm the reason or give the original one.
