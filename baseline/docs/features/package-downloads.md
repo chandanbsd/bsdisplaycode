@@ -1,4 +1,4 @@
-# Download what a project depends on
+# Download what a C# project depends on
 covers: the automatic download of .NET and NuGet packages, its progress and failures, and retrying
 
 ## What it is and why
@@ -33,9 +33,10 @@ flowchart LR
 | It isn't on nuget.org. Private packages aren't supported. | Read without it. Names from that package may not resolve. |
 | nuget.org has no version matching … | Check the version the project names. |
 | The download from nuget.org did not finish. | Tap **Try Again**. |
-| A project file could not be read. | Check the project's XML files. |
+| A project file could not be read. | The download stopped early. Tap **Try Again**. |
 | It could not be saved on this iPad. | Check free storage, then tap **Try Again**. |
+| It is too large to unpack. | The package is refused. Read without it. |
 
 ## Limits today
 
-Only nuget.org is used. Downloaded packages stay on the iPad, are shared between projects and have no removal control in the app. [Download walkthrough](../course/07-download-what-a-workspace-needs.md)
+Only nuget.org is used. A project file that cannot be read is skipped without an entry in the list. Downloaded packages stay on the iPad, are shared between projects and cannot be removed in the app. [Java](java-reader.md) and [Python](python-reader.md) sources download only when you ask for them. [Download walkthrough](../course/07-download-what-a-workspace-needs.md)

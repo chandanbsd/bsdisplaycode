@@ -14,7 +14,7 @@ Anyone viewing a C# file in an open workspace. A definition jump needs enough av
 ```mermaid
 flowchart LR
     Select[Select a C# file] --> Read[Read numbered and highlighted source]
-    Read --> Symbol[Activate a symbol]
+    Read --> Symbol[Tap a name]
     Symbol --> Resolve{Where is it declared?}
     Resolve -->|In the workspace| Mode{Split View active?}
     Resolve -->|In .NET or a package| Library[Library code]
@@ -25,8 +25,8 @@ flowchart LR
     Resolve -->|Not resolved| Alert[Read the alert and continue]
 ```
 
-1. Select a `.cs` file to read it. The view shows line numbers. Names that can be looked up are tappable and carry no underline or link color.
-2. Activate a name for **Go to Definition**. When the lookup succeeds, Code Reader opens the file containing the declaration and highlights the destination line. A lookup can take a few seconds while original source is fetched.
+1. Select a `.cs` file to read it. Names that can be looked up look like the rest of the code, without an underline.
+2. Tap a name for **Go to Definition**. When the lookup succeeds, Code Reader opens the file containing the declaration and highlights the destination line. A lookup can take a few seconds while original source is fetched.
 3. In single-pane mode, tap **Back** to return to the calling location. In [Split View](split-view.md), definitions open in the second pane. Its **Back** button returns to the location previously displayed in that pane when one is available.
 
 ## When things go wrong
@@ -35,4 +35,4 @@ A symbol may be unresolved or tied to ambiguous project membership. The alert re
 
 ## Limits today
 
-Lookups use a subset of C# project settings, and code made by source generators is not produced. [Follow a C# definition](../course/03-follow-a-csharp-definition.md)
+Lookups use a subset of C# project settings, and code made by source generators is not produced. C# files have no **Outline**, and **Symbols** does not include them. [Follow a C# definition](../course/03-follow-a-csharp-definition.md)

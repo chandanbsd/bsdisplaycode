@@ -18,7 +18,7 @@ flowchart LR
     See --> Later[Reopen the app with the same choice]
 ```
 
-1. Tap **Theme**, the palette button in the reading pane's toolbar.
+1. Tap **Theme**, the palette button in the toolbar.
 2. Pick one of the choices. **System** is the default.
 
    | Choice | Code colors | App appearance |
@@ -28,13 +28,13 @@ flowchart LR
    | VS Code Dark+ | VS Code Dark+ | Dark |
    | Sublime (Monokai) | Monokai, with italic type names | Dark |
 
-3. Each open code page (C#, Swift, Objective-C, Objective-C++, C, C++, Metal, `.xcconfig`, JSON, and XML/plist files) recolors in place, including both panes of Split View. The choice is saved for the next launch.
+3. Open code pages change color in place, in both panes of Split View. The choice is saved for the next launch.
 
-Keywords, control-flow words, strings, numbers, comments, types, methods and other names have their own roles. A theme may give several roles the same color.
+C#, Swift, Objective-C, C, C++, Metal, Java, Python, TOML, JSON, XML, INI, requirements and `.xcconfig` files are colored. Other files, such as `.csproj`, Gradle and YAML, use one text color. Keywords, control-flow words, strings, numbers, comments, types, methods and other names have their own roles. A theme may give several roles the same color.
 
 ## When things go wrong
 
-A name may take a color that does not match what it is, because roles are judged from the open file alone. Definition lookup is unaffected: activate the name as usual.
+A name may take a color that does not match what it is, because roles are judged from the open file alone. Definition lookup is unaffected: tap the name as usual.
 
 ## Limits today
 

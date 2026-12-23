@@ -25,15 +25,16 @@ flowchart LR
 1. Choose **Clone Repository**, enter the HTTPS clone URL, then tap **Clone**. The app opens the initial branch and adds the repository to **Downloaded**.
 2. Reopen the downloaded item to return to its saved branch. The toolbar shows the branch, and an open file's header shows the short commit identifier.
 3. Tap the branch name to choose another branch. A download icon marks other branches with saved revisions. **Refresh Branches** updates the list when connected.
-4. Tap **Pull** to open the selected branch's current remote revision. Pull follows the remote tip, including after a force-push. A branch switch or a Pull that opens a new revision returns to a single reading pane. A same-revision Pull shows **Up to date** and keeps the current panes. Opening a repository, switching branches and Pull also start a [package download](package-downloads.md).
-5. From **Downloaded**, swipe for **Remove** or use **Remove Download** in the context menu, then confirm removal of that iPad copy. Its [decompiling answer](library-code.md) is forgotten too, and downloaded packages stay.
+4. Tap **Pull** to open the selected branch's current remote revision. Pull follows the remote tip, including after a force-push. A branch switch or a Pull that opens a new revision keeps your file open if it still exists and returns to a single reading pane. A same-revision Pull shows **Up to date** and keeps the current panes. Opening a repository, switching branches and Pull also start a [package download](package-downloads.md).
+5. From **Downloaded**, swipe for **Remove** or use **Remove Download** in the context menu, then confirm removal of that iPad copy. Its [decompiling answer](library-code.md) is forgotten too. Downloaded packages and library sources stay.
 
 ## When things go wrong
 
 - A rejected URL shows an alert. Enter the public HTTPS clone URL without credentials, a query or a fragment.
 - If the remote is unreachable, dismiss the alert and continue reading the saved copy. Pull or refresh again when the remote is reachable.
+- If the app closed during a clone, the unfinished copy is removed the next time the library opens. Clone it again.
 - Pull on a branch that was removed upstream can fail while the saved revision is still readable. Use the branch picker to select another branch.
 
 ## Limits today
 
-The library supports anonymous HTTPS downloads and read-only snapshots. It offers no authentication or push controls. [Read a saved Git repository](../course/02-read-a-saved-repository.md)
+The library reads public repositories over HTTPS without signing in, and cannot push. An address that redirects is refused, so enter the final one. Pull replaces the branch's earlier saved revision. [Read a saved Git repository](../course/02-read-a-saved-repository.md)

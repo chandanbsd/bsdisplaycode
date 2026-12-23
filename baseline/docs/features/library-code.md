@@ -1,5 +1,5 @@
 # Read code from .NET and packages
-covers: opening a definition that lives in .NET, ASP.NET Core, a package or a DLL, and choosing whether it may be decompiled
+covers: opening a C# definition that lives in .NET, ASP.NET Core, a package or a DLL, and choosing whether it may be decompiled
 
 ## What it is and why
 
@@ -23,7 +23,7 @@ flowchart TD
     Can -->|No| Signatures
 ```
 
-1. Activate a name and choose **Go to Definition**. The file opens like any other, with line numbers and theme colors. In [Split View](split-view.md) it opens in the second pane.
+1. Tap a name and choose **Go to Definition**. The file opens like any other, with line numbers and theme colors. In [Split View](split-view.md) it opens in the second pane.
 2. Read the header under the file name. It gives the assembly and version, and one of these labels.
 
    | Label | What you are reading |
