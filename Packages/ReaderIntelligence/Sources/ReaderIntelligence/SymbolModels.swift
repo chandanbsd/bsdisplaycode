@@ -259,6 +259,8 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
     public let imports: [String]
     public let java: JavaContext?
     public let frameworkCalls: [FrameworkCallSite]
+    /// Python-only facts. `nil` for every other language and for indexes saved before Python support.
+    public let python: PythonFileFacts?
 
     public init(
         filePath: String,
@@ -268,7 +270,8 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         references: [SymbolReference] = [],
         imports: [String] = [],
         frameworkCalls: [FrameworkCallSite] = [],
-        java: JavaContext? = nil
+        java: JavaContext? = nil,
+        python: PythonFileFacts? = nil
     ) {
         self.filePath = filePath
         self.language = language
@@ -278,6 +281,24 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.imports = imports
         self.java = java
         self.frameworkCalls = frameworkCalls
+        self.python = python
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case filePath, language, contentHash, declarations, references, imports, java, frameworkCalls, python
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.filePath = try c.decode(String.self, forKey: .filePath)
+        self.language = try c.decode(LanguageID.self, forKey: .language)
+        self.contentHash = try c.decode(String.self, forKey: .contentHash)
+        self.declarations = try c.decode([SymbolDeclaration].self, forKey: .declarations)
+        self.references = try c.decode([SymbolReference].self, forKey: .references)
+        self.imports = try c.decode([String].self, forKey: .imports)
+        self.java = try c.decodeIfPresent(JavaContext.self, forKey: .java)
+        self.frameworkCalls = try c.decode([FrameworkCallSite].self, forKey: .frameworkCalls)
+        self.python = try c.decodeIfPresent(PythonFileFacts.self, forKey: .python)
     }
 }
 
