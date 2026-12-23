@@ -27,6 +27,20 @@ jobs:
       - name: Test language providers and workspace navigation
         run: swift test --package-path Packages/ReaderIntelligence
 
+  semantics:
+    name: C# analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Test definition lookup, packages and licenses
+        run: dotnet test Native/Semantics.Tests
+
   app:
     name: iPad app
     runs-on: macos-latest

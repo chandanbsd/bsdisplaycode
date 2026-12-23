@@ -1,7 +1,11 @@
 using System.Net;
 
+// Fetches over HTTPS only.
 internal static class Downloads
 {
+    // A response is held in memory, so one larger than this fails like a broken connection.
+    private const long MaxBytes = 256L << 20;
+
     private static readonly HttpClient Client = Create();
 
     internal static byte[]? Get(string url, TimeSpan timeout, string? checksum = null) =>
@@ -27,8 +31,8 @@ internal static class Downloads
             AutomaticDecompression = DecompressionMethods.All,
             ConnectTimeout = TimeSpan.FromSeconds(15)
         })
-        { Timeout = Timeout.InfiniteTimeSpan };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("CodeReader/1.0");
+        { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = MaxBytes };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BSDisplayCode");
         return client;
     }
 
