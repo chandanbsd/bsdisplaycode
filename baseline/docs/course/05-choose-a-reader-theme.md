@@ -1,75 +1,70 @@
 # Choose a reader theme
-covers: choosing a reader theme, from the Theme menu to colored C#, the app appearance and the saved choice
+covers: choosing a reader theme, from the Theme menu to colored code, the app appearance and the saved choice
 
 ## The flow
 
 ```mermaid
 flowchart LR
-    Menu[Theme menu] --> Stored[Saved ThemeChoice]
-    Stored --> Window[Window light or dark override]
-    Stored --> Theme[CodeTheme colors]
+    Menu[Theme menu] --> Stored[ThemeChoice in user defaults]
+    Stored --> Window[Light or dark override on every window]
+    Stored --> Theme[CodeTheme]
     System[iPad appearance] -->|System choice| Theme
-    Parse[Roslyn syntax roles] --> Paint[Attributed UIKit text]
+    Highlighter[Highlighter of the language] --> Roles[Spans with a SyntaxRole]
+    Roles --> Paint[Attributed text]
     Theme --> Paint
 ```
 
-One saved choice drives two things: the appearance of the whole app and the colors of every code page. The highlighters name roles and the theme supplies colors. [Architecture flow](../architecture/README.md#color-a-code-page)
+One choice drives two things: the appearance of the app and the colors of code. Highlighters name roles, and only the theme knows colors. [Architecture flow](../architecture/README.md#color-a-code-page)
 
 ## Walkthrough
 
-1. `ThemeChoice` is a Swift enum with a `String` raw value, which lets the `@AppStorage` property wrapper save it in user defaults and redraw the view when it changes. A SwiftUI `Picker` inside a `Menu` writes to it through the `$themeChoice` binding.
+1. `ThemeChoice` is an enum backed by text, so SwiftUI's `@AppStorage` can keep it in user defaults and redraw whatever reads it.
 
    ```swift
    @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
    ```
 
-   [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [theme choice](../../../App/Views/ReaderTheme.swift)
-2. `.onChange(of: themeChoice, initial: true)` runs once when the screen appears and again on each change. It sets a UIKit override on every window. A code comment gives the reason: sheets and popovers follow, and System can take over again.
+   [Screen](../../../App/Views/ReaderScreen.swift), [theme](../../../App/Views/ReaderTheme.swift)
+2. `.onChange(of: themeChoice, initial: true)` runs at the start and after each change. It sets the appearance on the windows:
 
    ```swift
-   window.overrideUserInterfaceStyle = choice.interfaceStyle
+   for window in scene.windows { window.overrideUserInterfaceStyle = interfaceStyle }
    ```
 
-   System maps to `.unspecified`, Light to `.light`, and the other two to `.dark`. [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
-3. `codeTheme(for:)` picks a `CodeTheme`, a struct of RGB integers. Only System reads `@Environment(\.colorScheme)`, SwiftUI's current light or dark value. It picks Light or Dark+.
+3. `codeTheme(for:)` picks a table of colors. Only **System** looks at the current appearance. The values are those of the [design system](../../design-system/README.md).
+4. A highlighter returns `HighlightSpan` values. The role is an enum, `SyntaxRole`, so Swift makes the theme handle each one:
 
    ```swift
-   case .system: appearance == .dark ? .darkPlus : .light
+   let value = switch role {
+   case .keyword: keyword
+   case .controlKeyword: controlKeyword
    ```
 
-   [Theme tables](../../../App/Views/ReaderTheme.swift)
-4. `SourceReader` picks the highlighter by language: `reader_highlight` (Roslyn) for C#, `SwiftLanguageProvider` for Swift, `CFamilyLanguageProvider` for Objective-C, Objective-C++, C, C++, and Metal, and `ConfigHighlighter` for `.xcconfig`, JSON, and XML/plist formats. Every highlighter emits the same role names (`keyword`, `controlKeyword`, `directive`, `string`, `number`, `comment`, `type`, `method`, `identifier`, `text`). In C#, control-flow keywords get `controlKeyword`, and an identifier's role comes from its parent syntax node:
-
-   ```csharp
-   BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or TypeParameterSyntax or
-   ConstructorDeclarationSyntax or DestructorDeclarationSyntax => "type",
-   MethodDeclarationSyntax or LocalFunctionStatementSyntax => "method",
-   ```
-
-   [AOT exports](../../../Native/Semantics/Exports.cs), [reader model](../../../App/Model/ReaderModel.swift), [Swift provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftLanguageProvider.swift), [C-family provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamily/CFamilyLanguageProvider.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
-5. `CodeTextView` is a `UIViewRepresentable`, the SwiftUI wrapper for a UIKit view. It applies the code theme for every non-Markdown file (`page.location.file.isCodeView`), leaving Markdown Source in system styling. `updateUIView` rebuilds the `NSAttributedString` when the page, text size or theme changes, colors each span, applies italics to types in Monokai, and adds a link where the span says so. An empty `linkTextAttributes` leaves links in their role color.
+   A role without a color would not compile. C# spans arrive as JSON and are decoded into the same type. [Highlight span](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift)
+5. Which highlighter runs depends on the language. Roslyn colors C#. The providers of `ReaderIntelligence` color Swift, C-family, Metal, Java and Python. `ConfigHighlighter` colors `.xcconfig`, INI, requirements files, TOML, lock files, JSON and XML formats. A Java name is a type when it starts with a capital letter, and other languages use similar rules:
 
    ```swift
-   textView.linkTextAttributes = [:]
+   let role: SyntaxRole = token.text.first?.isUppercase == true ? .type : isCall ? .method : .identifier
    ```
 
-   When a theme change rebuilds the text on the same page, `PositionedTextView` uses the pane's saved character and vertical offset to restore the reading position after layout. [Code view](../../../App/Views/Reading/CodeTextView.swift)
+   [Java provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaLanguageProvider.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
+6. `CodeText` builds the attributed text: colors, italic types in Monokai, links on names, and line numbers inserted from the last line to the first. `CodeTextView` builds it again only when the page, text size or theme changes. `PositionedTextView` then restores the character that was at the top. [Code text](../../../App/Views/Reading/CodeText.swift), [code view](../../../App/Views/Reading/CodeTextView.swift)
 
 ## Alternatives and why this one
 
-- SwiftUI's `preferredColorScheme` could set the appearance. The window override is used so that sheets and popovers follow and System can take over again, as the comment above `apply` says. [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
-- The highlighter could use a semantic model, as definition lookup does, to tell more names apart. **Inferred** rationale for judging by syntax position is that opening a file then needs only that file, with no project or reference assembly loading. [AOT exports](../../../Native/Semantics/Exports.cs)
+- SwiftUI's `preferredColorScheme` could set the appearance. The override on the windows also reaches sheets and popovers, and lets **System** take over again, as the comment on `applyToWindows` says.
+- C# colors could use the semantic model that definition lookup uses. **Inferred** reason for syntax alone: a page then needs only its own file, with no project to compile.
 
 ## Pitfalls and failure modes
 
-- Syntax position can differ from meaning. `Console` in `Console.WriteLine` is colored as an identifier, and calling a delegate variable colors it as a method.
-- A highlight `kind` the theme does not know falls through to the plain text color. A new role needs a case in both `Exports.cs` and `CodeTheme.color(for:)`.
-- A span can carry a link while looking like a keyword or plain text, for example `var` or a name in a `using` directive.
-- Saving the theme choice uses user defaults, which Apple treats as a required-reason API. The privacy manifest declares it with reason `CA92.1`. [Privacy manifest](../../../App/PrivacyInfo.xcprivacy)
-- Themes color code pages. Markdown Source and Rendered, and Apple resource previews, follow the app appearance with system styling. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [Markdown view](../../../App/Views/Reading/MarkdownView.swift), [resource preview](../../../App/Views/Reading/ResourcePreviewView.swift)
+- Position can differ from meaning. In C#, `Console` in `Console.WriteLine` is colored as an identifier.
+- A C# span with a role that Swift does not know makes the whole answer unreadable, and the page has no colors. The test `UsesOnlyRolesTheAppKnows` guards this.
+- Files without a highlighter, such as `.csproj`, Gradle scripts and YAML, are drawn in the theme's text color.
+- Markdown and resource previews follow the app's appearance and not the code theme.
+- User defaults are an API that Apple asks apps to declare. The [privacy manifest](../../../App/PrivacyInfo.xcprivacy) does so with reason `CA92.1`.
 
 ## Practice
 
-- Trace the roles in `var total = order.Sum();`. Expected answer is `var` as keyword, `total` and `order` as identifier, and `Sum` as method.
-- Trace choosing Monokai and then System on an iPad in light appearance. Expected answer is a dark override with Monokai colors, then no override with Light colors.
-- Add a distinct role for property declaration names. Expected answer is a case in `IdentifierRole`, a color in each `CodeTheme` and a case in `color(for:)`.
+- Trace the roles in `var total = order.Sum();`. Expected answer: `var` is a keyword, `total` and `order` are identifiers, and `Sum` is a method.
+- Trace choosing Monokai and then System on an iPad in light appearance. Expected answer: a dark override with Monokai colors, then no override and the Light colors.
+- Add a role for property names. Expected answer: a case in `SyntaxRole`, a color in `CodeTheme` and its three tables, the highlighters that use it, and the list of roles in `HighlighterTests`.

@@ -1,46 +1,80 @@
 # Preview Apple resources and framework rules
-covers: inspecting Apple resources and property lists in Preview or Source mode, resolving literal framework call sites, and importing or removing declarative JSON rule packs
+covers: inspecting Apple resources and property lists in Preview or Source mode, following literal framework calls to files, and importing or removing declarative JSON rule packs
 
 ## The flow
 
 ```mermaid
 flowchart LR
-    Resource[Open asset catalog, strings, or plist] --> Toggle{Preview default or Source}
-    Toggle -->|Preview| PreviewView[ResourcePreviewView]
-    Toggle -->|Source| TextView[CodeTextView]
-    Code[Tap Image, Color, UIImage, NSLocalizedString, NSPersistentContainer] --> RuleCheck[FrameworkRuleEngine.resolveIfApplicable]
-    RuleCheck -->|Plain string literal| Glob[Match relative patterns in workspace]
-    RuleCheck -->|Computed or interpolated| Unresolved[Alert explaining computed argument]
-    RulesBtn[Rules button] --> Sheet[FrameworkRulesView]
-    Sheet -->|Import JSON| Validate[Validate and save to FrameworkRules/]
+    Resource[Open an asset catalog, strings file or property list] --> Mode{Preview or Source}
+    Mode -->|Preview| Preview[ResourcePreviewView]
+    Mode -->|Source| Text[CodeTextView]
+    Tap["Tap Image in Image(&quot;Logo&quot;)"] --> Rule{A rule for this call?}
+    Rule -->|No| Symbols[Symbol lookup]
+    Rule -->|Yes, plain literal| Match[Match the rule's patterns with workspace files]
+    Rule -->|Yes, computed| Reason[Reason in an alert]
+    Import[Import Rule Pack] --> Validate[Validate]
+    Validate --> Store[FrameworkRuleStore]
+    Store --> Rule
 ```
 
-Resource previews stay read-only and fall back cleanly to Source. Framework rules are declarative JSON only, following the [resource preview](../architecture/README.md#preview-an-apple-resource-or-property-list) and [rule pack](../architecture/README.md#manage-declarative-framework-rule-packs) flows.
+Rules are data. They connect a literal to files of the workspace and cannot do anything else. [Preview flow](../architecture/README.md#preview-an-apple-resource-or-property-list), [rule pack flow](../architecture/README.md#manage-declarative-framework-rule-packs)
 
 ## Walkthrough
 
-1. `ReaderScreen.supportsResourcePreview` enables the **Preview** / **Source** segmented picker for seven language IDs: `.stringsDict`, `.assetCatalog`, `.stringCatalog`, `.strings`, `.plist`, `.entitlements`, and `.privacyManifest`. `ReadingPosition.showsResourceSource` defaults to `false`, so these files open in **Preview**. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [reader model](../../../App/Model/ReaderModel.swift)
-2. `ResourcePreviewView` renders each format:
-   - Asset catalog `Contents.json`: parsed via `AppleProjectParsers.parseAssetCatalogContents` to show color swatches (with hex and alpha) and sibling image previews via `UIImage(contentsOfFile:)`.
-   - String catalogs (`.xcstrings`) and legacy `.strings`: parsed via `parseStringCatalog` / `parseLegacyStrings` into a searchable list of keys and translations.
-   - Property lists (`.plist`, `.entitlements`, `.xcprivacy`): parsed with Foundation's `PropertyListSerialization` into recursive `DisclosureGroup` rows. [ResourcePreviewView](../../../App/Views/Reading/ResourcePreviewView.swift), [AppleProjectParsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift)
-3. During Swift indexing, `SwiftIndexer.parseCallSite` records `FrameworkCallSite` values for calls. Only plain, uninterpolated string literals (without `\(`) populate `literalValue`. Computed or interpolated arguments leave `literalValue` as `nil`. [SwiftIndexer](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftIndexer.swift)
-4. When a reader taps a call site, `WorkspaceIntelligence.resolveWithContext` consults `FrameworkRuleEngine` before the symbol index. Five built-in packs ship in `FrameworkRuleEngine.builtInPacks`: `SwiftUI`, `UIKit`, `AppKit`, `Foundation`, and `Core Data & SwiftData`. Each rule converts its safe glob (`**/` and `*`) into a case-insensitive anchored regex over `workspaceFiles` and returns the three-way `NavigationOutcome`. [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift), [WorkspaceIntelligence](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift)
-5. Tapping **Rules** opens `FrameworkRulesView`. Importing a JSON file runs `FrameworkRuleEngine.validate`, which checks `schemaVersion == 1`, non-empty unique IDs, safe `callName` characters, and relative forward-slash patterns without `..`, backslashes, or `://` URLs. Valid packs are saved to `Application Support/FrameworkRules/` and framework detection refreshes using the current index. [FrameworkRulesView](../../../App/Views/Sheets/FrameworkRulesView.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
+1. Whether a file has a preview is a capability of its format in the language registry. `LanguageCapabilities` is an `OptionSet`, Swift's type for a set of flags.
+
+   ```swift
+   LanguageDescriptor(
+       id: .stringCatalog,
+       fileExtensions: ["xcstrings"],
+       symbolImageName: "globe",
+       capabilities: [.resourcePreview]
+   ),
+   ```
+
+   [Built-in languages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/BuiltInLanguages.swift)
+2. `ResourcePreviewView` shows colors and images of an asset catalog, a searchable list for strings, and a tree for property lists. An image is shown only if it lies beside its `Contents.json` inside the workspace. [Resource preview](../../../App/Views/Reading/ResourcePreviewView.swift), [parsers](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift)
+3. While indexing, `SwiftIndexer` records each call with its first argument. Only a plain string without interpolation becomes a `literalValue`. [Call site](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Symbols/FrameworkCallSite.swift)
+4. When a name is followed, rules are asked before symbols. The built-in Apple packs are SwiftUI, UIKit, AppKit, Foundation, and Core Data & SwiftData. A rule names the call and where its files are:
+
+   ```swift
+   FrameworkConventionRule(
+       id: "swiftui.image-asset",
+       description: "SwiftUI Image asset",
+       languages: [.swift],
+       callName: "Image",
+       targetPatterns: ["**/*.xcassets/**/{value}.imageset/Contents.json"]
+   ),
+   ```
+
+   `**/` stands for any folders and `*` for part of one name. [Apple packs](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleFrameworkPacks.swift), [engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
+5. An imported pack is decoded and always marked as imported, whatever it claims. The validator then returns every problem as a sentence: size, names, patterns, and a schema version that is not `1` or `2`. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift)
+6. `FrameworkRuleStore` changes a copy, writes the file and only then uses the copy. If the write fails, the rules stay as they were.
+
+   ```swift
+   var updated = engine
+   let pack = try updated.importPack(from: data)
+   ```
+
+   `FrameworkRuleEngine` is a `struct`, so `updated` is a real copy. [Rule store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleStore.swift)
+7. Version 2 of the schema adds `relations` for literals that name declarations. The Python packs use them, as [Navigate a Python project](12-navigate-a-python-project.md) shows.
 
 ## Alternatives and why this one
 
-- Executable plugins (JavaScript or Lua) could match dynamic framework calls. **Inferred** rationale for data-only JSON packs and literal-only matching is to stay safe on untrusted repositories and avoid executing arbitrary code inside the iPad sandbox, as reflected in the validation checks and footer text. [FrameworkRulesView](../../../App/Views/Sheets/FrameworkRulesView.swift), [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
+- Rules could be scripts or plugins. [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md) decides against it: packs contain only data, so support for frameworks can grow without an app release and without trusting what is imported.
+- The schema could simply change. The same ADR requires that older packs keep loading, so version 1 packs are read exactly as before.
 
 ## Pitfalls and failure modes
 
-- Storyboards, XIBs and Core Data models open in source view.
-- An image asset referenced in `Contents.json` that is missing from the snapshot displays a placeholder message instead of failing the preview. [ResourcePreviewView](../../../App/Views/Reading/ResourcePreviewView.swift)
-- Computed framework calls such as `Image(iconName)` stay `.unresolved` with an explicit message saying the argument is computed or not a string literal, and literal values containing `..`, leading `/`, or `\` are blocked. [FrameworkRuleEngine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
-- Import and removal use the same sanitized and hashed filename. Failed writes or removals keep the previous rules active.
+- `Image(name)` gives an alert that the argument is computed. When a rule matches, it has the last word, even when it finds nothing.
+- A literal with `..`, `*`, a backslash or a leading `/` is refused.
+- A rule in a pack must list `transforms` and `destinationKind` too. Without them, decoding fails and the alert only says that data is missing.
+- An imported pack always appears under **Frameworks**, because the reader chose it. Built-in packs appear when an import, file name or path points to them.
+- Built-in Apple rules apply even when their framework is not listed, because the engine looks at the call and the language only.
+- An image that is not in the snapshot shows a note in its place. Storyboards, XIBs and Core Data models open as source.
 
 ## Practice
 
-- Trace tapping `Image("Hero")` when both `App/Assets.xcassets/Hero.imageset/Contents.json` and `Shared/Assets.xcassets/Hero.imageset/Contents.json` exist. Expected outcome is `.ambiguous` with both candidates listed in the **Choose Destination** sheet.
-- Trace importing a JSON rule pack whose `targetPatterns` contains `../secrets.json`. Expected outcome is `FrameworkRuleValidationError` rejecting parent directory traversal and showing the **Rule Pack Error** alert.
-- Trace opening `App/PrivacyInfo.xcprivacy`. Expected outcome is a collapsible property-list preview tree by default, with a **Source** toggle to view the raw XML.
+- Trace `Image("Hero")` when two catalogs have `Hero.imageset`. Expected answer: **Choose Destination** with both.
+- Trace importing a pack with the pattern `../secrets.json`. Expected answer: **Rule Pack Error** about parent directory traversal, and nothing is written.
+- Trace importing a pack with `"schemaVersion": 1` and a `relations` list. Expected answer: it is refused, because relations need version 2.
