@@ -181,6 +181,7 @@ public struct JavaLanguageProvider: LanguageProvider {
                 end = pairs[j] ?? j
                 signature = tokens[i...close].map(\.text).joined(separator: " ")
                 context.arity[pos] = arity(i+1)
+                context.types[pos] = previous
             } else if parent != nil, typePrefix, ["=", ";", ",", ")"].contains(next),
                       !assignment || next == "=" {
                 kind = inMethod ? .variable : .property
@@ -195,7 +196,8 @@ public struct JavaLanguageProvider: LanguageProvider {
                     }
                     j -= 1
                 }
-                context.types[pos] = word(j)
+                let collection = ["OneToMany", "ManyToMany"].contains { annotations[$0] != nil }
+                context.types[pos] = collection && previous == ">" ? word(i-2) : word(j)
             }
             if let kind {
                 let owner = parent?.qualifiedName ?? context.package

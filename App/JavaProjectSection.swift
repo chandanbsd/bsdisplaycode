@@ -5,15 +5,34 @@ struct JavaProjectSection: View {
     let model: ReaderModel
     let workspace: SourceWorkspace
 
+    private func jump(_ target: NavigationTarget) -> some View {
+        Button {
+            if let origin = model.mainPane?.page.location {
+                Task { await model.openCandidate(target, from: origin) }
+            }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(target.title)
+                Text(target.subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     var body: some View {
         Section("Java") {
-            ForEach(model.javaEntries) { target in
-                Button {
-                    if let origin = model.mainPane?.page.location {
-                        Task { await model.openCandidate(target, from: origin) }
+            ForEach(model.javaEntries) { target in jump(target) }
+            ForEach(model.javaFrameworks, id: \.self) { name in Label(name, systemImage: "square.stack.3d.up") }
+            if !model.javaRelationships.isEmpty {
+                DisclosureGroup("Endpoints, injection and mappings") {
+                    ForEach(model.javaRelationships) { link in
+                        DisclosureGroup(link.label) {
+                            jump(link.origin)
+                            if !link.candidates.isEmpty {
+                                Text("Possible destinations").font(.caption)
+                                ForEach(link.candidates) { target in jump(target) }
+                            }
+                        }
                     }
-                } label: {
-                    Label(target.subtitle, systemImage: "arrow.right.circle")
                 }
             }
             ForEach(model.javaProjects) { project in

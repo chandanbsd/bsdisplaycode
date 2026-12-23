@@ -127,5 +127,89 @@ extension JavaTests {
         print("Java files \(files.count), elapsed \(Date().timeIntervalSince(started)), peak RSS \(usage.ru_maxrss), max sampled highlight \(maxRead)")
         #expect(await index.indexedFileCount == files.count)
         #expect(!files.isEmpty)
+        if files.contains(where: { $0.lastPathComponent == "OwnerController.java" }) {
+            let links = await index.javaRelationships(schemas: [:])
+            #expect(links.contains { $0.label == "GET /owners/new" })
+            #expect(links.contains { $0.label == "Table owners" })
+        }
+    }
+}
+
+extension JavaTests {
+    @Test func frameworks() {
+        let file = snapshot("""
+        @RequestMapping("/api") class Users {
+            @GetMapping(path="/users") public void users() {}
+            @Autowired @Qualifier("db") Store store;
+        }
+        @Service("db") class Database implements Store {}
+        @Service("test") class Mock implements Store {}
+        @Path("orders") class Orders { @GET @Path("{id}") public void get() {} }
+        @Entity @Table(name="orders") class Order {
+            @Column(name="ref") String code;
+            @OneToMany(mappedBy="order") List<Item> items;
+        }
+        @Entity class Item { @ManyToOne Order order; }
+        """)
+        let links = JavaFrameworks.relationships([file], schemas: ["schema.sql": "CREATE TABLE orders (ref VARCHAR);"])
+        #expect(links.first { $0.label == "Table orders" }?.candidates.first?.filePath == "schema.sql")
+        #expect(links.contains { $0.label == "GET /api/users" && $0.origin.title == "users" })
+        #expect(links.contains { $0.label == "GET /orders/{id}" })
+        #expect(links.contains { $0.label == "Table orders" })
+        #expect(links.contains { $0.label == "Column ref" })
+        #expect(links.first { $0.label.hasPrefix("Inject") }?.candidates.map(\.title) == ["Database"])
+        #expect(links.first { $0.label.hasPrefix("OneToMany") }?.candidates.map(\.title) == ["Item", "order"])
+    }
+
+    @Test func importedRule() throws {
+        var engine = FrameworkRuleEngine()
+        let pack = FrameworkRulePack(id: "test.java", displayName: "Java templates", origin: .userImported,
+            rules: [FrameworkConventionRule(id: "render", description: "Template", languages: [.java],
+                callName: "render", targetPatterns: ["templates/{value}.html"])])
+        _ = try engine.importPack(from: JSONEncoder().encode(pack), origin: .userImported)
+        let file = snapshot(#"class A { void run() { render("home"); render("x" + name); } }"#)
+        let calls = file.frameworkCalls
+        func outcome(_ call: FrameworkCallSite) -> NavigationOutcome? {
+            engine.resolveIfApplicable(callName: call.callName, argumentLabel: nil, literalValue: call.literalValue,
+                language: .java, workspaceFiles: ["templates/home.html"])
+        }
+        let first = try #require(calls.first)
+        guard case .resolved = outcome(first), case .unresolved = outcome(try #require(calls.last)) else {
+            Issue.record("Literal and computed arguments should differ"); return
+        }
+        engine.removePack(id: pack.id)
+        #expect(outcome(first) == nil)
+    }
+}
+
+extension JavaTests {
+    @Test func dependencyContext() async throws {
+        let builds = JavaProject.parse([
+            "app/build.gradle": "implementation 'org.example:lib:1.0'",
+            "other/build.gradle": "implementation 'org.example:lib:2.0'"
+        ])
+        let index = WorkspaceIndex()
+        var folders: [String: String] = [:]
+        for project in builds {
+            let dependency = try #require(project.dependencies.first)
+            let folder = "/offline/" + (try #require(dependency.version))
+            folders[try #require(dependency.sourceURL?.absoluteString)] = folder
+            await index.upsert(snapshot("package library; public class Api {}", folder + "/Api.java"))
+        }
+        await index.setJavaProjects(builds, sources: folders)
+        let app = snapshot("import library.Api; class App { Api api; }", "app/src/main/java/App.java")
+        await index.upsert(app)
+        let ref = try #require(app.references.last { $0.name == "Api" })
+        guard case .resolved(let target) = await index.resolveDefinition(symbolName: "Api", fromFile: app.filePath, offset: ref.range.offset)
+        else { Issue.record("Expected only the declared version"); return }
+        #expect(target.filePath == "/offline/1.0/Api.java")
+        #expect(target.destinationKind == .dependencySource)
+    }
+
+    @Test func jdkVersion() {
+        let project = JavaProject.parse(["build.gradle": "languageVersion = JavaLanguageVersion.of(17)"])
+        #expect(JavaProject.jdkDocumentation(symbol: "String", imports: [], projects: project)?
+            .documentationLinks.first?.url.absoluteString.contains("/17/") == true)
+        #expect(JavaProject.jdkDocumentation(symbol: "String", imports: [], projects: [])?.documentationLinks.isEmpty == true)
     }
 }

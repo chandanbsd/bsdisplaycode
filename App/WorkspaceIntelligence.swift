@@ -18,6 +18,8 @@ actor WorkspaceIntelligence {
     private var importedModules: Set<String> = []
     private var workspacePaths: [String] = []
 
+    private(set) var javaRelationships: [JavaRelationship] = []
+    private(set) var javaFrameworks: [String] = []
     private(set) var javaProjects: [JavaProject] = []
     private(set) var javaFiles: [String: SourceFile] = [:]
     private(set) var javaEntries: [NavigationTarget] = []
@@ -131,6 +133,20 @@ actor WorkspaceIntelligence {
             try? await nextIndex.save(to: indexCacheURL(key: key), workspaceKey: key, revision: revision)
         }
 
+        var schemas: [String: String] = [:]
+        if workspace.files.contains(where: { $0.language?.id == .java }) {
+            var remaining = 2_000_000
+            for file in workspace.files where file.path.hasSuffix(".sql") && remaining > 0 {
+                guard let size = try? workspace.url(of: file).resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= remaining, let text = try? workspace.text(of: file) else { continue }
+                remaining -= size
+                schemas[file.path] = text
+            }
+        }
+        self.javaRelationships = await nextIndex.javaRelationships(schemas: schemas)
+        self.javaFrameworks = [
+            ("org.springframework.", "Spring"), ("jakarta.", "Jakarta EE"), ("org.hibernate.", "Hibernate")
+        ].compactMap { prefix, name in allImports.contains(where: { $0.hasPrefix(prefix) }) ? name : nil }
         self.javaProjects = projects
         self.javaFiles = external
         self.javaEntries = entries

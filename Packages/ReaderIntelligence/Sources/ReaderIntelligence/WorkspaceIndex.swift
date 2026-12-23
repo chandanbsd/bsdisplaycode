@@ -3,7 +3,7 @@ import Foundation
 
 /// Persisted snapshot envelope stored on disk per workspace revision.
 public struct PersistedWorkspaceIndex: Codable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public let schemaVersion: Int
     public let workspaceKey: String
@@ -42,6 +42,10 @@ public actor WorkspaceIndex {
     public static func contentHash(of source: String) -> String {
         let digest = SHA256.hash(data: Data(source.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func javaRelationships(schemas: [String: String]) -> [JavaRelationship] {
+        JavaFrameworks.relationships(filesByPath.values.filter { $0.language == .java && !$0.filePath.hasPrefix("/") }, schemas: schemas)
     }
 
     public var indexedFileCount: Int {
