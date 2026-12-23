@@ -297,6 +297,27 @@ struct ReaderScreen: View {
         }
     }
 
+    private func dependencyRow(_ dependency: PythonDependency, manifest: String) -> some View {
+        let pin = model.pythonSummary.pin(for: dependency.name, forFile: manifest)
+        let detail: String
+        switch pin {
+        case .pinned(let version, _): detail = version
+        case .conflicting(let versions): detail = "conflicting: \(versions.joined(separator: ", "))"
+        case .notPinned: detail = dependency.source != nil ? "direct reference" : "not pinned"
+        }
+        return Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(dependency.displayName)
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: "cube")
+        }
+        .font(.subheadline)
+    }
+
     @ViewBuilder
     private var sidebar: some View {
         if let workspace = model.workspace {
@@ -359,6 +380,65 @@ struct ReaderScreen: View {
                                 }
                             } label: {
                                 Label((cfg.filePath as NSString).lastPathComponent, systemImage: "gearshape")
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if !model.pythonSummary.isEmpty {
+                    Section("Python") {
+                        ForEach(model.pythonSummary.projects) { project in
+                            Button {
+                                if let file = workspace.files.first(where: { $0.path == project.filePath }) {
+                                    compactColumn = .detail
+                                    Task { await model.openFile(file) }
+                                }
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(project.name ?? (project.filePath as NSString).lastPathComponent)
+                                        Text([project.manager.rawValue, project.version, project.requiresPython.map { "Python \($0)" }]
+                                            .compactMap { $0 }.joined(separator: " · "))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "shippingbox")
+                                }
+                                .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                            ForEach(project.entryPoints) { entry in
+                                Button {
+                                    Task { await model.openPythonEntryPoint(entry, manifest: project.filePath) }
+                                } label: {
+                                    Label {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(entry.name)
+                                            Text(entry.target)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    } icon: {
+                                        Image(systemName: "play")
+                                    }
+                                    .font(.subheadline)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            ForEach(project.dependencies.filter { $0.group == "main" }) { dependency in
+                                dependencyRow(dependency, manifest: project.filePath)
+                            }
+                        }
+                        ForEach(model.pythonSummary.requirementsFiles) { file in
+                            Button {
+                                if let target = workspace.files.first(where: { $0.path == file.filePath }) {
+                                    compactColumn = .detail
+                                    Task { await model.openFile(target) }
+                                }
+                            } label: {
+                                Label("\((file.filePath as NSString).lastPathComponent) (\(file.requirements.count))", systemImage: "list.bullet")
                                     .font(.subheadline)
                             }
                             .buttonStyle(.plain)

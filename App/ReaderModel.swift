@@ -174,6 +174,7 @@ final class ReaderModel {
     private(set) var javaEntries: [NavigationTarget] = []
     private(set) var projectSummary = AppleProjectSummary()
     private(set) var detectedFrameworks: [FrameworkRulePack] = []
+    private(set) var pythonSummary = PythonProjectSummary()
     // This repository's answer to the decompiling waiver: nil until it has been asked.
     private(set) var decompiling: Bool?
     var waiver: DecompilingWaiver?
@@ -395,6 +396,29 @@ final class ReaderModel {
         }
     }
 
+    /// Opens the function or class a `module:attribute` entry point in a manifest names.
+    func openPythonEntryPoint(_ entry: PythonEntryPoint, manifest: String) async {
+        guard let workspace, let manifestFile = workspace.files.first(where: { $0.path == manifest }) else { return }
+        await perform(.finding) {
+            await indexing?.value
+            let resolution = await intelligence.resolveEntryPoint(entry, manifest: manifest)
+            switch resolution.outcome {
+            case .resolved(let target):
+                guard let file = workspace.files.first(where: { $0.path == target.filePath }) else {
+                    throw ReaderError.message("The destination '\(target.filePath)' is not in this workspace.")
+                }
+                showDestination(try await reader.read(ReadingLocation(file: file, offset: target.offset), in: workspace))
+            case .ambiguous(let matches, let reason):
+                candidates = NavigationCandidates(
+                    title: "Choose Destination", reason: reason,
+                    origin: ReadingLocation(file: manifestFile), targets: matches
+                )
+            case .unresolved(let reason):
+                throw ReaderError.message(reason)
+            }
+        }
+    }
+
     func openCandidate(_ target: NavigationTarget, from origin: ReadingLocation) async {
         guard let workspace,
               let file = javaFiles[target.filePath] ?? workspace.files.first(where: { $0.path == target.filePath }) else { return }
@@ -549,6 +573,7 @@ final class ReaderModel {
         history = []
         status = nil
         projectSummary = AppleProjectSummary()
+        pythonSummary = PythonProjectSummary()
         detectedFrameworks = []
         downloadPackages()
         startIndexing(opened)
@@ -581,6 +606,7 @@ final class ReaderModel {
             self.javaFiles = files
             self.javaEntries = entries
             self.projectSummary = summary
+            self.pythonSummary = await intelligence.pythonProjectSummary()
             self.detectedFrameworks = frameworks
         }
     }

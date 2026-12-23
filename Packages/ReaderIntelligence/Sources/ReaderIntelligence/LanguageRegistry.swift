@@ -229,6 +229,46 @@ public struct LanguageRegistry: Sendable {
             capabilities: [.syntaxHighlighting, .fileOutline, .symbolSearch, .documentation]
         ),
         LanguageDescriptor(
+            id: .toml,
+            displayName: "TOML",
+            kind: .project,
+            fileExtensions: ["toml"],
+            symbolImageName: "gearshape",
+            capabilities: [.syntaxHighlighting, .projectDiscovery, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .lockfile,
+            displayName: "Lock File",
+            kind: .configuration,
+            fileExtensions: ["lock"],
+            symbolImageName: "lock",
+            capabilities: [.syntaxHighlighting, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .text,
+            displayName: "Text",
+            kind: .configuration,
+            fileExtensions: ["txt"],
+            symbolImageName: "doc.plaintext",
+            capabilities: [.syntaxHighlighting, .dependencyNavigation]
+        ),
+        LanguageDescriptor(
+            id: .ini,
+            displayName: "Configuration",
+            kind: .configuration,
+            fileExtensions: ["cfg", "ini"],
+            symbolImageName: "gearshape",
+            capabilities: [.syntaxHighlighting]
+        ),
+        LanguageDescriptor(
+            id: .pythonVersion,
+            displayName: "Python Version",
+            kind: .configuration,
+            exactFileNames: [".python-version"],
+            symbolImageName: "gearshape",
+            capabilities: [.projectDiscovery]
+        ),
+        LanguageDescriptor(
             id: .xcodeProject,
             displayName: "Xcode Project",
             kind: .project,

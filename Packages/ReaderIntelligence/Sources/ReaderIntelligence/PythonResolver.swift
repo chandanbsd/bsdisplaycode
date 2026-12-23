@@ -91,6 +91,18 @@ struct PythonResolver {
         return outcome(for: found, reference: reference, snapshot: snapshot, receiverUnknown: found.contains(.unknown))
     }
 
+    /// Resolves a dotted module and an attribute path (`pkg.cli`, `main` or `App.run`) to a declaration, as
+    /// an entry point or other string-named target. `file` is the manifest that names it.
+    func resolveObject(module: String, attribute: String?, from file: String) -> ReferenceResolution {
+        var current = moduleEntities(dotted: module, level: 0, from: file, absoluteFallback: true)
+        let components = attribute?.split(separator: ".").map(String.init) ?? []
+        for component in components { current = members(of: current, named: component, depth: 0) }
+        let name = components.last ?? module.split(separator: ".").last.map(String.init) ?? module
+        let reference = SymbolReference(name: name, filePath: file, range: SourceRange(offset: 0, length: 0, line: 1, column: 1))
+        let anchor = FileIndexSnapshot(filePath: file, language: .python, contentHash: "")
+        return outcome(for: current, reference: reference, snapshot: anchor)
+    }
+
     // MARK: - Names
 
     /// The entities a plain name denotes at `offset` inside `scope`, following Python's LEGB order.
