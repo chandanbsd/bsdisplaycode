@@ -129,7 +129,7 @@ actor WorkspaceIntelligence {
 
         let outcome = await index.resolveDefinition(
             symbolName: ref.name, fromFile: file.path,
-            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier
+            enclosingSymbol: ref.enclosingSymbol, qualifier: ref.qualifier, offset: offset
         )
         return (outcome, ref.name, snapshot.imports)
     }
@@ -174,8 +174,8 @@ actor WorkspaceIntelligence {
         ruleEngine.removePack(id: id)
     }
 
-    func findReferences(named name: String) async -> [NavigationTarget] {
-        await index.findReferences(named: name)
+    func findReferences(to symbol: SymbolDeclaration) async -> [NavigationTarget] {
+        await index.findReferences(to: symbol)
     }
 
     func typeHierarchy(for declaration: SymbolDeclaration) async -> TypeHierarchy {
