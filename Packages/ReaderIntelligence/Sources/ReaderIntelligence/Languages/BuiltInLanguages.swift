@@ -1,0 +1,122 @@
+import Foundation
+
+extension LanguageRegistry {
+    /// Every format the reader shows. A folder from Files and a Git snapshot use this one list, so both
+    /// expose the same files.
+    public static let builtIn = LanguageRegistry(descriptors: [
+        // C# and Markdown, read by Roslyn and cmark-gfm.
+        LanguageDescriptor(id: .csharp, fileExtensions: ["cs"]),
+        LanguageDescriptor(
+            id: .csharpProject,
+            fileExtensions: ["csproj", "props", "targets"],
+            symbolImageName: "shippingbox"
+        ),
+        LanguageDescriptor(
+            id: .markdown,
+            fileExtensions: ["md", "markdown"],
+            symbolImageName: "doc.text",
+            capabilities: [.markdownRendering]
+        ),
+
+        // Swift, C-family and the Apple ecosystem.
+        LanguageDescriptor(
+            id: .swift,
+            fileExtensions: ["swift", "swiftinterface"],
+            exactFileNames: ["Package.swift"],
+            symbolImageName: "swift",
+            capabilities: [.fileOutline]
+        ),
+        LanguageDescriptor(id: .objectiveC, fileExtensions: ["m", "h"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .objectiveCpp, fileExtensions: ["mm"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .c, fileExtensions: ["c"], capabilities: [.fileOutline]),
+        LanguageDescriptor(
+            id: .cpp,
+            fileExtensions: ["cc", "cpp", "cxx", "hpp", "hxx", "hh"],
+            capabilities: [.fileOutline]
+        ),
+        LanguageDescriptor(id: .metal, fileExtensions: ["metal"], symbolImageName: "square.stack.3d.up"),
+        LanguageDescriptor(id: .xcodeProject, fileExtensions: ["pbxproj"], symbolImageName: "hammer"),
+        LanguageDescriptor(id: .xcodeWorkspace, fileExtensions: ["xcworkspacedata"], symbolImageName: "hammer"),
+        LanguageDescriptor(id: .xcodeScheme, fileExtensions: ["xcscheme"], symbolImageName: "slider.horizontal.3"),
+        LanguageDescriptor(id: .xcconfig, fileExtensions: ["xcconfig"], symbolImageName: "gearshape"),
+        LanguageDescriptor(
+            id: .swiftPackageResolved,
+            exactFileNames: ["Package.resolved"],
+            symbolImageName: "shippingbox"
+        ),
+        LanguageDescriptor(id: .podfile, exactFileNames: ["Podfile", "Podfile.lock"], symbolImageName: "shippingbox"),
+        LanguageDescriptor(id: .podspec, fileExtensions: ["podspec"], symbolImageName: "shippingbox"),
+        LanguageDescriptor(
+            id: .privacyManifest,
+            fileExtensions: ["xcprivacy"],
+            symbolImageName: "hand.raised",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(
+            id: .entitlements,
+            fileExtensions: ["entitlements"],
+            symbolImageName: "key",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(
+            id: .plist,
+            fileExtensions: ["plist"],
+            symbolImageName: "list.bullet.rectangle",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(
+            id: .stringCatalog,
+            fileExtensions: ["xcstrings"],
+            symbolImageName: "globe",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(
+            id: .strings,
+            fileExtensions: ["strings"],
+            symbolImageName: "globe",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(
+            id: .stringsDict,
+            fileExtensions: ["stringsdict"],
+            symbolImageName: "globe",
+            capabilities: [.resourcePreview]
+        ),
+        LanguageDescriptor(id: .storyboard, fileExtensions: ["storyboard"], symbolImageName: "rectangle.3.group"),
+        LanguageDescriptor(id: .xib, fileExtensions: ["xib"], symbolImageName: "rectangle.3.group"),
+        LanguageDescriptor(id: .coreDataModel, exactFileNames: ["contents"], symbolImageName: "cylinder.split.1x2"),
+        LanguageDescriptor(
+            id: .assetCatalog,
+            exactFileNames: ["Contents.json"],
+            symbolImageName: "photo.on.rectangle",
+            capabilities: [.resourcePreview]
+        ),
+
+        // Java.
+        LanguageDescriptor(id: .java, fileExtensions: ["java"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .maven, exactFileNames: ["pom.xml"], symbolImageName: "shippingbox"),
+        LanguageDescriptor(
+            id: .gradle,
+            fileExtensions: ["gradle", "lockfile"],
+            exactFileNames: ["build.gradle.kts", "settings.gradle.kts", "libs.versions.toml", "gradle.properties"],
+            symbolImageName: "shippingbox"
+        ),
+        LanguageDescriptor(
+            id: .javaResource,
+            fileExtensions: ["properties", "yaml", "yml", "sql", "jsp", "ftl", "xhtml"]
+        ),
+
+        // Python.
+        LanguageDescriptor(id: .python, fileExtensions: ["py", "pyi", "pyw"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .toml, fileExtensions: ["toml"], symbolImageName: "gearshape"),
+        LanguageDescriptor(id: .lockfile, fileExtensions: ["lock"], symbolImageName: "lock"),
+        LanguageDescriptor(id: .text, fileExtensions: ["txt"], symbolImageName: "doc.plaintext"),
+        LanguageDescriptor(id: .ini, fileExtensions: ["cfg", "ini"], symbolImageName: "gearshape"),
+        LanguageDescriptor(id: .pythonVersion, exactFileNames: [".python-version"], symbolImageName: "gearshape"),
+
+        // Formats any project can use.
+        LanguageDescriptor(id: .json, fileExtensions: ["json"], symbolImageName: "curlybraces"),
+        LanguageDescriptor(id: .xml, fileExtensions: ["xml"]),
+        LanguageDescriptor(id: .html, fileExtensions: ["html", "htm"], symbolImageName: "doc.text"),
+    ])
+}
