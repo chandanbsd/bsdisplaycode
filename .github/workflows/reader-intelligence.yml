@@ -1,4 +1,4 @@
-name: Reader intelligence
+name: Reader
 on:
   pull_request:
   push:
@@ -7,8 +7,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: reader-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
+  intelligence:
+    name: Language intelligence
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -21,3 +26,27 @@ jobs:
           python3 -m unittest Scripts/test_check_licenses.py
       - name: Test language providers and workspace navigation
         run: swift test --package-path Packages/ReaderIntelligence
+
+  app:
+    name: iPad app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Install CMake
+        run: command -v cmake || brew install cmake
+      - name: Keep the native C libraries
+        uses: actions/cache@v5
+        with:
+          path: .build/native
+          key: native-${{ runner.os }}-${{ hashFiles('Scripts/build-native.sh') }}
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project BSDisplayCode.xcodeproj -scheme BSDisplayCode -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/xcode \
+            CODE_SIGNING_ALLOWED=NO build

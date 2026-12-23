@@ -1,8 +1,8 @@
 .DS_Store
 .build/
 DerivedData/
-Native/Semantics/bin/
-Native/Semantics/obj/
+Native/*/bin/
+Native/*/obj/
 xcuserdata/
 
 # Apple signing files and exported builds
