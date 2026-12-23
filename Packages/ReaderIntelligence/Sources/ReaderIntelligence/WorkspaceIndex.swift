@@ -28,6 +28,8 @@ public actor WorkspaceIndex {
     private var conformersByTypeName: [String: [SymbolDeclaration]] = [:]
     private var pythonPaths: Set<String> = []
     private var pythonRoots: [String] = ["", "src", "lib"]
+    private var pythonSuffixMatch = true
+    private var pythonLoadHints = false
 
     private var visibility = JavaVisibility([], sources: [:])
 
@@ -306,8 +308,24 @@ public actor WorkspaceIndex {
         pythonRoots = roots.isEmpty ? [""] : roots
     }
 
+    /// Library trees (standard library, dependencies) load files lazily. In that mode a path-suffix match
+    /// could pick the wrong module, so it is off, and a module that is not loaded yet is reported as
+    /// `external` so the loader knows what to fetch.
+    public func setPythonLibraryMode(_ enabled: Bool) {
+        pythonSuffixMatch = !enabled
+        pythonLoadHints = enabled
+    }
+
+    /// Resolves a dotted name against only the files in this index. See `PythonResolver.resolveDotted`.
+    public func resolvePythonDotted(_ dotted: String) -> ReferenceResolution {
+        pythonResolver().resolveDotted(dotted)
+    }
+
     private func pythonResolver() -> PythonResolver {
-        PythonResolver(files: filesByPath, pythonPaths: pythonPaths, roots: pythonRoots)
+        PythonResolver(
+            files: filesByPath, pythonPaths: pythonPaths, roots: pythonRoots, allowsSuffixMatch: pythonSuffixMatch,
+            emitsLoadHints: pythonLoadHints
+        )
     }
 
     /// Resolves a `module:attribute` entry point named in a manifest to its function or class.

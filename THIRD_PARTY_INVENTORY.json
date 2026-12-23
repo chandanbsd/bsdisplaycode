@@ -220,6 +220,168 @@
         "appStoreDistribution": "approved",
         "notes": "Reference metadata assemblies copied from the build machine targeting pack at build time; MIT licensed by .NET Foundation and Contributors."
       }
+    },
+    {
+      "name": "CPython 3.8 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.8.20",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "39b2f82717a69dde7212bc39b673b0f55c99e6a3"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.9 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.9.25",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "0bbaf5de9744ae1acea3e2c9ad2257d1cc68e847"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.10 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.10.22",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "acb4dc12b6df8615af7b43120ef601e04072f7d2"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.11 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.11.18",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "26badd80b6dc7786cd8fb63c3608a31f04754219"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.12 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.12.16",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "2c2462afc5d978d31f3d073001fc202d269917ff"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.13 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.13.18",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "0d4bd512fc429e3d4eacdd113c975e161f21644d"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.14 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.14.11",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "28de0e370c679378fe11ef1de8aecc6df1329e99"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "CPython 3.15 standard library source",
+      "ecosystem": "python-source-download",
+      "version": "3.15.3",
+      "dependencyKind": "downloaded-source",
+      "license": "PSF-2.0",
+      "sourceUrl": "https://github.com/python/cpython",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved-exception",
+        "appStoreDistribution": "approved-exception",
+        "notes": "Downloaded at runtime by commit into the on-device cache, shown read-only and never executed. Not bundled in the app or committed to this repository. The Python Software Foundation License 2.0 is permissive and requires its notice to stay with the code, so the reader's file header names the license for every file it shows."
+      }
+    },
+    {
+      "name": "typeshed standard library stubs",
+      "ecosystem": "python-source-download",
+      "version": "93cacbf",
+      "dependencyKind": "downloaded-source",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/python/typeshed",
+      "integrity": {
+        "algorithm": "git-commit",
+        "value": "93cacbfd349f35fd174b25d1d66d8829ee5dee12"
+      },
+      "manifest": "Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Downloaded at runtime by commit into the on-device cache and shown as read-only interfaces. Not bundled or committed. typeshed is Apache-2.0 with some files under MIT; both are permissive."
+      }
     }
   ],
   "excludedMaterials": [
@@ -227,6 +389,11 @@
       "name": "Apple platform SDK headers and swiftinterface files",
       "policy": "never-bundle",
       "notes": "Access during development does not grant redistribution rights. Apple SDK files are never copied into this repository or the app bundle."
+    },
+    {
+      "name": "Python dependency source downloaded from PyPI",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the exact release a project pins, checks it against the SHA-256 PyPI publishes, unpacks only Python files into an on-device cache and shows the package's declared license in the file header. Nothing is bundled, committed or executed."
     }
   ]
 }

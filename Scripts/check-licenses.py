@@ -21,9 +21,13 @@ ALLOWED_PERMISSIVE_LICENSES = {
 
 APPROVED_EXCEPTION_LICENSES = {
     "GPL-2.0-only WITH GCC-exception-2.0",
+    # Permissive, but its notice must travel with the code, so each use is reviewed individually.
+    "PSF-2.0",
 }
 
-REQUIRED_INTEGRITY_ALGORITHMS = {"sha256", "sha512-base64", "sdk-pack"}
+REQUIRED_INTEGRITY_ALGORITHMS = {"sha256", "sha512-base64", "sdk-pack", "git-commit"}
+
+PYTHON_PINS_PATH = Path("Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift")
 
 
 def parse_build_native_archives(path: Path) -> Dict[str, Tuple[str, str]]:
@@ -57,6 +61,18 @@ def parse_csproj_packages(path: Path) -> Dict[str, str]:
             if name and version:
                 packages[name] = version
     return packages
+
+
+def parse_python_pins(path: Path) -> Tuple[Dict[str, Tuple[str, str]], str]:
+    """Extract the pinned CPython releases (minor -> (tag, commit)) and the typeshed commit."""
+    text = path.read_text(encoding="utf-8")
+    releases = {
+        minor: (tag, commit)
+        for minor, tag, commit in re.findall(
+            r'CPythonRelease\(minor: "([0-9.]+)", tag: "(v[0-9.]+)", commit: "([0-9a-f]{40})"\)', text
+        )
+    }
+    return releases, _match_group(text, r'typeshedCommit = "([0-9a-f]{40})"')
 
 
 def _match_group(text: str, pattern: str) -> str:
@@ -127,6 +143,8 @@ def check_repository(repo: Path) -> List[str]:
             errors.append(f"{name}: integrity must specify a supported algorithm and non-empty value.")
         elif algo == "sha256" and not re.fullmatch(r"[0-9a-f]{64}", val):
             errors.append(f"{name}: invalid sha256 checksum {val!r}.")
+        elif algo == "git-commit" and not re.fullmatch(r"[0-9a-f]{40}", val):
+            errors.append(f"{name}: invalid git commit {val!r}.")
 
         license_id = entry.get("license", "")
         review = entry.get("distributionReview") or {}
@@ -155,6 +173,24 @@ def check_repository(repo: Path) -> List[str]:
                 errors.append(f"{name}: inventory version {entry.get('version')!r} != build-native.sh {version!r}.")
             if (entry.get("integrity") or {}).get("value") != sha256:
                 errors.append(f"{name}: inventory sha256 does not match build-native.sh.")
+
+    pins_file = repo / PYTHON_PINS_PATH
+    if pins_file.is_file():
+        releases, typeshed_commit = parse_python_pins(pins_file)
+        for minor, (tag, commit) in releases.items():
+            entry = by_name.get(f"CPython {minor} standard library source")
+            if not entry:
+                errors.append(f"CPython {minor} ({tag}) in PythonSourcePins.swift is missing from inventory.")
+                continue
+            if entry.get("version") != tag[1:]:
+                errors.append(f"CPython {minor}: inventory version {entry.get('version')!r} != PythonSourcePins.swift {tag[1:]!r}.")
+            if (entry.get("integrity") or {}).get("value") != commit:
+                errors.append(f"CPython {minor}: inventory commit does not match PythonSourcePins.swift.")
+        stubs = by_name.get("typeshed standard library stubs")
+        if not stubs:
+            errors.append("typeshed in PythonSourcePins.swift is missing from inventory.")
+        elif (stubs.get("integrity") or {}).get("value") != typeshed_commit:
+            errors.append("typeshed: inventory commit does not match PythonSourcePins.swift.")
 
     csproj = repo / "Native" / "Semantics" / "ReaderSemantics.csproj"
     if csproj.is_file():

@@ -30,6 +30,8 @@ struct ExternalCode: Decodable, Hashable, Sendable {
         case "template": "Source template"
         case "original": "Original source"
         case "decompiled": "Decompiled"
+        case "python-source": "Source"
+        case "python-interface": "Interface (stub)"
         default:
             switch reason {
             case "license": "Signatures only · not open source"

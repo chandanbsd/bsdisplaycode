@@ -106,6 +106,71 @@ class LicenseCheckTests(unittest.TestCase):
             errors = check_licenses.check_repository(root)
             self.assertTrue(any("sha256 does not match" in err for err in errors))
 
+    def _python_fixture(self, root: Path, commit: str, inventory_commit: str, license_id: str = "PSF-2.0") -> list:
+        pins = root / "Packages/ReaderIntelligence/Sources/ReaderIntelligence"
+        pins.mkdir(parents=True, exist_ok=True)
+        (pins / "PythonSourcePins.swift").write_text(
+            'CPythonRelease(minor: "3.11", tag: "v3.11.18", commit: "%s")\n'
+            'static let typeshedCommit = "%s"\n' % (commit, "c" * 40),
+            encoding="utf-8",
+        )
+        inv = _base_inventory()
+        review = {"sourceDistribution": "approved-exception", "appStoreDistribution": "approved-exception"}
+        inv["components"] += [
+            {
+                "name": "CPython 3.11 standard library source", "ecosystem": "python-source-download",
+                "version": "3.11.18", "dependencyKind": "downloaded-source", "license": license_id,
+                "sourceUrl": "https://example.invalid/cpython",
+                "integrity": {"algorithm": "git-commit", "value": inventory_commit},
+                "manifest": "x", "distributionReview": review,
+            },
+            {
+                "name": "typeshed standard library stubs", "ecosystem": "python-source-download",
+                "version": "ccccccc", "dependencyKind": "downloaded-source", "license": "Apache-2.0",
+                "sourceUrl": "https://example.invalid/typeshed",
+                "integrity": {"algorithm": "git-commit", "value": "c" * 40},
+                "manifest": "x",
+                "distributionReview": {"sourceDistribution": "approved", "appStoreDistribution": "approved"},
+            },
+        ]
+        _create_fixture(root, inv)
+        return check_licenses.check_repository(root)
+
+    def test_reviewed_psf_license_and_matching_pins_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._python_fixture(Path(tmp), "a" * 40, "a" * 40), [])
+
+    def test_python_pin_drift_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = self._python_fixture(Path(tmp), "a" * 40, "b" * 40)
+            self.assertTrue(any("inventory commit does not match" in err for err in errors))
+
+    def test_psf_license_needs_the_exception_review(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            errors = self._python_fixture(root, "a" * 40, "a" * 40)
+            self.assertEqual(errors, [])
+            inv = json.loads((root / "THIRD_PARTY_INVENTORY.json").read_text(encoding="utf-8"))
+            for entry in inv["components"]:
+                if entry["name"].startswith("CPython"):
+                    entry["distributionReview"] = {"sourceDistribution": "approved", "appStoreDistribution": "approved"}
+            (root / "THIRD_PARTY_INVENTORY.json").write_text(json.dumps(inv), encoding="utf-8")
+            self.assertTrue(any("approved-exception" in err for err in check_licenses.check_repository(root)))
+
+    def test_malformed_git_commit_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = self._python_fixture(Path(tmp), "a" * 40, "xyz")
+            self.assertTrue(any("invalid git commit" in err for err in errors))
+
+    def test_missing_python_pin_in_inventory_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._python_fixture(root, "a" * 40, "a" * 40)
+            inv = json.loads((root / "THIRD_PARTY_INVENTORY.json").read_text(encoding="utf-8"))
+            inv["components"] = [c for c in inv["components"] if not c["name"].startswith("CPython")]
+            (root / "THIRD_PARTY_INVENTORY.json").write_text(json.dumps(inv), encoding="utf-8")
+            self.assertTrue(any("missing from inventory" in err for err in check_licenses.check_repository(root)))
+
     def test_actual_repository_passes(self) -> None:
         repo = Path(__file__).resolve().parent.parent
         self.assertEqual(check_licenses.check_repository(repo), [])

@@ -431,6 +431,36 @@ struct ReaderScreen: View {
                                 dependencyRow(dependency, manifest: project.filePath)
                             }
                         }
+                        if model.pythonSummary.projects.contains(where: { !$0.dependencies.isEmpty }) {
+                            Button {
+                                model.downloadPythonDependencies()
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Download Dependency Sources")
+                                        switch model.pythonDownload {
+                                        case .idle:
+                                            Text("Pinned versions, for offline reading")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        case .running:
+                                            Text("Downloading…")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        case .finished(let failures):
+                                            Text(failures.isEmpty ? "Downloaded" : "Could not download: \(failures.keys.sorted().joined(separator: ", "))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                } icon: {
+                                    Image(systemName: "arrow.down.circle")
+                                }
+                                .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(model.pythonDownload == .running)
+                        }
                         ForEach(model.pythonSummary.requirementsFiles) { file in
                             Button {
                                 if let target = workspace.files.first(where: { $0.path == file.filePath }) {
