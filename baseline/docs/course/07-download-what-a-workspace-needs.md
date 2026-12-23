@@ -5,39 +5,39 @@ covers: downloading the .NET packs and NuGet packages a C# workspace depends on,
 
 ```mermaid
 flowchart LR
-    Open[Open a folder or repository] --> Start[ReaderModel starts a download]
+    Open[A session starts] --> Start[downloadPackages]
     Pull[Pull with no new commit] --> Start
     Retry[Try Again] --> Start
-    Start --> Bridge[reader_restore on a background queue]
-    Bridge --> Projects[Read project files]
+    Start --> Bridge[reader_restore on its own thread]
+    Bridge --> Projects[Read projects]
     Projects --> Fetch[Fetch packs and packages]
-    Fetch --> Cache[(Package cache)]
+    Fetch --> Cache[(Packages folder)]
     Fetch --> Progress[Progress capsule]
-    Fetch --> Failed[Failure list]
+    Fetch --> Failed[List of failures]
 ```
 
-Reading does not wait for this. The result is a cache that later definition lookups use without contacting nuget.org for packages. [Architecture flow](../architecture/README.md#download-what-a-c-workspace-depends-on)
+Reading does not wait for this. Later lookups use what is on disk and never contact nuget.org themselves. [Architecture flow](../architecture/README.md#download-what-a-c-workspace-depends-on)
 
 ## Walkthrough
 
-1. Every opened workspace ends in `show`, which calls `downloadPackages`. That method tags the run with a new `UUID` and starts a Swift `Task` that no other operation waits for. Callbacks and results from an older tag are dropped.
+1. The session keeps the status in an enum whose cases carry values. The status bar switches over it. A second request is ignored while one runs:
 
    ```swift
-   let id = UUID()
-   download = id
-   packages = .downloading(finished: 0, total: 0)
+   func downloadPackages() {
+       if case .downloading = packages { return }
+       packages = .downloading(finished: 0, total: 0)
    ```
 
-   `Packages` is a Swift enum whose cases carry values, and the SwiftUI screen switches over it to draw the capsule or the failure button. [Reader model](../../../App/Model/ReaderModel.swift), [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
-2. The native call blocks, so Swift runs it on a global dispatch queue and wraps it in `withCheckedContinuation`, which turns a callback into a value an `async` function can return. A C function pointer cannot capture Swift values. `Unmanaged` passes the progress object through as an opaque pointer and keeps it alive until the call returns.
+   [Workspace session](../../../App/Model/WorkspaceSession.swift), [status bar](../../../App/Views/StatusBar.swift)
+2. A C function pointer cannot carry Swift values along. `Unmanaged` turns the progress object into a plain pointer, which C# passes back with every call, and keeps the object alive until the end.
 
    ```swift
-   let context = Unmanaged.passRetained(Progress(progress))
+   let context = Unmanaged.passRetained(ProgressReport(progress))
    defer { context.release() }
    ```
 
-   [PackageDownloads](../../../App/Services/CSharpAnalyzer.swift)
-3. On the C# side, `UnmanagedCallersOnly` exports a static method under a C name, and `delegate* unmanaged` is the matching function pointer type.
+   Progress arrives on other threads and can be late, so the session ignores a step back. [C# analyzer](../../../App/Services/CSharpAnalyzer.swift)
+3. In C#, `delegate* unmanaged` is that function pointer:
 
    ```csharp
    [UnmanagedCallersOnly(EntryPoint = "reader_restore")]
@@ -45,23 +45,15 @@ Reading does not wait for this. The result is a cache that later definition look
        nint root, nint framework, nint cache, delegate* unmanaged<nint, int, int, void> progress, nint context)
    ```
 
-   [AOT exports](../../../Native/Semantics/Exports.cs)
-4. `Restore.Run` returns at once when the workspace has no C# files. Otherwise it asks for the .NET runtime pack, reads the projects, follows their project references and collects each project's `PackageReference` items. A version can come from the reference itself or from `Directory.Packages.props`, and the project's target framework decides which assemblies fit. A runtime pack is the package that holds the compiled code behind .NET or ASP.NET Core.
-
-   ```csharp
-   // Any copy that is already here will do, so opening offline asks for nothing.
-   if (store.Installed(dependency) is { } installed) return Task.FromResult<Package?>(installed);
-   ```
-
-   [Restore](../../../Native/Semantics/Restore.cs), [project reader](../../../Native/Semantics/SourceProject.cs)
-5. Several projects can want the same package. A `ConcurrentDictionary` of `Lazy<Task>` starts each request once, and a `SemaphoreSlim` lets four run at a time. A `Task` is C#'s handle on asynchronous work, like a JavaScript promise.
+   [Exports](../../../Native/Semantics/Exports.cs)
+4. `Restore.Run` ends at once when there are no C# files. Otherwise it asks for the .NET *runtime pack*, the package with the compiled code of .NET, and for the packages of every project and the projects it references. It adds the ASP.NET Core pack when something uses it, or when there are loose files and no project. [Restore](../../../Native/Semantics/Restore.cs)
+5. Several projects can want the same package. A `ConcurrentDictionary` of `Lazy<Task>` starts each request once, and a `SemaphoreSlim` lets four run at a time. A `Task` is C#'s handle on work that finishes later.
 
    ```csharp
    requests.GetOrAdd($"{dependency.Id}/{dependency.Range}", _ => new Lazy<Task<Package?>>(async () =>
    ```
 
-   [Restore](../../../Native/Semantics/Restore.cs)
-6. Unless the lowest version of the range is already on disk, `PackageStore` reads the version list from nuget.org and picks the version NuGet would pick. It then follows each package's own dependencies. A project's direct reference wins over them, and otherwise the highest request wins.
+6. `PackageStore` picks the version NuGet would pick and follows each package's own dependencies. What a project names itself wins, and otherwise the highest request does:
 
    ```csharp
    if (chosen.TryGetValue(package.Id, out var existing) && existing.Version >= package.Version) continue;
@@ -69,25 +61,26 @@ Reading does not wait for this. The result is a cache that later definition look
    pending.AddRange(package.Dependencies(framework).Where(dependency => !pinned.Contains(dependency.Id)));
    ```
 
-   A package is a zip file. Only its manifest, DLLs and symbol files are unpacked, leaving out Windows builds and translations, and older frameworks when a newer build is there. [Package store](../../../Native/Semantics/PackageStore.cs)
-7. Each failure is recorded by name with a reason. The screen shows **1 download failed** or a count, and opens a popover with the list and **Try Again**, which calls `downloadPackages` again. [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
+   A package is a ZIP file. Only its manifest, DLLs and symbols are unpacked, into `partial/` first and then moved. [Package store](../../../Native/Semantics/PackageStore.cs)
+7. Each failure has a name and a reason. The capsule shows how many there are, and tapping it lists them with **Try Again**.
 
 ## Alternatives and why this one
 
-- Packages could be fetched when a lookup first needs them. **Inferred** rationale for fetching as the workspace opens is that a workspace opened while online can then be explored offline. The cache sits in Application Support so that iPadOS does not clear it while the reader is offline, as a comment in [PackageDownloads](../../../App/Services/CSharpAnalyzer.swift) says.
-- The .NET SDK's restore could do the resolution. **Inferred** rationale for the app's own resolver is that the bundle holds an AOT library and reference assemblies and no SDK. [Build script](../../../Scripts/build-native.sh)
-- The runtime packs could be chosen for iOS. The code takes the `osx-arm64` packs because any platform's copy reads the same and nuget.org has no ASP.NET Core pack for iOS, as the comment in [PackageStore](../../../Native/Semantics/PackageStore.cs) says.
+- Packages could be fetched when a lookup needs them. **Inferred** reason for fetching at the start: a project opened online can then be explored offline.
+- The .NET SDK could resolve packages. **Inferred** reason for the app's own resolver: the bundle has a compiled library and reference assemblies, and no SDK.
+- The packs could be the ones for iOS. The code takes `osx-arm64`, because any platform's copy reads the same and nuget.org has no ASP.NET Core pack for iOS, as a comment in [PackageStore](../../../Native/Semantics/PackageStore.cs) says.
+- The cache could sit in Caches. It is in Application Support, so it stays readable offline, as [StorageDirectory](../../../App/Services/StorageDirectory.swift) says.
 
 ## Pitfalls and failure modes
 
-- Only nuget.org is asked. A package from a private feed is listed as not on nuget.org. [Package store](../../../Native/Semantics/PackageStore.cs)
-- Offline, an installed version that fits the range is used. With none, the entry reads that nuget.org could not be reached. [Package store](../../../Native/Semantics/PackageStore.cs)
-- A project file that cannot be read produces one entry named **Packages**. [Restore](../../../Native/Semantics/Restore.cs)
-- C# files with no project file still cause both runtime packs to be downloaded. [Restore](../../../Native/Semantics/Restore.cs)
-- Opening another workspace hides the earlier download's status and does not cancel it. Nothing in the app removes cached packages. [Reader model](../../../App/Model/ReaderModel.swift), [repository library](../../../App/Services/RepositoryLibrary.swift)
+- Only nuget.org is asked, so a private package is listed as not being there.
+- Offline, an installed version that fits the range is used. Without one, the reason is that nuget.org could not be reached.
+- A project file that cannot be read is left out without an entry in the list. Its packages are simply not downloaded.
+- A response larger than 256 MB fails like a broken connection, and a package that would unpack to more than 1 GB is refused.
+- Closing the workspace does not stop a native download that already runs. Its packages stay useful for the next time.
 
 ## Practice
 
-- Trace opening a folder that holds only Markdown. Expected answer is an empty failure list, no requests and no capsule.
-- Trace a `PackageReference` with `Version="13.0.3"` when that version is already unpacked. Expected answer is that it counts in the progress total and returns without a request.
-- Trace a reference with no version anywhere while offline. Expected answer is the range `*`, then an installed version if there is one, else a failure entry.
+- Trace a folder with only Markdown. Expected answer: no failures, no requests and no capsule, because the total stays 0.
+- Trace `Version="13.0.3"` when that version is on disk. Expected answer: it counts in the total and returns without a request.
+- Trace tapping **Pull** twice while packages download. Expected answer: the second `downloadPackages` returns at its first line.

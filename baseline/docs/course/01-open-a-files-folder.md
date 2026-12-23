@@ -1,47 +1,80 @@
 # Open a Files folder
-covers: opening a Files folder, indexing supported files, and displaying a reading page
+covers: opening a Files folder, listing its readable files, and displaying the first and later pages
 
 ## The flow
 
 ```mermaid
 flowchart LR
-    Import[Open Folder] --> Scope[Retain Files URL access]
-    Scope --> Scan[Enumerate supported files]
-    Scan --> Tree[Build sidebar tree]
-    Scan --> First[Pick README.md or first file]
-    First --> Page[Read and display page]
-    Tree --> Selection[Reader selects another file]
-    Selection --> Page
+    Import[Open Folder] --> Access[Hold access to the folder]
+    Access --> Scan[List readable files]
+    Scan --> First[Read README.md or the first file]
+    First --> Session[New WorkspaceSession]
+    Session --> Tree[Sidebar tree]
+    Session --> Background[Index and download beside reading]
+    Tree --> Select[Select another file]
+    Select --> Page[Read and show the page]
 ```
 
-Folder access stays alive with the workspace. The first page uses the same reader actor as later file selections. [Architecture flow](../architecture/README.md#open-a-folder)
+Notice that the first page is read before the session exists. A folder that cannot be read therefore leaves the last workspace on screen. [Architecture flow](../architecture/README.md#open-a-folder)
 
 ## Walkthrough
 
-1. **Open Folder** presents a SwiftUI `fileImporter` with the `.folder` uniform type. The callback starts an asynchronous model operation. `FolderAccess` acquires security-scoped access and releases it in `deinit` if it acquired access successfully. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [folder access](../../../App/Model/SourceWorkspace.swift)
-2. The main-actor model hands enumeration to a detached task, which lets the file system scan run outside the UI actor. The selected URL and its access are stored together in `.folder(folder)`.
+1. **Open Folder** presents SwiftUI's `fileImporter` for folders. The URL it returns is security-scoped: iPadOS allows access only between a start and a stop call. `FolderAccess` ties both to the life of an object, and `deinit` runs when nothing refers to the object any more.
 
    ```swift
-   let opened = try await Task.detached(priority: .userInitiated) {
-       try SourceWorkspace.read(folder.url, origin: .folder(folder))
-   }.value
+   init(_ url: URL) {
+       self.url = url
+       isAccessing = url.startAccessingSecurityScopedResource()
+   }
+
+   deinit {
+       if isAccessing { url.stopAccessingSecurityScopedResource() }
+   }
    ```
 
-   [Reader model](../../../App/Model/ReaderModel.swift)
-3. `SourceWorkspace.read` consults `LanguageRegistry.builtIn` to classify visible regular files across C#, Swift, Objective-C, Objective-C++, C, C++, Metal, Apple project/configuration/resource formats, JSON, XML, and Markdown. It descends into readable Apple package bundles listed in `LanguageRegistry.readablePackageExtensions` (such as `.xcodeproj`, `.xcworkspace`, `.xcassets`, `.xcdatamodeld`, and `.lproj`) while skipping other OS package bundles. The workspace retains relative paths, and the file tree splits each path into folders and leaves for the SwiftUI `OutlineGroup`. [Swift workspace](../../../App/Model/SourceWorkspace.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift), [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
-4. The model prefers a root `README.md` case-insensitively and falls back to the first naturally sorted path. `SourceReader` decodes text, then dispatches to Roslyn for C#, cmark-gfm HTML for Markdown, or `ReaderIntelligence` highlighters for Swift, C-family, and config/JSON/XML files. A new workspace starts with a single pane. A successful sidebar selection records the previous location in single-pane mode. In Split View it goes to the second pane. [Swift workspace](../../../App/Model/SourceWorkspace.swift), [reader model](../../../App/Model/ReaderModel.swift)
-5. With the first page on screen, the model starts two background tasks beside reading: [downloading what the C# projects depend on](07-download-what-a-workspace-needs.md) and running `WorkspaceIntelligence.prepare` to [index Swift/C-family code and Apple project metadata](09-navigate-swift-and-apple-code.md). The sidebar and reading stay usable meanwhile. [Reader model](../../../App/Model/ReaderModel.swift)
+   The workspace keeps it inside `Origin.folder(FolderAccess)`, an enum case that carries a value. [Screen](../../../App/Views/ReaderScreen.swift), [workspace](../../../App/Model/SourceWorkspace.swift)
+2. `ReaderModel` runs on the main actor, Swift's name for code that may touch the UI. Listing a large folder there would freeze the window, so a detached task does it. `await` gives the main actor back until the list is ready.
+
+   ```swift
+   let folder = FolderAccess(url)
+   let workspace = try await Task.detached(priority: .userInitiated) { try SourceWorkspace.open(folder) }.value
+   try await open(workspace)
+   ```
+
+   This runs inside `perform`, which allows one action at a time and turns a thrown error into an alert. [Reader model](../../../App/Model/ReaderModel.swift)
+3. `WorkspaceDirectory` walks the folder and asks `LanguageRegistry` about each entry. iPadOS treats some folders, such as `.xcodeproj` and `.xcassets`, as single documents. The registry lists the ones worth entering.
+
+   ```swift
+   guard !name.hasPrefix("."), !skippedDirectoryNames.contains(name) else { return false }
+   return !isPackage || readablePackageExtensions.contains((name as NSString).pathExtension.lowercased())
+   ```
+
+   [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
+4. The model reads `README.md` at the root, in any letter case, or else the first file by name. Then it creates a `WorkspaceSession`, which arranges the files into a tree for SwiftUI's `OutlineGroup`. [Session](../../../App/Model/WorkspaceSession.swift), [file tree](../../../App/Model/FileNode.swift)
+5. `SourceReader` is an actor, a type whose methods run one at a time and off the main thread. It decodes the text by its byte order mark or as UTF-8, colors it, and returns a `ReadingPage`. [Source reader](../../../App/Services/SourceReader.swift)
+6. `start()` begins two background tasks: [downloading C# packages](07-download-what-a-workspace-needs.md) and indexing. Indexing covers [Swift and C-family](09-navigate-swift-and-apple-code.md), [Java](11-navigate-a-java-project.md) and [Python](12-navigate-a-python-project.md). Its result reaches the sidebar as one value:
+
+   ```swift
+   background.append(Task { [weak self, intelligence] in
+       if let overview = await intelligence.prepare() { self?.overview = overview }
+   })
+   ```
+
+   `[weak self]` lets a closed session go away while the task still runs. `@Observable` on the class makes SwiftUI redraw views that read `overview`.
 
 ## Alternatives and why this one
 
-- Copying the picked tree into app storage could make it reopenable from the library. **Inferred** rationale for retaining the scoped URL is that it lets the reader browse the Files provider's existing copy without another tree on disk. [Folder access and workspace origin](../../../App/Model/SourceWorkspace.swift)
+- The folder could be copied into the app and stay in the library. **Inferred** reason for reading it in place: it avoids a second copy of a folder that Files already has.
+- One model could hold the state of whatever workspace is open. The session has a stated reason: work reports to the session it was started for, so a late result can never show up in the wrong one. [Session](../../../App/Model/WorkspaceSession.swift)
 
 ## Pitfalls and failure modes
 
-- Hidden files, non-allow-listed package bundles, symbolic links and directories named `bin`, `obj` or `node_modules` are skipped. A workspace with zero supported files opens to **No Source Files**. [Swift workspace](../../../App/Model/SourceWorkspace.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift), [SwiftUI screen](../../../App/Views/ReaderScreen.swift)
-- Folder selection errors and thrown file reads appear in the alert. Opening a folder is session-scoped. The Downloaded library is populated from repository manifests. [SwiftUI screen](../../../App/Views/ReaderScreen.swift), [reader model](../../../App/Model/ReaderModel.swift)
+- Hidden files are skipped, except known names such as `.python-version`. Folders named `bin`, `obj`, `node_modules` or `__pycache__` and all symbolic links are skipped too. With nothing left, the window shows **No Source Files**.
+- The file list is made once. A file added later appears when the folder is opened again.
+- A folder is not added to **Downloaded**. That list holds repositories only.
 
 ## Practice
 
-- Trace a folder with `readme.MD`, `src/Program.cs` and `obj/Generated.cs`. Expected outcome is `readme.MD` opens first, `src/Program.cs` appears in the tree, and `obj` is skipped.
-- Trace opening `src/Program.cs` after the first page. Expected outcome is an added history entry for `readme.MD` and C# highlighting for the new page.
+- Trace a folder with `readme.MD`, `src/Program.cs` and `obj/Generated.cs`. Expected answer: `readme.MD` opens, `src/Program.cs` is in the tree, and `obj` is not entered.
+- Trace tapping two files quickly. Expected answer: `perform` ignores the second tap while the first page is being read, and rows are disabled meanwhile.
+- Trace opening a second folder while the first is still being indexed. Expected answer: `show` closes the first session, its task is cancelled, and the overview of the second is set only on the second session.
