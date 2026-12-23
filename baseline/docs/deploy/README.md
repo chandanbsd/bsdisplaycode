@@ -164,5 +164,4 @@ Removing the app deletes its repositories, downloads and rules. They are not in 
 | `The .NET 10 reference assemblies in … are needed` | `dotnet --list-sdks` for a 10.0 SDK | Install the .NET 10 SDK. |
 | Old C libraries after changing a version in the script | `.build/native/<platform>-arm64/lib` | Delete that folder. Locally the script builds them only when they are missing. |
 | The app does not install on an iPad | Signing team and provisioning | Use a development team and a signed build. |
-| `check-licenses.py` reports a mismatch | The inventory against the script and `ReaderSemantics.csproj` | Review the new version, then update the inventory. |
-| A changed CPython or typeshed pin gives no license error | `PYTHON_PINS_PATH` in `check-licenses.py` | The script looks for the pins at a path without the `Python/` folder, finds no file and skips them. Compare them by hand until the path is corrected. |
+| `check-licenses.py` reports a mismatch or a missing file | The inventory against `build-native.sh`, `ReaderSemantics.csproj` and `PythonSourcePins.swift` | Review the new version, then update the inventory. |

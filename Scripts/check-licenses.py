@@ -27,7 +27,7 @@ APPROVED_EXCEPTION_LICENSES = {
 
 REQUIRED_INTEGRITY_ALGORITHMS = {"sha256", "sha512-base64", "sdk-pack", "git-commit"}
 
-PYTHON_PINS_PATH = Path("Packages/ReaderIntelligence/Sources/ReaderIntelligence/PythonSourcePins.swift")
+PYTHON_PINS_PATH = Path("Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourcePins.swift")
 
 
 def parse_build_native_archives(path: Path) -> Dict[str, Tuple[str, str]]:
@@ -136,6 +136,10 @@ def check_repository(repo: Path) -> List[str]:
             if not entry.get(field):
                 errors.append(f"{name}: missing required field '{field}'.")
 
+        manifest = entry.get("manifest")
+        if manifest and not (repo / manifest).exists():
+            errors.append(f"{name}: manifest {manifest!r} does not exist.")
+
         integrity = entry.get("integrity") or {}
         algo = integrity.get("algorithm")
         val = integrity.get("value")
@@ -162,7 +166,9 @@ def check_repository(repo: Path) -> List[str]:
             errors.append(f"{name}: license '{license_id}' is not in the permissive or approved-exception lists.")
 
     build_native = repo / "Scripts" / "build-native.sh"
-    if build_native.is_file():
+    if not build_native.is_file():
+        errors.append("Scripts/build-native.sh is missing, so its versions cannot be checked.")
+    else:
         archives = parse_build_native_archives(build_native)
         for name, (version, sha256) in archives.items():
             entry = by_name.get(name)
@@ -175,7 +181,9 @@ def check_repository(repo: Path) -> List[str]:
                 errors.append(f"{name}: inventory sha256 does not match build-native.sh.")
 
     pins_file = repo / PYTHON_PINS_PATH
-    if pins_file.is_file():
+    if not pins_file.is_file():
+        errors.append(f"{PYTHON_PINS_PATH} is missing, so its versions cannot be checked.")
+    else:
         releases, typeshed_commit = parse_python_pins(pins_file)
         for minor, (tag, commit) in releases.items():
             entry = by_name.get(f"CPython {minor} standard library source")
@@ -193,7 +201,9 @@ def check_repository(repo: Path) -> List[str]:
             errors.append("typeshed: inventory commit does not match PythonSourcePins.swift.")
 
     csproj = repo / "Native" / "Semantics" / "ReaderSemantics.csproj"
-    if csproj.is_file():
+    if not csproj.is_file():
+        errors.append("Native/Semantics/ReaderSemantics.csproj is missing, so its versions cannot be checked.")
+    else:
         for name, version in parse_csproj_packages(csproj).items():
             entry = by_name.get(name)
             if not entry:

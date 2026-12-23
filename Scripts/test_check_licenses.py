@@ -14,7 +14,7 @@ check_licenses = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_licenses)
 
 
-def _create_fixture(root: Path, inventory: dict) -> None:
+def _create_fixture(root: Path, inventory: dict, cpython_commit: str = "a" * 40) -> None:
     (root / "LICENSE").write_text("Apache License\nVersion 2.0, January 2004\n", encoding="utf-8")
     (root / "NOTICE").write_text("BS Display Code\nApache License, Version 2.0\n", encoding="utf-8")
     (root / "THIRD_PARTY_NOTICES.md").write_text("# Notices\n", encoding="utf-8")
@@ -32,6 +32,13 @@ def _create_fixture(root: Path, inventory: dict) -> None:
     semantics.mkdir(parents=True, exist_ok=True)
     (semantics / "ReaderSemantics.csproj").write_text(
         '<Project><ItemGroup><PackageReference Include="Example.Pkg" Version="1.2.3" /></ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    pins = root / check_licenses.PYTHON_PINS_PATH
+    pins.parent.mkdir(parents=True, exist_ok=True)
+    pins.write_text(
+        'CPythonRelease(minor: "3.11", tag: "v3.11.18", commit: "%s")\n'
+        'static let typeshedCommit = "%s"\n' % (cpython_commit, "c" * 40),
         encoding="utf-8",
     )
 
@@ -68,6 +75,34 @@ def _base_inventory() -> dict:
                     "appStoreDistribution": "approved",
                 },
             },
+            {
+                "name": "CPython 3.11 standard library source",
+                "ecosystem": "python-source-download",
+                "version": "3.11.18",
+                "dependencyKind": "downloaded-source",
+                "license": "PSF-2.0",
+                "sourceUrl": "https://example.invalid/cpython",
+                "integrity": {"algorithm": "git-commit", "value": "a" * 40},
+                "manifest": str(check_licenses.PYTHON_PINS_PATH),
+                "distributionReview": {
+                    "sourceDistribution": "approved-exception",
+                    "appStoreDistribution": "approved-exception",
+                },
+            },
+            {
+                "name": "typeshed standard library stubs",
+                "ecosystem": "python-source-download",
+                "version": "ccccccc",
+                "dependencyKind": "downloaded-source",
+                "license": "Apache-2.0",
+                "sourceUrl": "https://example.invalid/typeshed",
+                "integrity": {"algorithm": "git-commit", "value": "c" * 40},
+                "manifest": str(check_licenses.PYTHON_PINS_PATH),
+                "distributionReview": {
+                    "sourceDistribution": "approved",
+                    "appStoreDistribution": "approved",
+                },
+            },
         ],
     }
 
@@ -92,7 +127,7 @@ class LicenseCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             inv = _base_inventory()
-            inv["components"].pop()
+            inv["components"].pop(1)
             _create_fixture(root, inv)
             errors = check_licenses.check_repository(root)
             self.assertTrue(any("Example.Pkg" in err for err in errors))
@@ -106,35 +141,35 @@ class LicenseCheckTests(unittest.TestCase):
             errors = check_licenses.check_repository(root)
             self.assertTrue(any("sha256 does not match" in err for err in errors))
 
-    def _python_fixture(self, root: Path, commit: str, inventory_commit: str, license_id: str = "PSF-2.0") -> list:
-        pins = root / "Packages/ReaderIntelligence/Sources/ReaderIntelligence"
-        pins.mkdir(parents=True, exist_ok=True)
-        (pins / "PythonSourcePins.swift").write_text(
-            'CPythonRelease(minor: "3.11", tag: "v3.11.18", commit: "%s")\n'
-            'static let typeshedCommit = "%s"\n' % (commit, "c" * 40),
-            encoding="utf-8",
-        )
+    def _python_fixture(self, root: Path, commit: str, inventory_commit: str) -> list:
         inv = _base_inventory()
-        review = {"sourceDistribution": "approved-exception", "appStoreDistribution": "approved-exception"}
-        inv["components"] += [
-            {
-                "name": "CPython 3.11 standard library source", "ecosystem": "python-source-download",
-                "version": "3.11.18", "dependencyKind": "downloaded-source", "license": license_id,
-                "sourceUrl": "https://example.invalid/cpython",
-                "integrity": {"algorithm": "git-commit", "value": inventory_commit},
-                "manifest": "x", "distributionReview": review,
-            },
-            {
-                "name": "typeshed standard library stubs", "ecosystem": "python-source-download",
-                "version": "ccccccc", "dependencyKind": "downloaded-source", "license": "Apache-2.0",
-                "sourceUrl": "https://example.invalid/typeshed",
-                "integrity": {"algorithm": "git-commit", "value": "c" * 40},
-                "manifest": "x",
-                "distributionReview": {"sourceDistribution": "approved", "appStoreDistribution": "approved"},
-            },
-        ]
-        _create_fixture(root, inv)
+        inv["components"][2]["integrity"]["value"] = inventory_commit
+        _create_fixture(root, inv, cpython_commit=commit)
         return check_licenses.check_repository(root)
+
+    def test_missing_version_source_fails(self) -> None:
+        for path in ("Scripts/build-native.sh", str(check_licenses.PYTHON_PINS_PATH), "Native/Semantics/ReaderSemantics.csproj"):
+            with self.subTest(path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _create_fixture(root, _base_inventory())
+                (root / path).unlink()
+                errors = check_licenses.check_repository(root)
+                self.assertTrue(any(err.startswith(f"{path} is missing") for err in errors), errors)
+
+    def test_manifest_that_does_not_exist_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inv = _base_inventory()
+            inv["components"][0]["manifest"] = "Scripts/moved.sh"
+            _create_fixture(root, inv)
+            self.assertEqual(
+                check_licenses.check_repository(root), ["libgit2: manifest 'Scripts/moved.sh' does not exist."]
+            )
+
+    def test_this_repository_has_pins_to_compare(self) -> None:
+        releases, typeshed = check_licenses.parse_python_pins(MODULE_PATH.parent.parent / check_licenses.PYTHON_PINS_PATH)
+        self.assertTrue(releases)
+        self.assertTrue(typeshed)
 
     def test_reviewed_psf_license_and_matching_pins_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
