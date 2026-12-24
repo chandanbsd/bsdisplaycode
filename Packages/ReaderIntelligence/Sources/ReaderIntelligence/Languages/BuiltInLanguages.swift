@@ -120,6 +120,10 @@ extension LanguageRegistry {
         LanguageDescriptor(id: .goChecksums, exactFileNames: ["go.sum", "go.work.sum"], symbolImageName: "lock"),
         LanguageDescriptor(id: .goVersion, exactFileNames: [".go-version"], symbolImageName: "gearshape"),
 
+        // Elixir. `mix.lock` is a term of the language, as `mix.exs` is.
+        LanguageDescriptor(id: .elixir, fileExtensions: ["ex", "exs"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .elixirTemplate, fileExtensions: ["heex", "eex", "leex"], symbolImageName: "doc.text"),
+
         // Page templates of Go and Rust projects.
         LanguageDescriptor(id: .template, fileExtensions: ["tmpl", "gotmpl", "gohtml", "tera", "hbs"], symbolImageName: "doc.text"),
 

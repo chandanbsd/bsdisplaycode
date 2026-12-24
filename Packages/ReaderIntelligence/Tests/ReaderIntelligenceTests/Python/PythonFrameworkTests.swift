@@ -367,7 +367,7 @@ struct PythonFrameworkTests {
         rejects(base(#"{"id":"a","description":"d","kind":"symbol","callees":["x.y"],"argument":{"index":0}}"#, 2), containing: "symbol kind")
         rejects(base(#"{"id":"a","description":"d","kind":"route","callees":["x.y"],"argument":{"index":99}}"#, 2), containing: "argument")
         rejects(base(#"{"id":"a","description":"d","kind":"route","callees":["x.y"],"argument":{"index":0},"stripSuffixes":["as_view"]}"#, 2), containing: "stripSuffixes")
-        rejects(#"{"schemaVersion": 4, "id": "p", "displayName": "P", "relations": []}"#, containing: "Unsupported")
+        rejects(#"{"schemaVersion": 5, "id": "p", "displayName": "P", "relations": []}"#, containing: "Unsupported")
     }
 
     @Test("Keeps the built-in packs valid, serialisable and free of executable content")

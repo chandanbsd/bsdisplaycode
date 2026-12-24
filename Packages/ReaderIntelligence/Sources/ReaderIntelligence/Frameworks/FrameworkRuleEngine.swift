@@ -14,7 +14,9 @@ public struct FrameworkRuleEngine: Sendable {
     }
 
     var relations: [FrameworkRelationRule] { packs.flatMap(\.relations) }
-    var results: FrameworkResults { FrameworkResults(packs.flatMap(\.results)) }
+    var results: FrameworkResults {
+        FrameworkResults(packs.flatMap(\.results), imports: packs.flatMap(\.imports), scopes: packs.flatMap(\.scopes))
+    }
 
     // MARK: - Packs
 

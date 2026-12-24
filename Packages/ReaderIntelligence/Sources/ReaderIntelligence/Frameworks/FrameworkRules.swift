@@ -94,6 +94,24 @@ public enum FrameworkRelationKind: String, Hashable, Codable, Sendable {
     case route
     /// A literal names a field of a type, such as `Preload("Orders")`. Needs schema version 3.
     case field
+    /// A literal names what another call has under the same literal: `pipe_through :browser` and `pipeline :browser do`,
+    /// or an event and the function clause that waits for it. Needs schema version 4.
+    case label
+}
+
+/// A route that a call such as Phoenix's `resources` makes, without writing it out.
+public struct FrameworkRouteAction: Hashable, Codable, Sendable {
+    /// The function that serves it, and the name that `only` and `except` give it.
+    public let name: String
+    public let method: String
+    /// What follows the path of the call, such as `/:id/edit`.
+    public let path: String
+
+    public init(name: String, method: String, path: String) {
+        self.name = name
+        self.method = method
+        self.path = path
+    }
 }
 
 /// A relationship between a literal in a call and a declaration or file, which a framework establishes by
@@ -106,7 +124,8 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     public let language: LanguageID
     /// Names the call must resolve to, spelled as the language spells them: `flask.Flask.route`,
     /// `axum::Router::route` or `github.com/gin-gonic/gin.RouterGroup.GET`. In Go, `tag:gorm` is the field tag
-    /// `gorm`. A project's own `render` is left alone. Only a framework that is copied into the workspace, as Go's `vendor`
+    /// `gorm`. In Elixir, `def:handle_event` is a clause of a function that waits for a literal, and `attribute:phx-click`
+    /// an attribute in a template. A project's own `render` is left alone. Only a framework that is copied into the workspace, as Go's `vendor`
     /// does, keeps its full names there.
     public let callees: [String]
     /// The argument holding the literal.
@@ -118,8 +137,17 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     /// Calls chained after a route call whose arguments hold the view, such as `route` in Actix's
     /// `resource("/orders").route(...)`.
     public let handlerCalls: [String]
-    /// For `resource`: workspace-relative patterns using `{value}`.
+    /// The argument that names a function of the view, when the view is a module, as in `get "/", PageController, :home`.
+    public let handlerMember: FrameworkArgumentSelector?
+    /// The routes that one call makes. The arguments `only` and `except` choose among them.
+    public let actions: [FrameworkRouteAction]
+    /// For `label`: the calls that have the literal at the other end.
+    public let labelCallees: [String]
+    /// For `resource`: workspace-relative patterns using `{value}`. `{module}` is the last name of the module around the
+    /// call, in small letters with underscores.
     public let targetPatterns: [String]
+    /// What `{module}` leaves out at the end of the name, such as `Controller`.
+    public let moduleSuffix: String?
     /// For `resource`, applied to the literal. For `table`, applied to a type's name to get the table it has
     /// unless it says otherwise.
     public let transforms: [ValueTransform]
@@ -137,7 +165,8 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     public init(
         id: String, description: String, kind: FrameworkRelationKind, language: LanguageID = .python,
         callees: [String], argument: FrameworkArgumentSelector, handlerArgument: FrameworkArgumentSelector? = nil,
-        handlerWrappers: [String] = [], handlerCalls: [String] = [], targetPatterns: [String] = [],
+        handlerWrappers: [String] = [], handlerCalls: [String] = [], handlerMember: FrameworkArgumentSelector? = nil,
+        actions: [FrameworkRouteAction] = [], labelCallees: [String] = [], targetPatterns: [String] = [], moduleSuffix: String? = nil,
         transforms: [ValueTransform] = [.identity], tableNameMember: String = Self.pythonTableNameMember,
         symbolKinds: [SymbolKind] = [], stripSuffixes: [String] = [], routeLabel: String? = nil,
         destinationKind: DestinationKind = .workspaceSource
@@ -151,7 +180,11 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
         self.handlerArgument = handlerArgument
         self.handlerWrappers = handlerWrappers
         self.handlerCalls = handlerCalls
+        self.handlerMember = handlerMember
+        self.actions = actions
+        self.labelCallees = labelCallees
         self.targetPatterns = targetPatterns
+        self.moduleSuffix = moduleSuffix
         self.transforms = transforms
         self.tableNameMember = tableNameMember
         self.symbolKinds = symbolKinds
@@ -171,7 +204,11 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
         self.handlerArgument = try c.decodeIfPresent(FrameworkArgumentSelector.self, forKey: .handlerArgument)
         self.handlerWrappers = try c.decodeIfPresent([String].self, forKey: .handlerWrappers) ?? []
         self.handlerCalls = try c.decodeIfPresent([String].self, forKey: .handlerCalls) ?? []
+        self.handlerMember = try c.decodeIfPresent(FrameworkArgumentSelector.self, forKey: .handlerMember)
+        self.actions = try c.decodeIfPresent([FrameworkRouteAction].self, forKey: .actions) ?? []
+        self.labelCallees = try c.decodeIfPresent([String].self, forKey: .labelCallees) ?? []
         self.targetPatterns = try c.decodeIfPresent([String].self, forKey: .targetPatterns) ?? []
+        self.moduleSuffix = try c.decodeIfPresent(String.self, forKey: .moduleSuffix)
         self.transforms = try c.decodeIfPresent([ValueTransform].self, forKey: .transforms) ?? [.identity]
         self.tableNameMember = try c.decodeIfPresent(String.self, forKey: .tableNameMember) ?? Self.pythonTableNameMember
         self.symbolKinds = try c.decodeIfPresent([SymbolKind].self, forKey: .symbolKinds) ?? []
@@ -189,6 +226,12 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
             || [argument, handlerArgument].contains { ($0?.index ?? 0) < 0 }
             || transforms.contains(where: \.needsVersion3)
     }
+
+    /// Whether the rule uses anything that schema version 3 does not have.
+    var needsVersion4: Bool {
+        language == .elixir || language == .lua || kind == .label || handlerMember != nil || !actions.isEmpty || !labelCallees.isEmpty
+            || moduleSuffix != nil || targetPatterns.contains { $0.contains("{module}") }
+    }
 }
 
 /// The type a framework's function returns. The reader sees a framework's source only after it is downloaded, so
@@ -204,6 +247,41 @@ public struct FrameworkResultRule: Hashable, Codable, Sendable {
         self.language = language
         self.callees = callees
         self.type = type
+    }
+}
+
+/// What a module of a framework imports into one that says `use`. The reader sees a framework's source only after it is
+/// downloaded, so a pack says where names such as `get` in a Phoenix router come from. Needs schema version 4.
+public struct FrameworkImportRule: Hashable, Codable, Sendable {
+    public let language: LanguageID
+    /// The module that is used.
+    public let module: String
+    public let imports: [String]
+
+    public init(language: LanguageID, module: String, imports: [String]) {
+        self.language = language
+        self.module = module
+        self.imports = imports
+    }
+}
+
+/// A call whose block stands for a part of a path and of a module's name, as in `scope "/admin", MyAppWeb.Admin do`.
+/// Needs schema version 4.
+public struct FrameworkScopeRule: Hashable, Codable, Sendable {
+    public let language: LanguageID
+    public let callees: [String]
+    /// The argument with the path that goes before those in the block.
+    public let path: FrameworkArgumentSelector?
+    /// The argument with the module whose name goes before those in the block.
+    public let module: FrameworkArgumentSelector?
+
+    public init(
+        language: LanguageID, callees: [String], path: FrameworkArgumentSelector? = nil, module: FrameworkArgumentSelector? = nil
+    ) {
+        self.language = language
+        self.callees = callees
+        self.path = path
+        self.module = module
     }
 }
 
@@ -228,8 +306,10 @@ public struct FrameworkDetection: Hashable, Codable, Sendable {
 public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
     /// The newest schema this build reads. Version 2 adds `relations`. Version 3 lets them read languages other
     /// than Python, adds the `field` kind and the ways those languages write a route's view, and adds `results`.
-    /// Packs written for an earlier version use none of that and are read exactly as before.
-    public static let currentSchemaVersion = 3
+    /// Version 4 adds Elixir and Lua, the `label` kind, views that are a function of a module, calls that make several
+    /// routes, `imports` and `scopes`. Packs written for an earlier version use none of that and are read exactly as
+    /// before.
+    public static let currentSchemaVersion = 4
     public static let supportedSchemaVersions = 1...currentSchemaVersion
 
     public let schemaVersion: Int
@@ -241,6 +321,8 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
     public let rules: [FrameworkConventionRule]
     public let relations: [FrameworkRelationRule]
     public let results: [FrameworkResultRule]
+    public let imports: [FrameworkImportRule]
+    public let scopes: [FrameworkScopeRule]
 
     public init(
         schemaVersion: Int? = nil,
@@ -251,13 +333,19 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
         detection: FrameworkDetection = FrameworkDetection(),
         rules: [FrameworkConventionRule] = [],
         relations: [FrameworkRelationRule] = [],
-        results: [FrameworkResultRule] = []
+        results: [FrameworkResultRule] = [],
+        imports: [FrameworkImportRule] = [],
+        scopes: [FrameworkScopeRule] = []
     ) {
         // A pack keeps the earliest version that has everything it uses.
         let needsVersion3 = !results.isEmpty || relations.contains(where: \.needsVersion3)
-        self.schemaVersion = schemaVersion ?? (needsVersion3 ? 3 : relations.isEmpty ? 1 : 2)
+        let needsVersion4 = !imports.isEmpty || !scopes.isEmpty || relations.contains(where: \.needsVersion4)
+            || results.contains { $0.language == .elixir || $0.language == .lua }
+        self.schemaVersion = schemaVersion ?? (needsVersion4 ? 4 : needsVersion3 ? 3 : relations.isEmpty ? 1 : 2)
         self.relations = relations
         self.results = results
+        self.imports = imports
+        self.scopes = scopes
         self.id = id
         self.displayName = displayName
         self.origin = origin
@@ -269,7 +357,7 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
     func withOrigin(_ origin: FrameworkRuleOrigin) -> FrameworkRulePack {
         FrameworkRulePack(
             schemaVersion: schemaVersion, id: id, displayName: displayName, origin: origin, license: license,
-            detection: detection, rules: rules, relations: relations, results: results
+            detection: detection, rules: rules, relations: relations, results: results, imports: imports, scopes: scopes
         )
     }
 
@@ -284,5 +372,7 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
         self.rules = try container.decodeIfPresent([FrameworkConventionRule].self, forKey: .rules) ?? []
         self.relations = try container.decodeIfPresent([FrameworkRelationRule].self, forKey: .relations) ?? []
         self.results = try container.decodeIfPresent([FrameworkResultRule].self, forKey: .results) ?? []
+        self.imports = try container.decodeIfPresent([FrameworkImportRule].self, forKey: .imports) ?? []
+        self.scopes = try container.decodeIfPresent([FrameworkScopeRule].self, forKey: .scopes) ?? []
     }
 }

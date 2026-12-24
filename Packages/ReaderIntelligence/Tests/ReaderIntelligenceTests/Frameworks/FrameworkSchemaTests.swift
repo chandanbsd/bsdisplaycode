@@ -52,6 +52,28 @@ struct FrameworkSchemaTests {
         #expect(issues(rule("plural")).isEmpty && issues(rule("lowercase"), version: 1).isEmpty)
     }
 
+    @Test("Version 4 reads Elixir and Lua, labels, members of modules, actions, imports and scopes")
+    func versionFour() {
+        let cases = [
+            relation(#","language": "elixir""#, callee: "Phoenix.Router.get"), relation(#","language": "lua""#, callee: "lapis.Application.get"),
+            relation(#","language": "elixir","labelCallees": ["def:handle_event"]"#, kind: "label", callee: "attribute:phx-click"),
+            relation(#","handlerArgument": {"index": 1},"handlerMember": {"index": 2}"#),
+            relation(#","actions": [{"name": "index", "method": "GET", "path": ""}]"#),
+            relation(#","targetPatterns": ["**/{module}_html/{value}.heex"],"moduleSuffix": "Controller""#, kind: "resource"),
+            relation("") + #", "imports": [{"language": "elixir", "module": "Phoenix.Router", "imports": ["Phoenix.Router"]}]"#,
+            relation("") + #", "scopes": [{"language": "elixir", "callees": ["Phoenix.Router.scope"], "path": {"index": 0}}]"#,
+        ]
+        for body in cases {
+            #expect(issues(body, version: 4).isEmpty, "\(body)")
+            #expect(issues(body, version: 3).contains("schema version 4"), "\(body)")
+        }
+        #expect(issues(relation("", kind: "label"), version: 4).contains("labelCallee"))
+        #expect(issues(relation(#","actions": [{"name": "a b", "method": "GET", "path": ""}]"#), version: 4).contains("actions"))
+        #expect(issues(relation(#","moduleSuffix": "../x""#), version: 4).contains("moduleSuffix"))
+        #expect(issues(relation("") + #", "scopes": [{"language": "elixir", "callees": ["a.b"]}]"#, version: 4).contains("scope"))
+        #expect(issues(relation("") + #", "imports": [{"language": "elixir", "module": "A", "imports": []}]"#, version: 4).contains("Import"))
+    }
+
     @Test("Names are checked in the spelling of the rule's language")
     func namesPerLanguage() {
         #expect(issues(relation("", callee: "axum::Router")).contains("callee"))

@@ -25,7 +25,8 @@ enum FrameworkRuleValidator {
         .class, .enum, .function, .method, .module, .protocol, .struct, .typeAlias, .variable,
     ]
     /// The languages whose calls a relation can read.
-    private static let relationLanguages: Set<LanguageID> = [.python, .rust, .go]
+    private static let relationLanguages: Set<LanguageID> = [.python, .rust, .go, .elixir, .lua]
+    private static let maxActions = 20
 
     /// Every problem in the pack, in sentences for the person who imports it. Empty when it can be used.
     static func issues(in pack: FrameworkRulePack) -> [String] {
@@ -45,16 +46,32 @@ enum FrameworkRuleValidator {
         if pack.schemaVersion < 3, needsVersion3 {
             issues.append("Rule pack '\(pack.id)' uses features that need schema version 3.")
         }
+        let needsVersion4 = !pack.imports.isEmpty || !pack.scopes.isEmpty || pack.relations.contains(where: \.needsVersion4)
+            || pack.results.contains { $0.language == .elixir || $0.language == .lua }
+        if pack.schemaVersion < 4, needsVersion4 {
+            issues.append("Rule pack '\(pack.id)' uses features that need schema version 4.")
+        }
         if isBlank(pack.id) { issues.append("Rule pack 'id' must not be empty.") }
         if isBlank(pack.displayName) { issues.append("Rule pack 'displayName' must not be empty.") }
-        if pack.rules.isEmpty, pack.relations.isEmpty, pack.results.isEmpty {
+        if pack.rules.isEmpty, pack.relations.isEmpty, pack.results.isEmpty, pack.imports.isEmpty, pack.scopes.isEmpty {
             issues.append("Rule pack '\(pack.id)' must define at least one rule.")
         }
         if pack.relations.count > maxRelations {
             issues.append("A rule pack may define at most \(maxRelations) relations.")
         }
-        if pack.results.count > maxResults {
-            issues.append("A rule pack may define at most \(maxResults) results.")
+        for (count, name) in [(pack.results.count, "results"), (pack.imports.count, "imports"), (pack.scopes.count, "scopes")]
+        where count > maxResults {
+            issues.append("A rule pack may define at most \(maxResults) \(name).")
+        }
+        for rule in pack.imports where rule.imports.isEmpty || !([rule.module] + rule.imports).allSatisfy({ isQualifiedName($0, in: rule.language) }) {
+            issues.append("Import '\(rule.module)' must name a module and at least one that it imports.")
+        }
+        for scope in pack.scopes {
+            let selectors = [scope.path, scope.module].compactMap { $0 }
+            if scope.callees.isEmpty || !scope.callees.allSatisfy({ isQualifiedName($0, in: scope.language) }) || selectors.isEmpty
+                || !selectors.allSatisfy(isValid) {
+                issues.append("A scope must name its calls, and the argument that has its path or module.")
+            }
         }
         for result in pack.results {
             if result.callees.isEmpty || !(result.callees + [result.type]).allSatisfy({ isQualifiedName($0, in: result.language) }) {
@@ -93,9 +110,9 @@ enum FrameworkRuleValidator {
         }
         if relation.callees.isEmpty { issues.append("must name at least one callee.") }
         if !relationLanguages.contains(relation.language) {
-            issues.append("cannot read '\(relation.language)'. Use python, rust or go.")
+            issues.append("cannot read '\(relation.language)'. Use python, rust, go, elixir or lua.")
         }
-        for callee in relation.callees where !isQualifiedName(callee, in: relation.language) {
+        for callee in relation.callees + relation.labelCallees where !isQualifiedName(callee, in: relation.language) {
             issues.append("callee '\(callee)' must be a qualified name as \(relation.language) spells it.")
         }
         for name in relation.handlerWrappers + relation.handlerCalls + [relation.tableNameMember] where !isName(name) {
@@ -106,6 +123,13 @@ enum FrameworkRuleValidator {
         if let handler = relation.handlerArgument, !isValid(handler) {
             issues.append("handlerArgument must select an argument by index (\(range)) or keyword.")
         }
+        if let member = relation.handlerMember, !isValid(member) {
+            issues.append("handlerMember must select an argument by index (\(range)) or keyword.")
+        }
+        if relation.actions.count > maxActions || relation.actions.contains(where: { !isName($0.name) || !isName($0.method) }) {
+            issues.append("may define at most \(maxActions) actions, each with a name and a method.")
+        }
+        if let suffix = relation.moduleSuffix, !isName(suffix) { issues.append("moduleSuffix must be a name.") }
         for suffix in relation.stripSuffixes where !suffix.hasPrefix(".") || !isName(String(suffix.dropFirst())) {
             issues.append("stripSuffixes entry '\(suffix)' must be a dot and a name.")
         }
@@ -119,6 +143,8 @@ enum FrameworkRuleValidator {
             if !symbolRelationTargets.isSuperset(of: relation.symbolKinds) {
                 issues.append("names a symbol kind that cannot be a target.")
             }
+        case .label:
+            if relation.labelCallees.isEmpty { issues.append("needs at least one labelCallee.") }
         case .module, .table, .endpoint, .route, .field:
             break
         }
@@ -166,6 +192,9 @@ enum FrameworkRuleValidator {
             let name = text.hasPrefix("tag:") ? text.dropFirst("tag:".count) : text[...]
             return !name.isEmpty && name.count <= maxNameLength
                 && name.allSatisfy { $0.isLetter || $0.isNumber || "_-./~".contains($0) }
+        case .elixir, .lua:
+            // `Phoenix.Router.get`, `Ecto.Repo.get!`, `def:handle_event`, `attribute:phx-click` and `app:get`.
+            return !text.isEmpty && text.count <= maxNameLength && text.allSatisfy { $0.isLetter || $0.isNumber || "_.:-?!".contains($0) }
         default:
             return isDottedName(text)
         }

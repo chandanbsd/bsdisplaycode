@@ -51,13 +51,15 @@ public struct CallSite: Hashable, Codable, Sendable {
     public let argumentCount: Int
     /// Qualified name of the function or class this call decorates, when it is a decorator or an attribute.
     public var decorates: String?
+    /// The block of code that the call is given, such as the routes in an Elixir `scope "/" do … end`.
+    public let body: SourceRange?
     /// Where the callee starts of the call whose result this one is made on, such as `resource("/")` for
     /// `route` in `resource("/").route(...)`.
     public let chainedOn: Int?
 
     public init(
         callee: String, calleeRange: SourceRange, scope: String, arguments: [CallArgument], argumentCount: Int? = nil,
-        decorates: String? = nil, chainedOn: Int? = nil
+        decorates: String? = nil, body: SourceRange? = nil, chainedOn: Int? = nil
     ) {
         self.callee = callee
         self.calleeRange = calleeRange
@@ -65,6 +67,7 @@ public struct CallSite: Hashable, Codable, Sendable {
         self.arguments = arguments
         self.argumentCount = argumentCount ?? arguments.count
         self.decorates = decorates
+        self.body = body
         self.chainedOn = chainedOn
     }
 }
