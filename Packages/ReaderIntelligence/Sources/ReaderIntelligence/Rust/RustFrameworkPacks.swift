@@ -25,11 +25,22 @@ enum RustFrameworkPacks {
                 handlerArgument: FrameworkArgumentSelector(index: 1)
             ),
         ],
-        // A router's methods return the router.
-        results: [FrameworkResultRule(language: .rust, callees: ["axum::Router::*"], type: "axum::Router")]
+        results: [
+            FrameworkResultRule(
+                language: .rust,
+                callees: paths("axum::Router", [
+                    "default", "fallback", "fallback_service", "layer", "merge", "method_not_allowed_fallback", "nest",
+                    "nest_service", "new", "reset_fallback", "route", "route_layer", "route_service", "with_state",
+                    "without_v07_checks",
+                ]), type: "axum::Router"
+            ),
+        ]
     )
 
     // MARK: Actix Web
+
+    /// The methods that apps and scopes both have, which return what they are called on.
+    private static let shared = ["app_data", "configure", "data", "default_service", "route", "service", "wrap", "wrap_fn"]
 
     static let actix = FrameworkRulePack(
         id: "rust.actix-web", displayName: "Actix Web", license: "Apache-2.0",
@@ -56,13 +67,24 @@ enum RustFrameworkPacks {
             ),
         ],
         results: [
-            FrameworkResultRule(language: .rust, callees: ["actix_web::App::*"], type: "actix_web::App"),
-            FrameworkResultRule(language: .rust, callees: ["actix_web::web::scope", "actix_web::Scope::*"], type: "actix_web::Scope"),
             FrameworkResultRule(
-                language: .rust, callees: ["actix_web::web::resource", "actix_web::Resource::*"], type: "actix_web::Resource"
+                language: .rust,
+                callees: paths("actix_web::App", shared + ["data_factory", "external_resource", "new"]), type: "actix_web::App"
             ),
             FrameworkResultRule(
-                language: .rust, callees: paths("actix_web::web", methods + ["method", "route", "to"]) + ["actix_web::Route::*"],
+                language: .rust, callees: ["actix_web::web::scope"] + paths("actix_web::Scope", shared + ["guard"]),
+                type: "actix_web::Scope"
+            ),
+            FrameworkResultRule(
+                language: .rust,
+                callees: ["actix_web::web::resource"]
+                    + paths("actix_web::Resource", ["app_data", "data", "default_service", "guard", "name", "route", "to", "wrap", "wrap_fn"]),
+                type: "actix_web::Resource"
+            ),
+            FrameworkResultRule(
+                language: .rust,
+                callees: paths("actix_web::web", methods + ["method", "route", "to"])
+                    + paths("actix_web::Route", ["guard", "method", "new", "service", "to", "wrap"]),
                 type: "actix_web::Route"
             ),
         ]

@@ -192,8 +192,8 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
 /// a pack says what `gin.Default()` or `Router::new()` makes, and calls on the result can then be recognised.
 public struct FrameworkResultRule: Hashable, Codable, Sendable {
     public let language: LanguageID
-    /// Functions as their language spells them. A last segment of `*` stands for every function of a type or
-    /// module that has no rule of its own, which suits builders whose methods return the builder.
+    /// Functions as their language spells them, each one written out. A function that no pack lists is looked up in
+    /// the framework's own source.
     public let callees: [String]
     public let type: String
 

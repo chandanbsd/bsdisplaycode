@@ -102,7 +102,7 @@ struct GoFrameworkTests {
     @Test("GORM tags, preloads and table names lead to fields and models")
     func gorm() async throws {
         let workspace = try await OpenWorkspace([
-            "go.mod": "module shop\nrequire gorm.io/gorm v1.25.0\n",
+            "go.mod": "module shop\ngo 1.22\nrequire gorm.io/gorm v1.25.0\n",
             "models.go": """
             package shop
 
@@ -134,6 +134,8 @@ struct GoFrameworkTests {
             \tdb.Table("spoken").Count(nil)
             \tdb.Table("companies").Count(nil)
             \tdb.Preload("Missing")
+            \tsql, _ := db.Session(nil).DB()
+            \tsql.Close()
             }
             """,
         ])
@@ -145,6 +147,8 @@ struct GoFrameworkTests {
         #expect(try await workspace.follow("\"Employer.Staff\"", "store.go") == "models.go:5")
         #expect(try await workspace.follow("\"spoken\"", "store.go") == "models.go:16")
         #expect(try await workspace.follow("\"companies\"", "store.go") == "models.go:3")
+        // Not every method of a query returns the query.
+        #expect(try await workspace.follow("Close()", "store.go").contains("gorm.io/gorm v1.25.0"))
         #expect(try await workspace.follow("\"Missing\"", "store.go").hasPrefix("none: No field named"))
     }
 

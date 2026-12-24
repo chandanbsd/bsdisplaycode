@@ -39,7 +39,8 @@ struct LiveSourcesTests {
             "builtin.len", "builtin.error.Error", "context", "os.Open()#0.Read", "strings.Builder.WriteString", "time.Now().Add",
             "encoding/json.NewDecoder().Decode",
             "github.com/gin-gonic/gin.Default", "github.com/gin-gonic/gin.Engine.GET", "github.com/gin-gonic/gin.Context.JSON",
-            "github.com/BurntSushi/toml.Decode", "gopkg.in/yaml.v3.Unmarshal", "gorm.io/gorm.DB.Preload", "gorm.io/gorm.DB.Where().Find",
+            "github.com/BurntSushi/toml.Decode", "gopkg.in/yaml.v3.Unmarshal", "gorm.io/gorm.DB.Preload", "gorm.io/gorm.DB.Where().Find", "gorm.io/gorm.DB.DB()#0.Close",
+            "gorm.io/gorm.DB.Callback().Create().Before",
             "github.com/labstack/echo/v4.New().GET",
         ] {
             let started = Date()
