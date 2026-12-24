@@ -135,5 +135,25 @@ struct LiveSourcesTests {
         #expect(await goLine("github.com/BurntSushi/toml.Decode") == nil)
     }
 
+    /// The same for the app's `ElixirSources`, in the folder that `LIVE_SAVED_ELIXIR` names. `LIVE_LOCK` is the lock file of
+    /// the project they were downloaded for, which must use Elixir 1.14.0, Phoenix LiveView and Ecto.
+    @Test("Saved Elixir sources open without a network", .enabled(if: ProcessInfo.processInfo.environment["LIVE_SAVED_ELIXIR"] != nil))
+    func elixirWithoutNetwork() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let folder = URL(fileURLWithPath: try #require(environment["LIVE_SAVED_ELIXIR"]))
+        await #expect(throws: (any Error).self) {
+            _ = try await HTTPSSourceTransport().get(URL(string: "https://repo.hex.pm/tarballs/jason-1.4.4.tar")!, maxBytes: 1 << 20)
+        }
+        let store = ElixirSourceStore(directory: folder, transport: HTTPSSourceTransport())
+        let lock = try String(contentsOfFile: try #require(environment["LIVE_LOCK"]), encoding: .utf8)
+        let summary = ElixirProjectSummary(manifests: [
+            "mix.exs": "[app: :app, elixir: \"~> 1.14\"]", "mix.lock": lock,
+        ])
+        for name in ["Enum.map/2", "Phoenix.LiveView.put_flash/3", "Ecto.Query.from/2"] {
+            let lookup = await store.locate(ExternalSymbolReference(language: .elixir, dotted: name), fromFile: "lib/a.ex", summary: summary)
+            #expect(Self.show(lookup, name, 0) != nil, "\(name)")
+        }
+    }
+
     private static let saved = ProcessInfo.processInfo.environment["LIVE_SAVED"]
 }
