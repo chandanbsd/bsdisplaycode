@@ -41,9 +41,8 @@ struct WorkspaceIndexBuilder: Sendable {
 
         await index.setWorkspaceFiles(WorkspaceFiles(contents.paths))
 
-        // A full index leaves out what comes last: library files, and before those the configuration.
-        let own = contents.paths.filter { Self.provider(for: $0) != nil }
-        let files = own.filter { !Self.isConfiguration($0) } + own.filter(Self.isConfiguration)
+        // A full index leaves out what comes last, so library files come after the reader's own.
+        let files = Self.indexable(contents.paths, capacity: index.capacity)
             + library.files.keys.sorted().filter { Self.provider(for: $0) != nil }
         let indexed = files.prefix(index.capacity)
         overview.unindexedFileCount = files.count - indexed.count
@@ -65,6 +64,18 @@ struct WorkspaceIndexBuilder: Sendable {
     private static func provider(for path: String) -> (any LanguageProvider)? {
         let registry = LanguageRegistry.builtIn
         return registry.descriptor(forPath: path).flatMap { registry.provider(for: $0.id) }
+    }
+
+    /// The files with names to follow, the most useful first. A large project can fill the index with code, so a part of
+    /// it is kept for the configuration nearest to the top, where a project says how it is built and run.
+    static func indexable(_ paths: [String], capacity: Int) -> [String] {
+        let readable = paths.filter { provider(for: $0) != nil }
+        let configuration = readable.filter(isConfiguration).enumerated().sorted { first, second in
+            let depths = [first, second].map { $0.element.count { $0 == "/" } }
+            return depths[0] == depths[1] ? first.offset < second.offset : depths[0] < depths[1]
+        }.map(\.element)
+        let kept = configuration.prefix(capacity / 10)
+        return kept + readable.filter { !isConfiguration($0) } + configuration.dropFirst(kept.count)
     }
 
     private static func isConfiguration(_ path: String) -> Bool {

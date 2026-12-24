@@ -238,4 +238,13 @@ struct ConfigNavigationTests {
         let outline = await workspace.intelligence.outline(of: "k8s/web.yaml")
         #expect(outline.last?.children.map(\.declaration.name) == ["apiVersion", "kind", "metadata", "spec"])
     }
+
+    @Test("A project with more code than the index holds keeps its main configuration, and loses the rest first")
+    func fullIndex() {
+        let code = (0..<100).map { "src/f\($0).go" }
+        let deep = (0..<20).map { "vendor/lib/x\($0).yaml" }
+        let files = WorkspaceIndexBuilder.indexable(deep + code + ["compose.yaml", "notes.txt", "ci/a.toml"], capacity: 50)
+        #expect(files.prefix(3) == ["compose.yaml", "ci/a.toml", "vendor/lib/x0.yaml"])
+        #expect(files[5] == "src/f0.go" && files.last == "vendor/lib/x19.yaml" && files.count == 122)
+    }
 }

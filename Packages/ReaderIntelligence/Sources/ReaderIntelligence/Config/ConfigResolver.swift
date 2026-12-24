@@ -68,8 +68,7 @@ struct ConfigResolver: SymbolResolver {
 
     private func path(to name: String, from file: String) -> String? {
         let candidates = candidates(for: name, from: file)
-        // A file that names itself means another one.
-        if let path = candidates.first(where: { files.contains($0) && $0 != file }) { return path }
+        if let path = candidates.first(where: files.contains) { return path }
         return candidates.lazy.filter(files.isFolder).compactMap { folder in
             Self.folderFiles.map { WorkspacePath.joining(folder, $0) }.first { files.contains($0) && $0 != file }
         }.first
