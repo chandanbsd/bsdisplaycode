@@ -46,7 +46,7 @@ The first build needs a network for the C sources and NuGet packages.
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `5f35326`: 279 tests in 39 suites passed; 35 tests passed.
+   Ran on `07116e4`: 281 tests in 39 suites passed. Ran on `5f35326`: 35 tests passed.
 3. Build the app for a simulator.
 
    ```sh
@@ -124,4 +124,3 @@ The [deployment guide](deploy/README.md#configuration-and-secrets) lists every b
 | **No Source Files** in the app | Whether the folder has files the app shows | Open the project's own folder. |
 | **Enter a public HTTPS Git clone URL.** | User name, query or `git@` in the address | Use the plain HTTPS clone address. |
 | **N downloads failed** | Tap it to see the reasons | Connect and tap **Try Again**. Private packages are not supported. |
-| No Rust or Go files in a repository that was saved earlier | Whether **Pull** says **Up to date** | Remove the repository in the app and clone it again. |
