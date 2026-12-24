@@ -70,6 +70,7 @@ Notice that `Repository.json` is written after the files it describes. A folder 
 
 - An address with a user name, password, query or fragment is rejected, and redirects are not followed. Paste the final HTTPS clone URL.
 - A clone that was interrupted leaves a folder without `Repository.json`. `removeUnfinishedClones` deletes it when a window loads the library.
+- The number in `exportMarker` was not raised when Rust, Go and page template files became readable. A snapshot from an earlier build therefore still counts as finished and has none of them. They appear when a Pull finds a new commit, when a branch opens for the first time, or after removing and cloning the repository again.
 - Pull fails when the branch no longer exists on the remote. The saved commit stays readable, and the branch stays in the list because it was opened before.
 - Each window loads the list of repositories itself, so a second window does not see a new clone until it loads the list again.
 

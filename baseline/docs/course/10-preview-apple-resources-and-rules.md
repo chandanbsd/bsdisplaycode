@@ -48,7 +48,7 @@ Rules are data. They connect a literal to files of the workspace and cannot do a
    ```
 
    `**/` stands for any folders and `*` for part of one name. [Apple packs](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleFrameworkPacks.swift), [engine](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift)
-5. An imported pack is decoded and always marked as imported, whatever it claims. The validator then returns every problem as a sentence: size, names, patterns, and a schema version that is not `1` or `2`. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift)
+5. An imported pack is decoded and always marked as imported, whatever it claims. The validator then returns every problem as a sentence: size, names, patterns, and a schema version that is not `1`, `2` or `3`. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift)
 6. `FrameworkRuleStore` changes a copy, writes the file and only then uses the copy. If the write fails, the rules stay as they were.
 
    ```swift
@@ -57,18 +57,19 @@ Rules are data. They connect a literal to files of the workspace and cannot do a
    ```
 
    `FrameworkRuleEngine` is a `struct`, so `updated` is a real copy. [Rule store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleStore.swift)
-7. Version 2 of the schema adds `relations` for literals that name declarations. The Python packs use them, as [Navigate a Python project](12-navigate-a-python-project.md) shows.
+7. Version 2 of the schema adds `relations` for literals that name declarations. The Python packs use them, as [Navigate a Python project](12-navigate-a-python-project.md) shows. Version 3 lets relations read [Rust](13-navigate-a-rust-project.md) and [Go](14-navigate-a-go-project.md), adds the `field` kind, and adds `results`, the types that a framework's functions return. A relation without a `language` is about Python, so a version 2 pack means what it did before.
 
 ## Alternatives and why this one
 
 - Rules could be scripts or plugins. [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md) decides against it: packs contain only data, so support for frameworks can grow without an app release and without trusting what is imported.
-- The schema could simply change. The same ADR requires that older packs keep loading, so version 1 packs are read exactly as before.
+- The schema could simply change. The same ADR requires that older packs keep loading, so packs of versions 1 and 2 are read exactly as before.
 
 ## Pitfalls and failure modes
 
 - `Image(name)` gives an alert that the argument is computed. When a rule matches, it has the last word, even when it finds nothing.
 - A literal with `..`, `*`, a backslash or a leading `/` is refused.
 - A rule in a pack must list `transforms` and `destinationKind` too. Without them, decoding fails and the alert only says that data is missing.
+- `rules` have no effect on Python, Rust and Go code, whatever their `languages` say. Only `relations` are asked there.
 - An imported pack always appears under **Frameworks**, because the reader chose it. Built-in packs appear when an import, file name or path points to them.
 - Built-in Apple rules apply even when their framework is not listed, because the engine looks at the call and the language only.
 - An image that is not in the snapshot shows a note in its place. Storyboards, XIBs and Core Data models open as source.
@@ -77,4 +78,4 @@ Rules are data. They connect a literal to files of the workspace and cannot do a
 
 - Trace `Image("Hero")` when two catalogs have `Hero.imageset`. Expected answer: **Choose Destination** with both.
 - Trace importing a pack with the pattern `../secrets.json`. Expected answer: **Rule Pack Error** about parent directory traversal, and nothing is written.
-- Trace importing a pack with `"schemaVersion": 1` and a `relations` list. Expected answer: it is refused, because relations need version 2.
+- Trace importing a pack with `"schemaVersion": 1` and a `relations` list. Expected answer: it is refused, because relations need version 2. With a `"language": "go"` in a relation they need version 3.

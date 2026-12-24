@@ -50,6 +50,8 @@ The source is read as tokens. No compiler runs, and no manifest is executed. [In
    switch language {
    case .java: JavaResolver(table: table, visibility: javaVisibility)
    case .python: pythonResolver
+   case .rust: rustResolver
+   case .go: goResolver
    default: NameResolver(table: table)
    }
    ```
