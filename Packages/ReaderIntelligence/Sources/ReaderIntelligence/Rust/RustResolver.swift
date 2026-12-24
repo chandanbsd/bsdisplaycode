@@ -21,7 +21,8 @@ struct RustResolver: SymbolResolver {
         case declaration(SymbolDeclaration)
         case local(RustFileFacts.Binding, file: String)
         case primitive(String)
-        /// A name in a crate outside the workspace, by its full path.
+        /// A name in a crate outside the workspace, by its full path, or a member of what something there gives, such as
+        /// `std::env::args().skip`.
         case external(String)
         /// The place where a macro is given a name that nothing declares, so the macro probably declares it.
         case generated(NavigationTarget)

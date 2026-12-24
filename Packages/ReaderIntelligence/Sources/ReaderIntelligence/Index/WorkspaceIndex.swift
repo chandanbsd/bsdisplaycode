@@ -14,6 +14,10 @@ public actor WorkspaceIndex {
     private var cargoPackages: [CargoPackage] = []
     /// Built when it is first asked for, and again after the files or packages changed.
     private var rustModules: RustModuleGraph?
+    private var goModules: [GoModule] = []
+    private var goWorkspaceFiles: [GoWorkspaceFile] = []
+    /// Built like `rustModules`.
+    private var goPackages: GoPackageGraph?
     private var frameworkResults = FrameworkResults.none
 
     public init(capacity: Int = 5_000) {
@@ -31,13 +35,18 @@ public actor WorkspaceIndex {
     public func insert(_ file: FileIndexSnapshot) -> Bool {
         guard table.files[file.filePath] != nil || table.files.count < capacity else { return false }
         table.insert(file)
-        rustModules = nil
+        forgetGraphs()
         return true
     }
 
     public func remove(path: String) {
         table.remove(path: path)
+        forgetGraphs()
+    }
+
+    private func forgetGraphs() {
         rustModules = nil
+        goPackages = nil
     }
 
     /// Forgets every file that is not in `paths`, and returns whether there were any.
@@ -58,6 +67,12 @@ public actor WorkspaceIndex {
     func setCargoPackages(_ packages: [CargoPackage]) {
         cargoPackages = packages
         rustModules = nil
+    }
+
+    func setGoModules(_ modules: [GoModule], workspaceFiles: [GoWorkspaceFile]) {
+        goModules = modules
+        goWorkspaceFiles = workspaceFiles
+        goPackages = nil
     }
 
     /// Tells the resolvers what the functions of frameworks return.
@@ -112,6 +127,7 @@ public actor WorkspaceIndex {
         case .java: JavaResolver(table: table, visibility: javaVisibility)
         case .python: pythonResolver
         case .rust: rustResolver
+        case .go: goResolver
         default: NameResolver(table: table)
         }
     }
@@ -122,6 +138,12 @@ public actor WorkspaceIndex {
         let modules = rustModules ?? RustModuleGraph(packages: cargoPackages, table: table)
         rustModules = modules
         return RustResolver(table: table, graph: modules, results: frameworkResults)
+    }
+
+    var goResolver: GoResolver {
+        let packages = goPackages ?? GoPackageGraph(modules: goModules, workspaceFiles: goWorkspaceFiles, table: table)
+        goPackages = packages
+        return GoResolver(table: table, graph: packages, results: frameworkResults)
     }
 
     /// The resolvers of the languages that framework relations can read.
@@ -142,7 +164,7 @@ public actor WorkspaceIndex {
         guard let saved = PersistedWorkspaceIndex.read(from: url, workspaceKey: workspaceKey, revision: revision)
         else { return false }
         table = SymbolTable()
-        rustModules = nil
+        forgetGraphs()
         for file in saved.files.prefix(capacity) { table.insert(file) }
         return true
     }

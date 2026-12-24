@@ -30,25 +30,79 @@ struct RealProjectsTests {
         return Int(usage.ru_maxrss) / 1_048_576
     }
 
-    @Test("Real projects are indexed within bounds, and most of their names lead somewhere", arguments: RealProjectsTests.projects)
-    func project(name: String) async throws {
+    /// Compares every answer with a compiler's. `REAL_TRUTH` names a folder with a `<project>.tsv` for each checkout,
+    /// whose lines hold a file, the UTF-8 offset and text of a name, and the file and line of its declaration, or
+    /// `outside`. A wrong destination is worse than none, so those are what the check limits.
+    @Test("Names lead where the compiler says they do", arguments: RealProjectsTests.projects)
+    func truth(name: String) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["REAL_TRUTH"],
+              let truth = try? String(contentsOfFile: "\(folder)/\(name).tsv", encoding: .utf8) else { return }
+        let (index, directory) = try await load(name)
+        var offsets: [String: [Int]] = [:]
+        var counts: [String: Int] = [:]
+        var wrong: [String] = []
+        let isVerbose = ProcessInfo.processInfo.environment["REAL_MISSING"] != nil
+        for line in truth.split(separator: "\n") {
+            let row = line.split(separator: "\t").map(String.init)
+            guard row.count == 5, let offset = Int(row[1]) else { continue }
+            if offsets[row[0]] == nil {
+                // UTF-16 offsets of each UTF-8 offset in the file.
+                let text = (try? directory.text(at: row[0])) ?? ""
+                var table: [Int] = []
+                for scalar in text.unicodeScalars {
+                    let start = table.last.map { $0 + 1 } ?? 0
+                    let base = table.isEmpty ? 0 : start
+                    table += Array(repeating: base, count: scalar.utf8.count - 1) + [base + scalar.utf16.count - 1]
+                }
+                offsets[row[0]] = [0] + table.map { $0 + 1 }
+            }
+            guard let table = offsets[row[0]], table.indices.contains(offset),
+                  let resolution = await index.resolveReference(at: table[offset] + 1, in: row[0]) else {
+                counts["not indexed", default: 0] += 1
+                continue
+            }
+            let expected = "\(row[3]):\(row[4])"
+            let outcome: String
+            switch resolution.outcome {
+            case .resolved(let target): outcome = "\(target.filePath):\(target.line)" == expected ? "right" : "wrong"
+            case .ambiguous(let targets, _):
+                outcome = targets.contains { "\($0.filePath):\($0.line)" == expected } ? "among candidates" : "not among candidates"
+            case .unresolved:
+                outcome = resolution.external == nil ? "unresolved" : row[3] == "outside" ? "right, outside" : "wrongly outside"
+            }
+            counts[outcome, default: 0] += 1
+            if outcome.contains("wrong") || (outcome == "not among candidates" && isVerbose) {
+                wrong.append("\(row[0]) \(row[2]) at \(offset): \(SourceFixture.describe(resolution)), expected \(expected)")
+            }
+        }
+        print("REAL \(name) truth: \(counts.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))")
+        for line in isVerbose ? wrong.shuffled().prefix(40) : [] { print("REAL   \(line)") }
+        #expect(Double(counts["wrong", default: 0] + counts["wrongly outside", default: 0]) < 0.02 * Double(counts.values.reduce(0, +)))
+    }
+
+    private func load(_ name: String) async throws -> (index: WorkspaceIndex, directory: WorkspaceDirectory) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["REAL_PROJECTS"]!).appending(path: name)
         let contents = Contents(
             identity: WorkspaceIdentity(key: name, revision: "r"), directory: try WorkspaceDirectory(root: root)
         )
         let cache = try TemporaryDirectory()
-        let transport = FakeTransport()
         let builder = WorkspaceIndexBuilder(
-            contents: contents, javaSources: JavaSourceStore(directory: cache.url, transport: transport),
+            contents: contents, javaSources: JavaSourceStore(directory: cache.url, transport: FakeTransport()),
             cacheURL: cache.url.appending(path: "index")
         )
-        let started = Date()
         let result = try #require(await builder.build())
-        let seconds = Date().timeIntervalSince(started)
         await result.index.setFrameworkResults(FrameworkRuleEngine().results)
+        return (result.index, contents.directory)
+    }
+
+    @Test("Real projects are indexed within bounds, and most of their names lead somewhere", arguments: RealProjectsTests.projects)
+    func project(name: String) async throws {
+        let started = Date()
+        let (index, _) = try await load(name)
+        let seconds = Date().timeIntervalSince(started)
 
         for language in [LanguageID.rust, .go] {
-            let files = await result.index.table.files(in: language).sorted { $0.filePath < $1.filePath }
+            let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
             guard !files.isEmpty else { continue }
             var counts: [String: Int] = [:]
             var missing: [String: Int] = [:]
@@ -58,7 +112,7 @@ struct RealProjectsTests {
                 let step = max(1, file.references.count / 60)
                 for reference in file.references.enumerated().filter({ $0.offset % step == 0 }).map(\.element) {
                     let start = Date()
-                    let resolution = await result.index.resolveReference(at: reference.range.offset, in: file.filePath)
+                    let resolution = await index.resolveReference(at: reference.range.offset, in: file.filePath)
                     let elapsed = Date().timeIntervalSince(start)
                     durations.append(elapsed)
                     if elapsed > slowest.seconds { slowest = (elapsed, "\(reference.name) at \(file.filePath):\(reference.range.line)") }
