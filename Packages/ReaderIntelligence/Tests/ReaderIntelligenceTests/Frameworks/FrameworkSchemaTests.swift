@@ -58,7 +58,7 @@ struct FrameworkSchemaTests {
             relation(#","language": "elixir""#, callee: "Phoenix.Router.get"), relation(#","language": "lua""#, callee: "lapis.Application.get"),
             relation(#","language": "elixir","labelCallees": ["def:handle_event"]"#, kind: "label", callee: "attribute:phx-click"),
             relation(#","handlerArgument": {"index": 1},"handlerMember": {"index": 2}"#),
-            relation(#","actions": [{"name": "index", "method": "GET", "path": ""}]"#),
+            relation(#","handlerArgument": {"index": -2}"#), relation(#","actions": [{"name": "index", "method": "GET", "path": ""}]"#),
             relation(#","targetPatterns": ["**/{module}_html/{value}.heex"],"moduleSuffix": "Controller""#, kind: "resource"),
             relation("") + #", "imports": [{"language": "elixir", "module": "Phoenix.Router", "imports": ["Phoenix.Router"]}]"#,
             relation("") + #", "scopes": [{"language": "elixir", "callees": ["Phoenix.Router.scope"], "path": {"index": 0}}]"#,

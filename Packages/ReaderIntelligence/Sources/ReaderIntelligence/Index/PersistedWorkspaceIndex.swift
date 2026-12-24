@@ -7,7 +7,7 @@ import Foundation
 /// source files at a time. Encoding a large index whole would take several times the memory of the index itself.
 struct PersistedWorkspaceIndex: Sendable {
     /// Raised whenever the stored shape, or what an indexer records, changes.
-    static let currentSchemaVersion = 10
+    static let currentSchemaVersion = 11
 
     private static let filesPerChunk = 32
 

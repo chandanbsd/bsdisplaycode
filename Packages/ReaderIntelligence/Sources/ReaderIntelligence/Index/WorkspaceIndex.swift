@@ -21,6 +21,10 @@ public actor WorkspaceIndex {
     private var mixProjects: [String] = []
     /// Built like `rustModules`.
     private var elixirModules: ElixirModuleGraph?
+    /// The files that rockspecs give the names of modules.
+    private var luaModules: [String: String] = [:]
+    /// Built like `rustModules`.
+    private var luaGraph: LuaModuleGraph?
     private var frameworkResults = FrameworkResults.none
     private var workspaceFiles = WorkspaceFiles()
 
@@ -52,6 +56,7 @@ public actor WorkspaceIndex {
         rustModules = nil
         goPackages = nil
         elixirModules = nil
+        luaGraph = nil
     }
 
     /// Forgets every file that is not in `paths`, and returns whether there were any.
@@ -83,6 +88,12 @@ public actor WorkspaceIndex {
     /// - Parameter folders: Where the workspace has a `mix.exs`.
     func setMixProjects(_ folders: [String]) {
         mixProjects = folders
+    }
+
+    /// - Parameter modules: The files that rockspecs give the names of modules.
+    func setLuaModules(_ modules: [String: String]) {
+        luaModules = modules
+        luaGraph = nil
     }
 
     /// Every file that the workspace shows, for names that are paths.
@@ -147,6 +158,7 @@ public actor WorkspaceIndex {
         case .rust: rustResolver
         case .go: goResolver
         case .elixir, .elixirTemplate: elixirResolver
+        case .lua: luaResolver
         case .yaml, .toml, .dockerfile, .unitFile: ConfigResolver(table: table, files: workspaceFiles)
         default: NameResolver(table: table)
         }
@@ -172,8 +184,14 @@ public actor WorkspaceIndex {
         return ElixirResolver(table: table, graph: modules, results: frameworkResults, projects: mixProjects)
     }
 
+    var luaResolver: LuaResolver {
+        let graph = luaGraph ?? LuaModuleGraph(table: table, modules: luaModules)
+        luaGraph = graph
+        return LuaResolver(table: table, graph: graph, results: frameworkResults)
+    }
+
     /// The resolvers of the languages that framework relations can read.
-    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver, goResolver, elixirResolver] }
+    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver, goResolver, elixirResolver, luaResolver] }
 
     // MARK: - Saving
 

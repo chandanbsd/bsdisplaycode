@@ -20,7 +20,7 @@ enum FrameworkRuleValidator {
     private static let maxPatternBytes = 512
     private static let maxPatternWildcards = 8
     private static let maxResults = 200
-    private static let argumentIndexes = -1...16
+    private static let argumentIndexes = -4...16
     private static let symbolRelationTargets: Set<SymbolKind> = [
         .class, .enum, .function, .method, .module, .protocol, .struct, .typeAlias, .variable,
     ]
