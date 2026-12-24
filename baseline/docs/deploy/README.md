@@ -113,7 +113,7 @@ The phase runs on every build, before compiling. The version is the one in `Buil
 
 ## Deploying and rolling back
 
-Commands were run on `5f35326` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
+Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
 
 1. Check licenses and run both test suites.
 
@@ -124,7 +124,7 @@ Commands were run on `5f35326` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `5f35326`: `license check: 0 errors`; 13 tests OK; 279 tests in 39 suites passed; 35 tests passed.
+   Ran on `07116e4`: 281 tests in 39 suites passed. Ran on `5f35326`: `license check: 0 errors`; 13 tests OK; 35 tests passed.
 2. Build for a simulator, as CI does.
 
    ```sh
@@ -153,7 +153,7 @@ Commands were run on `5f35326` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
 - A framework rule pack of schema version 2 is not understood by builds that know only version 1, nor one of version 3 by builds that cannot read Rust and Go.
 - Library sources in `Application Support/RustSources` and `GoSources` stay on the iPad unused, because older builds do not know these folders.
 
-**Updating an installed app.** Indexes are made again by themselves. Repositories that were saved before stay without Rust, Go and page template files until a Pull finds a new commit, because their snapshots still count as finished. [Why](../course/02-read-a-saved-repository.md#pitfalls-and-failure-modes)
+**Updating an installed app.** Indexes are made again by themselves. When the new version exports other files, a saved repository is exported again from its clone on the iPad, without a network, the next time it is opened. [How](../course/02-read-a-saved-repository.md#walkthrough)
 
 Removing the app deletes its repositories, downloads and rules. They are not in device backups, so this cannot be undone.
 
@@ -167,5 +167,4 @@ Removing the app deletes its repositories, downloads and rules. They are not in 
 | `The .NET 10 reference assemblies in … are needed` | `dotnet --list-sdks` for a 10.0 SDK | Install the .NET 10 SDK. |
 | Old C libraries after changing a version in the script | `.build/native/<platform>-arm64/lib` | Delete that folder. Locally the script builds them only when they are missing. |
 | The app does not install on an iPad | Signing team and provisioning | Use a development team and a signed build. |
-| A saved repository shows no Rust or Go files after an update | Whether **Pull** says **Up to date** | Remove the repository in the app and clone it again. |
 | `check-licenses.py` reports a mismatch or a missing file | The inventory against `build-native.sh`, `ReaderSemantics.csproj` and `PythonSourcePins.swift` | Review the new version, then update the inventory. |
