@@ -119,6 +119,28 @@ struct RealProjectsTests {
         #expect(Double(counts["wrong", default: 0] + counts["wrongly outside", default: 0]) < 0.02 * Double(counts.values.reduce(0, +)))
     }
 
+    /// Lua's compiler lists every use of a global variable. The other names are local, so the two agree only when the
+    /// reader's scopes are Lua's. `REAL_TRUTH` has a `<project>.globals.tsv` with a file, a line and a name on each line.
+    @Test("Which names are global is what Lua's compiler says", arguments: RealProjectsTests.projects)
+    func globals(name: String) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["REAL_TRUTH"],
+              let truth = try? String(contentsOfFile: "\(folder)/\(name).globals.tsv", encoding: .utf8) else { return }
+        let expected = Set(truth.split(separator: "\n").map(String.init))
+        let compiled = Set(expected.compactMap { $0.split(separator: "\t").first.map(String.init) })
+        let (index, _) = try await load(name)
+        var found: Set<String> = []
+        for file in await index.table.files(in: .lua) where compiled.contains(file.filePath) {
+            for reference in file.references where reference.qualifier == nil && [.call, .identifier].contains(reference.kind) {
+                found.insert("\(file.filePath)\t\(reference.range.line)\t\(reference.name)")
+            }
+            for member in file.lua?.members["G"] ?? [] { found.insert("\(file.filePath)\t\(member.range.line)\t\(member.name)") }
+        }
+        let (extra, missing) = (found.subtracting(expected), expected.subtracting(found))
+        print("REAL \(name) globals: \(compiled.count) files, \(found.intersection(expected).count) agree, \(extra.count) only here, \(missing.count) only in Lua")
+        for line in (extra.sorted().prefix(12).map { "here: \($0)" } + missing.sorted().prefix(12).map { "Lua: \($0)" }) { print("REAL   \(line)") }
+        #expect(Double(extra.count + missing.count) <= 0.02 * Double(expected.count))
+    }
+
     private func namesTwoThings(_ name: String, at offset: Int, in text: NSString) -> Bool {
         let line = text.substring(with: text.lineRange(for: NSRange(location: offset, length: 0)))
         let end = offset + (name as NSString).length

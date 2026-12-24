@@ -124,6 +124,11 @@ extension LanguageRegistry {
         LanguageDescriptor(id: .elixir, fileExtensions: ["ex", "exs"], exactFileNames: ["mix.lock"], capabilities: [.fileOutline]),
         LanguageDescriptor(id: .elixirTemplate, fileExtensions: ["heex", "eex", "leex"], symbolImageName: "doc.text"),
 
+        // Lua. Rockspecs and the settings of its tools are Lua too.
+        LanguageDescriptor(
+            id: .lua, fileExtensions: ["lua", "rockspec"], exactFileNames: [".busted", ".luacheckrc"], capabilities: [.fileOutline]
+        ),
+
         // Page templates of Go and Rust projects.
         LanguageDescriptor(id: .template, fileExtensions: ["tmpl", "gotmpl", "gohtml", "tera", "hbs"], symbolImageName: "doc.text"),
 

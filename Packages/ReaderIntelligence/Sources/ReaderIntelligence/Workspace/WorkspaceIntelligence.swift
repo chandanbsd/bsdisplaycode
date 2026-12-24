@@ -213,6 +213,9 @@ public actor WorkspaceIntelligence {
         case .go:
             guard let external else { return nil }
             return Destination(await libraries.go.locate(external, fromFile: file.filePath, summary: overview.go))
+        case .lua:
+            return external.flatMap { LuaDocumentation.fallback(for: $0.dotted, fromFile: file.filePath, summary: overview.lua) }
+                .map(Destination.documentation)
         case .elixir, .elixirTemplate:
             guard let external else { return nil }
             if let erlang = ErlangDocumentation.fallback(for: external.dotted, lockFile: overview.elixir.lockFile(forFile: file.filePath)) {
