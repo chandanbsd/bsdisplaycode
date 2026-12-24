@@ -1,9 +1,9 @@
 # Architecture
-covers: how Code Reader is built: sessions and shared services, the language package with its index and resolvers, the native C and C# libraries, storage, and the flows for opening workspaces, mirroring Git branches, following names in C#, Swift, C-family, Java and Python, downloading library source, previewing resources, applying framework rules and reading in one or two panes
+covers: how Code Reader is built: sessions and shared services, the language package with its index and resolvers, the native C and C# libraries, storage, and the flows for opening workspaces, mirroring Git branches, following names in C#, Swift, C-family, Java, Python, Rust and Go, downloading library source, previewing resources, applying framework rules and reading in one or two panes
 
 ## What the system is
 
-Code Reader (installed as BS Display Code, Apache 2.0) is a native, read-only iPad app for browsing source from a Files folder or a public Git repository. It follows names in C#, Swift, Objective-C, C, C++, Metal, Java and Python, renders Markdown, previews Apple resources and shows project files as text. There is no backend.
+Code Reader (installed as BS Display Code, Apache 2.0) is a native, read-only iPad app for browsing source from a Files folder or a public Git repository. It follows names in C#, Swift, Objective-C, C, C++, Metal, Java, Python, Rust and Go, renders Markdown, previews Apple resources and shows project files as text. There is no backend.
 
 - **SwiftUI** draws the windows. **UIKit** draws code and Markdown source, and **WebKit** draws rendered Markdown.
 - **`ReaderIntelligence`**, a local Swift package, holds the language registry, lexers, indexers, resolvers, manifest parsers, framework rules and library downloads for everything except C#.
@@ -23,6 +23,8 @@ flowchart LR
     Symbols[Microsoft and NuGet symbol servers, source hosts] -->|Symbols and original C# source| App
     Maven[Maven Central] -->|Java source archives| App
     PyPI[PyPI] -->|Pinned Python packages| App
+    Crates[crates.io and static.rust-lang.org] -->|Locked Rust crates and the standard library| App
+    GoServers[proxy.golang.org, sum.golang.org, dl.google.com] -->|Required Go modules, checksums and the standard library| App
     GitHub[raw.githubusercontent.com] -->|Pinned Swift, CPython and typeshed files| App
     App -->|Web, mail and documentation links| OS[System URL handler]
 ```
@@ -44,11 +46,11 @@ flowchart LR
     end
     Git[Public Git remote] <-->|HTTPS| CLib
     Net1[nuget.org, symbol servers, source hosts] -->|HTTPS| Semantics
-    Net2[Maven Central, PyPI, raw.githubusercontent.com] -->|HTTPS| RI
+    Net2[Maven Central, PyPI, raw.githubusercontent.com, Rust and Go servers] -->|HTTPS| RI
     UI --> Defaults[(User defaults)]
     CLib --> Repositories[(Application Support / Repositories)]
     Semantics --> Packages[(Application Support / Packages)]
-    RI --> Sources[(Application Support / JavaSources, PythonSources, SwiftStdlib, FrameworkRules)]
+    RI --> Sources[(Application Support / JavaSources, PythonSources, SwiftStdlib, RustSources, GoSources, FrameworkRules)]
     RI --> Indexes[(Caches / Indexes)]
 ```
 
@@ -68,7 +70,7 @@ flowchart TD
     Services --> Library[RepositoryLibrary]
     Services --> CSharp[CSharpAnalyzer]
     Services --> Rules[FrameworkRuleStore]
-    Services --> Stores[Java, Python and Swift source stores]
+    Services --> Stores[Java, Python, Swift, Rust and Go source stores]
     Model -.uses.-> Services
     Session -.uses.-> CSharp
     Intel -.uses.-> Rules
@@ -89,7 +91,7 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 | [Decompiling permission](../../../App/Services/DecompilingPermission.swift) | The app-wide switch and the answer for each workspace. |
 | [Storage directories](../../../App/Services/StorageDirectory.swift) | Names every folder the app writes and keeps it out of backups. |
 | [Screen](../../../App/Views/ReaderScreen.swift), [toolbar](../../../App/Views/ReaderToolbar.swift), [dialogs](../../../App/Views/ReaderDialogs.swift), [status bar](../../../App/Views/StatusBar.swift) | One window: sidebar beside the reading area, its buttons, its alerts and what it is busy with. |
-| [Sidebar](../../../App/Views/Sidebar/WorkspaceSidebar.swift) | The library, or the open workspace's Java, Apple and Python projects, frameworks and files. |
+| [Sidebar](../../../App/Views/Sidebar/WorkspaceSidebar.swift) | The library, or the open workspace's Java, Apple, Python, Rust and Go projects, frameworks and files. |
 | [Reading views](../../../App/Views/Reading/ReadingArea.swift) | One or two panes with [code](../../../App/Views/Reading/CodeTextView.swift), [Markdown](../../../App/Views/Reading/MarkdownView.swift) or a [resource preview](../../../App/Views/Reading/ResourcePreviewView.swift). |
 | [Sheets](../../../App/Views/Sheets/SymbolSearchSheet.swift) | Clone, branches, outline, symbol search and details, candidates, documentation and framework rules. |
 | [Themes](../../../App/Views/ReaderTheme.swift) | The four choices and the color of each syntax role. |
@@ -98,14 +100,14 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 
 | Module | Responsibility |
 | --- | --- |
-| [Languages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/BuiltInLanguages.swift) | The 39 formats the app shows, which files and folders of a project count, and a `LanguageProvider` for each language it analyzes. |
+| [Languages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/BuiltInLanguages.swift) | The 46 formats the app shows, which files and folders of a project count, and a `LanguageProvider` for each language it analyzes. |
 | [Workspace](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift) | `WorkspaceIntelligence` answers questions about one workspace. [`WorkspaceIndexBuilder`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIndexBuilder.swift) reads it once into an index and a [`ProjectOverview`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/ProjectOverview.swift). [`WorkspaceDirectory`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift) lists and decodes files. |
 | [Index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift) | `WorkspaceIndex` stores files and symbols in a [`SymbolTable`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/SymbolTable.swift) and passes each question to the [`SymbolResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/SymbolResolver.swift) of the language. |
-| Resolvers | [`JavaResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaResolver.swift), [`PythonResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonResolver.swift), and [`NameResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/NameResolver.swift) for Swift, C-family and Metal. |
-| [Swift](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftIndexer.swift), [C-family](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamily/CFamilyIndexer.swift), [Java](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaIndexer.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonIndexer.swift) | A lexer, a highlighter and an indexer for each language. |
-| [Apple](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift), [Maven](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/MavenPomParser.swift), [Gradle](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/GradleParser.swift) and [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonProjectParsers.swift) manifests | Read project files as data. Nothing in them runs. |
-| [Frameworks](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift) | Rule packs, their validation and storage. [`FrameworkRelationNavigator`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRelationNavigator.swift) follows relation rules, and [`JavaRelationships`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaRelationships.swift) reads annotations. |
-| Library sources | [Java](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift) and [Swift](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftSourceStore.swift) stores over one [HTTPS transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift) and bounded [ZIP](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/ZipArchive.swift) and [tar.gz](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/TarGzArchive.swift) readers. |
+| Resolvers | [`JavaResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaResolver.swift), [`PythonResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonResolver.swift), [`RustResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustResolver.swift), [`GoResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoResolver.swift), and [`NameResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/NameResolver.swift) for Swift, C-family and Metal. Rust and Go names also depend on which module or package a file is in, which [`RustModuleGraph`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustModuleGraph.swift) and [`GoPackageGraph`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoPackageGraph.swift) work out. |
+| [Swift](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftIndexer.swift), [C-family](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/CFamily/CFamilyIndexer.swift), [Java](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaIndexer.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonIndexer.swift), [Rust](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustIndexer.swift), [Go](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoIndexer.swift) | A lexer, a highlighter and an indexer for each language. |
+| [Apple](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Apple/AppleProjectParsers.swift), [Maven](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/MavenPomParser.swift), [Gradle](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/GradleParser.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonProjectParsers.swift), [Cargo](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/CargoParser.swift) and [Go](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoModule.swift) manifests | Read project files as data. Nothing in them runs. |
+| [Frameworks](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift) | Rule packs, their validation and storage. [`FrameworkRelationNavigator`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRelationNavigator.swift) follows relation rules in Python, Rust and Go through each language's [`FrameworkResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkResolver.swift), and [`JavaRelationships`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaRelationships.swift) reads annotations. |
+| Library sources | [Java](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift), [Swift](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftSourceStore.swift), [Rust](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift) and [Go](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift) stores over one [HTTPS transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift) and bounded [ZIP](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/ZipArchive.swift) and [tar.gz](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/TarGzArchive.swift) readers. Rust and Go keep their libraries in a shared [`SourceArchiveStore`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift). |
 | [Highlighting](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift) | The `SyntaxRole` and `HighlightSpan` every highlighter produces, and highlighters for configuration formats. |
 
 ### The native libraries
@@ -210,11 +212,11 @@ sequenceDiagram
     participant Rules as FrameworkRuleStore
     Session->>Intel: prepare()
     Intel->>Builder: build()
-    Builder->>Builder: Read Apple, Maven, Gradle and Python manifests
+    Builder->>Builder: Read Apple, Maven, Gradle, Python, Cargo and Go manifests
     Builder->>Builder: Find saved source archives of declared Java releases
     Builder->>Index: Load the saved index of this workspace and revision
     Disk-->>Index: Files with their symbols, or nothing
-    Builder->>Index: Set Java visibility and Python import roots
+    Builder->>Index: Set Java visibility, Python import roots, Cargo packages and Go modules
     Builder->>Index: Drop files that are gone
     par Up to four files at once
         Builder->>Builder: Lex and index one file with its provider
@@ -223,13 +225,13 @@ sequenceDiagram
     opt Anything changed
         Index->>Disk: Save in one step
     end
-    Builder->>Builder: Find Java entry points and annotation relationships
+    Builder->>Builder: Find Java, Rust and Go programs, and Java annotation relationships
     Builder-->>Intel: Index, overview and imports
-    Intel->>Rules: Which rule packs apply?
+    Intel->>Rules: Which rule packs apply, and what do framework functions return?
     Intel-->>Session: ProjectOverview
 ```
 
-The files of a Git commit never change, so a file found in its saved index is not read again. A folder's files are read, and indexed again only when their SHA-256 differs. Questions asked during indexing wait for it to finish. The index holds 5,000 files. Downloaded libraries come last in the list, so a full index leaves them out first. [Index builder](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIndexBuilder.swift), [workspace index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift)
+The files of a Git commit never change, so a file found in its saved index is not read again. A folder's files are read, and indexed again only when their SHA-256 differs. Questions asked during indexing wait for it to finish. The index holds 5,000 files. Downloaded libraries come last in the list, so a full index leaves them out first. The saved index is a series of compressed chunks of 32 files, because encoding it whole would take several times its memory. It replaces the last one in one step. [Index builder](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIndexBuilder.swift), [workspace index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift), [saved index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/PersistedWorkspaceIndex.swift)
 
 ### Download what a C# workspace depends on
 
@@ -293,7 +295,7 @@ sequenceDiagram
     alt C#
         Source->>Roslyn: Source text
         Roslyn-->>Source: Spans as JSON
-    else Swift, C-family, Metal, Java, Python
+    else Swift, C-family, Metal, Java, Python, Rust, Go
         Source->>Registry: The language's provider
         Registry-->>Source: Spans
     else Configuration formats
@@ -306,7 +308,7 @@ sequenceDiagram
     Pane->>View: Same page, new colors
 ```
 
-A span is an offset, a length, a `SyntaxRole` and whether it can be tapped. It has no color, so a theme change needs no new highlighting. Formats without a highlighter, such as `.csproj`, Gradle, Podfile, YAML and HTML files, show in the theme's text color. [Highlight span](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
+A span is an offset, a length, a `SyntaxRole` and whether it can be tapped. It has no color, so a theme change needs no new highlighting. Formats without a highlighter, such as `.csproj`, Gradle, Podfile, YAML, HTML, `go.sum` and page template files, show in the theme's text color. [Highlight span](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
 
 ### Follow a name
 
@@ -363,6 +365,31 @@ flowchart TD
 ```
 
 Java library source is not on this path. It is downloaded on request and indexed with the workspace, so names lead into it like into any other file.
+
+### Look outside the workspace for Rust and Go
+
+```mermaid
+flowchart TD
+    Rust[Rust path such as serde::Serialize] --> Std{Standard library crate?}
+    Std -->|Yes| Channel{Project states a release?}
+    Channel -->|Yes| RustStd[rust-src from static.rust-lang.org]
+    Channel -->|No, or a moving channel| Reason[Reason in an alert]
+    Std -->|No| Locked{Declared, and fixed by Cargo.lock or an = requirement?}
+    Locked -->|Yes| Crate[Crate from crates.io]
+    Locked -->|No, or from another registry or Git| Reason
+    Go[Go name such as net/http.Server.Close] --> Domain{Import path starts with a domain?}
+    Domain -->|No| Version{Project states a Go version?}
+    Version -->|Yes| GoStd[Source archive from dl.google.com]
+    Version -->|No| Reason
+    Domain -->|Yes| Required{Provided by a module that go.mod requires?}
+    Required -->|Yes| Module[Module from proxy.golang.org]
+    Required -->|No, or replaced by a folder| Reason
+    RustStd & Crate & GoStd & Module --> Check{Matches its published checksum?}
+    Check -->|No| Reason
+    Check -->|Yes| Kept[Keep the source files, index them and open the declaration]
+```
+
+A name that a library takes from another crate or package is followed there under the same rules. A crate or a standard library is indexed whole, and a Go library one package at a time. Function bodies are left out of these indexes. [Rust source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift), [Go source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift)
 
 ### Download Java library source
 
@@ -496,6 +523,8 @@ The app writes these folders and keeps each out of device backups. Repositories,
 | `Application Support/Packages/` | C# cache: `packages/<id>/<version>/`, `partial/`, `symbols/`, `fetched/`, and `sources/`, the shown library files with JSON notes | [Package store](../../../Native/Semantics/PackageStore.cs), [Source Link](../../../Native/Semantics/SourceLink.cs), [external source](../../../Native/Semantics/ExternalSource.cs) |
 | `Application Support/JavaSources/<sha256>/` | `.java` files of one release | [Java store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift) |
 | `Application Support/PythonSources/` | `cpython/<ref>/`, `typeshed/<commit>/` and `deps/<name>/<version>/` | [Python stores](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift) |
+| `Application Support/RustSources/` | `crates/<name>/<version>/` and `toolchains/<release>/`, each with a `.library.json` written last | [Rust store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift) |
+| `Application Support/GoSources/` | `modules/<path>/<version>/` and `std/go<version>/`, each with a `.library.json` written last | [Go store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift) |
 | `Application Support/SwiftStdlib/` | Swift and swift-foundation files at one release tag | [Swift store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftSourceStore.swift) |
 | `Application Support/FrameworkRules/` | Imported rule packs, one JSON file each | [Rule store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleStore.swift) |
 | `Caches/Indexes/<hash>.index` | Compressed index of one workspace, with its schema version, key and revision | [Persisted index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/PersistedWorkspaceIndex.swift) |
@@ -539,7 +568,7 @@ Every offset is in UTF-16 code units, which is what Roslyn, Foundation and UIKit
 
 ### Framework rule packs
 
-A pack is a JSON file with a `schemaVersion` of `1` or `2`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal to a declaration, module, table, route or file. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
+A pack is a JSON file with a `schemaVersion` of `1`, `2` or `3`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal in Python to a declaration, module, table, route or file. Version 3 lets relations read Rust and Go, adds the relation to a field, and adds `results`, which say what type a framework's function returns. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
 
 ## State machines
 
@@ -554,7 +583,7 @@ stateDiagram-v2
     incomplete --> downloading: Try Again, or Pull is up to date
 ```
 
-A request while a download runs is ignored. Python dependency downloads go from `idle` to `running` to `finished`, and can run again.
+A request while a download runs is ignored. Python, Rust and Go dependencies each have a download that goes from `idle` to `running` to `finished`, and can run again.
 
 Decompiling answer of one repository or folder. The app-wide switch overrides it with never, and removing a repository forgets it. [Decompiling permission](../../../App/Services/DecompilingPermission.swift)
 
@@ -578,6 +607,7 @@ stateDiagram-v2
 - **Damaged indexes and rules.** An index that is damaged, or from another schema, workspace or revision, is ignored and rebuilt. A saved rule pack that this version refuses stays on disk and is not used.
 - **Partial downloads.** Snapshots, packages and library sources are written beside their destination and moved when complete.
 - **Highlighting.** A failure gives no spans, and the page shows as plain text.
+- **Deep nesting.** Source or TOML nested without end would use up the stack of a reader that calls itself. The Rust, Go and TOML readers stop when [little stack is left](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Support/StackSpace.swift), and what is nested deeper is left out.
 
 | Request | Time limit | Size limit |
 | --- | --- | --- |
@@ -589,6 +619,12 @@ stateDiagram-v2
 | Python package | 30 s without data | 120 MB, 256 MB unpacked |
 | CPython and typeshed files | 30 s without data | 8 MB |
 | Swift source files | 30 s without data | 4 MB |
+| Rust crate | 30 s without data | 64 MB, 256 MB unpacked |
+| Rust standard library | 30 s without data | 96 MB, 256 MB unpacked |
+| Rust release manifest, crates.io index entry | 30 s without data | 8 MB |
+| Go module | 30 s without data | 128 MB, 512 MB unpacked |
+| Go standard library | 30 s without data | 96 MB, 256 MB unpacked |
+| Go checksums | 30 s without data | 1 MB |
 
 [Downloads](../../../Native/Semantics/Downloads.cs), [C bridge](../../../Native/Git/ReaderGit.c), [source transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift)
 
@@ -596,32 +632,36 @@ stateDiagram-v2
 
 Everything the app opens is untrusted, and none of it runs.
 
-- **Files.** A folder is read through a security-scoped URL. Symbolic links are not followed, because they can lead outside it. Hidden folders, `bin`, `obj`, `node_modules` and `__pycache__` are skipped. [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
+- **Files.** A folder is read through a security-scoped URL. Symbolic links are not followed, because they can lead outside it. Hidden folders, `bin`, `obj`, `node_modules`, `__pycache__` and folders marked with a `CACHEDIR.TAG`, such as Cargo's `target`, are skipped. `src/bin` is read, because Cargo keeps programs there. [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
 - **Git.** Only anonymous HTTPS URLs without credentials, query or fragment are accepted, and redirects are refused. Export leaves out links and submodules, and a commit identifier must be hexadecimal, because it becomes a folder name. [Git repository](../../../App/Services/GitRepository.swift), [C bridge](../../../Native/Git/ReaderGit.c)
-- **Manifests.** Project files are parsed as text or data. MSBuild and Maven XML never load external entities, and Gradle scripts, `Package.swift` and Podfiles are never evaluated.
+- **Manifests.** Project files are parsed as text or data. MSBuild and Maven XML never load external entities, and Gradle scripts, `Package.swift`, Podfiles and Cargo's `build.rs` are never evaluated.
 - **Rule packs.** Validation limits a pack to 1 MB, bounded patterns and relative paths. A literal with `..`, `*`, a backslash or a leading `/` is refused when it is followed, and patterns match only the workspace's own file list. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift), [path pattern](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/WorkspacePathPattern.swift)
-- **Downloads.** Every address is HTTPS. Archives are bounded, and entries with unsafe paths are dropped. A Python package must match the SHA-256 that PyPI publishes. A Java source archive has no such check. [Archive limits](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/Archive.swift), [Python packages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonPackageStore.swift)
+- **Downloads.** Every address is HTTPS. Archives are bounded, and entries with unsafe paths are dropped. A Python package must match the SHA-256 that PyPI publishes. A crate must match `Cargo.lock` or the crates.io index, a Go module `go.sum` or Go's checksum database, and both standard libraries the checksum published with the release. A Java source archive has no such check. A Rust or Go project that names a library so that it would lead out of the download folder is refused. [Archive limits](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/Archive.swift), [Python packages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonPackageStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift)
+- **What leaves the iPad.** Downloading a library sends its name and version to the server it comes from. That includes the path of a private Go module, because settings such as `GOPRIVATE` are not read, and the name of a Rust crate in a folder outside the workspace.
 - **Decompiling.** It needs an open-source license expression in the package, no `SuppressIldasmAttribute`, the app-wide switch and the reader's agreement. [Licenses](../../../Native/Semantics/Licenses.cs), [external source](../../../Native/Semantics/ExternalSource.cs)
 - **Markdown.** The web view runs no page scripts, and a content security policy blocks every resource except inline styles. [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
 - **Licensing.** Third-party components are recorded in [THIRD_PARTY_INVENTORY.json](../../../THIRD_PARTY_INVENTORY.json) and explained in [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md). [check-licenses.py](../../../Scripts/check-licenses.py) compares the inventory with the C archives and NuGet packages of the build.
 
 ## Quality
 
-Run on `2eb2680`, on an arm64 Mac:
+Run on `5f35326`, on an arm64 Mac:
 
 | Suite | Covers | Result |
 | --- | --- | --- |
-| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 180 tests in 24 suites passed in 9.953 s |
-| `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 35 passed in 3 s |
-| `python3 -m unittest Scripts/test_check_licenses.py` | The license check | 10 passed |
+| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 279 tests in 39 suites passed in 10.347 s |
+| `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 35 passed in 2 s |
+| `python3 -m unittest Scripts/test_check_licenses.py` | The license check | 13 passed |
 
-The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.101 s, 5,000 files indexed in 0.58 s with a 0.37 s save and load, and 2,000 Python files in 7.48 s. Three groups of tests are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` (real downloads), `PYTHON_REAL_PROJECTS` and `JAVA_READER_FIXTURE` (real checkouts). They were not run. The app target has no tests of its own.
+The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.083 s, 5,000 files indexed in 0.94 s with a 0.39 s save and load, and 2,000 Python files in 7.50 s. There is no such measurement for Rust or Go. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where Rust and Go names lead with a compiler's answers. None of them were run. The app target has no tests of its own.
 
 ## Known limits
 
-- Swift, C-family, Java and Python are read from tokens, not by a compiler. Swift and C-family names are matched by spelling, qualifier and enclosing scope only. Java overloads are told apart by their number of parameters.
+- Every language except C# is read from tokens, not by a compiler. Swift and C-family names are matched by spelling, qualifier and enclosing scope only. Java overloads are told apart by their number of parameters. Rust macros that take arguments are not expanded, and every branch of Rust's `#[cfg]` and Go's build constraints counts.
 - A workspace index holds 5,000 files. Symbol search says how many were left out.
-- Downloaded Swift and Python files open without tappable names. Java library files and C# library code can be followed further.
+- Downloaded Swift, Python, Rust and Go files open without tappable names. Java library files and C# library code can be followed further.
 - C# project files are evaluated as a subset of MSBuild, without source generators. Packages come from nuget.org only. Each lookup compiles what it needs again.
+- A Git snapshot that an earlier build exported is reused as it is, so it has no Rust or Go files and no page templates. The [export marker](../../../App/Services/RepositoryLibrary.swift) still has the number `v4` that those builds used. The files appear with the next snapshot, such as after a Pull that finds a new commit.
+- A Rust crate that `Cargo.toml` takes from a folder outside the opened workspace, but that `Cargo.lock` lists, is looked up on crates.io by its name and version. The source shown can then be that of another crate with the same name. [Rust source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift)
+- The `rules` of a framework pack have no effect on Python, Rust and Go code. Those languages use `relations`.
 - Nothing in the app removes downloaded packages or library sources.
 - Storyboards, XIBs and Core Data models open as source.
