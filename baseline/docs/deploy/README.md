@@ -13,11 +13,11 @@ flowchart LR
     Mac -->|Signed build or archive| Device[iPad]
     Sim --> Data[(App container)]
     Device --> Data
-    Online[Git remotes, nuget.org, symbol servers, Maven Central, PyPI, raw.githubusercontent.com] -->|HTTPS at run time| Sim
+    Online[Git remotes, nuget.org, symbol servers, Maven Central, PyPI, crates.io, static.rust-lang.org, Go servers, raw.githubusercontent.com] -->|HTTPS at run time| Sim
     Online -->|HTTPS at run time| Device
 ```
 
-The product is one application bundle, shown on the iPad as **BS Display Code**. There is no backend, and the repository uploads nothing.
+The Go servers are `proxy.golang.org`, `sum.golang.org` and `dl.google.com`. The product is one application bundle, shown on the iPad as **BS Display Code**. There is no backend, and the repository uploads nothing.
 
 | In the bundle | Comes from |
 | --- | --- |
@@ -113,7 +113,7 @@ The phase runs on every build, before compiling. The version is the one in `Buil
 
 ## Deploying and rolling back
 
-Commands were run on `2eb2680` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
+Commands were run on `5f35326` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
 
 1. Check licenses and run both test suites.
 
@@ -124,7 +124,7 @@ Commands were run on `2eb2680` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `2eb2680`: `license check: 0 errors`; 10 tests OK; 180 tests in 24 suites passed; 35 tests passed.
+   Ran on `5f35326`: `license check: 0 errors`; 13 tests OK; 279 tests in 39 suites passed; 35 tests passed.
 2. Build for a simulator, as CI does.
 
    ```sh
@@ -133,7 +133,7 @@ Commands were run on `2eb2680` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `2eb2680`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
+   Ran on `5f35326`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
 3. Build for a device without signing, to check compiling and packaging.
 
    ```sh
@@ -142,7 +142,7 @@ Commands were run on `2eb2680` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `2eb2680`: `BUILD SUCCEEDED`.
+   Ran on `5f35326`: `BUILD SUCCEEDED`.
 4. Install on an iPad: open the project in Xcode, choose a signing team and the connected iPad, then **Run**. Not run.
 5. Raise `CURRENT_PROJECT_VERSION` in `BuildSettings.xcconfig` before a build that is uploaded, then choose **Product > Archive**. The repository has no export or upload step. Not run.
 
@@ -150,7 +150,10 @@ Commands were run on `2eb2680` with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 
 
 - An index from another version is ignored and rebuilt.
 - Builds up to 10 kept indexes in `Application Support/Indexes`. This version deletes that folder, and an older build makes it again.
-- A framework rule pack of schema version 2 is not understood by builds that know only version 1.
+- A framework rule pack of schema version 2 is not understood by builds that know only version 1, nor one of version 3 by builds that cannot read Rust and Go.
+- Library sources in `Application Support/RustSources` and `GoSources` stay on the iPad unused, because older builds do not know these folders.
+
+**Updating an installed app.** Indexes are made again by themselves. Repositories that were saved before stay without Rust, Go and page template files until a Pull finds a new commit, because their snapshots still count as finished. [Why](../course/02-read-a-saved-repository.md#pitfalls-and-failure-modes)
 
 Removing the app deletes its repositories, downloads and rules. They are not in device backups, so this cannot be undone.
 
@@ -164,4 +167,5 @@ Removing the app deletes its repositories, downloads and rules. They are not in 
 | `The .NET 10 reference assemblies in … are needed` | `dotnet --list-sdks` for a 10.0 SDK | Install the .NET 10 SDK. |
 | Old C libraries after changing a version in the script | `.build/native/<platform>-arm64/lib` | Delete that folder. Locally the script builds them only when they are missing. |
 | The app does not install on an iPad | Signing team and provisioning | Use a development team and a signed build. |
+| A saved repository shows no Rust or Go files after an update | Whether **Pull** says **Up to date** | Remove the repository in the app and clone it again. |
 | `check-licenses.py` reports a mismatch or a missing file | The inventory against `build-native.sh`, `ReaderSemantics.csproj` and `PythonSourcePins.swift` | Review the new version, then update the inventory. |
