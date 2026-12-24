@@ -50,7 +50,7 @@ Notice that `Repository.json` is written after the files it describes. A folder 
    ```
 
    [Git repository](../../../App/Services/GitRepository.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
-4. Files go into a temporary folder, which is then moved to `Snapshots/<commit>/`. An empty marker named `export-v4-<commit>` is written last. When a new version of the app exports other files, its number is raised, and old snapshots are made again from the local clone. The marker sits outside the snapshot, so a repository cannot contain it.
+4. Files go into a temporary folder, which is then moved to `Snapshots/<commit>/`. An empty marker named `export-v5-<commit>` is written last. When a new version of the app exports other files, its number is raised, and old snapshots are made again from the local clone the next time they are opened. The marker sits outside the snapshot, so a repository cannot contain it.
 5. **Refresh Branches** fetches and updates the list. **Pull** fetches and moves the current branch to the remote's commit. The leading `+` lets Git accept a rewritten branch:
 
    ```c
@@ -63,14 +63,13 @@ Notice that `Repository.json` is written after the files it describes. A folder 
 
 ## Alternatives and why this one
 
-- One checkout could be changed in place on each switch. **Inferred** reason for a bare clone with one folder per commit: every opened branch stays readable offline, and a failed export never damages what is on screen.
+- One checkout could be changed in place on each switch. The engineer **confirmed on 2026-12-24** the reason for a bare clone with one folder per commit: every opened branch stays readable offline, and a failed export never damages what is on screen.
 - The library could be a list in one file. Each repository describes itself instead, so one that cannot be read does not hide the others, as the comment on `entries()` says.
 
 ## Pitfalls and failure modes
 
 - An address with a user name, password, query or fragment is rejected, and redirects are not followed. Paste the final HTTPS clone URL.
 - A clone that was interrupted leaves a folder without `Repository.json`. `removeUnfinishedClones` deletes it when a window loads the library.
-- The number in `exportMarker` was not raised when Rust, Go and page template files became readable. A snapshot from an earlier build therefore still counts as finished and has none of them. They appear when a Pull finds a new commit, when a branch opens for the first time, or after removing and cloning the repository again.
 - Pull fails when the branch no longer exists on the remote. The saved commit stays readable, and the branch stays in the list because it was opened before.
 - Each window loads the list of repositories itself, so a second window does not see a new clone until it loads the list again.
 

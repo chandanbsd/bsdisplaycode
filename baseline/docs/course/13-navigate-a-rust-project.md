@@ -76,7 +76,7 @@ Nothing is compiled, and no build script runs. The resolver uses only the types 
 
 ## Alternatives and why this one
 
-- The Rust compiler or rust-analyzer would know every type. **Inferred** reason for reading tokens: they expand macros and run build scripts, which are code of the opened project, and the app stays self-contained on a folder that was never built.
+- The Rust compiler or rust-analyzer would know every type. The engineer **confirmed on 2026-12-24** the reason for reading tokens: they expand macros and run build scripts, which are code of the opened project, and the app stays self-contained on a folder that was never built.
 - A dependency with a range could open its newest release. A range alone fixes nothing, as the comment on `release(of:from:)` says, so the alert asks for a `Cargo.lock`.
 - The types that framework functions return could come from the framework's source. The app has that source only after a download, as the comment on `FrameworkResultRule` says, so a pack states them.
 - A library could be indexed with its function bodies. It is asked only for what others can name, and leaving bodies out is much faster, as the comment on `RustIndexer.index` says.
@@ -84,12 +84,11 @@ Nothing is compiled, and no build script runs. The resolver uses only the types 
 ## Pitfalls and failure modes
 
 - `stable`, `beta` and `nightly` name no fixed release, so standard-library names give a reason. `1.75.0` or `nightly-2024-01-01` work.
-- A crate from Git or from another registry is not downloaded.
-- A crate in a folder outside the opened workspace is looked up on crates.io when `Cargo.lock` lists it. A different crate with the same name and version can open. Open the folder that holds both.
+- A crate that `Cargo.lock` takes from Git or another registry is not downloaded. Without a lock file, a crate with an `=` requirement is looked up on crates.io, also when `Cargo.toml` names another registry for it or `[patch.crates-io]` takes it from Git. A different crate with the same name can then open.
+- A crate in a folder outside the opened workspace gives a reason. crates.io is not asked, because only the project knows that crate, as the comment in `release(of:from:)` says. Open the folder that holds both.
 - Macros with arguments are not expanded. A name that a macro was given is offered as a candidate at the macro call.
 - Every `#[cfg]` branch counts, so a function written for two platforms gives two candidates.
 - Crates that `cargo vendor` copied into a `vendor` folder open there, and the sidebar lists each one as a package.
-- A repository that an earlier build saved has no `.rs` files until its snapshot is made again. [Why](02-read-a-saved-repository.md#pitfalls-and-failure-modes)
 - Names in downloaded files cannot be tapped.
 
 ## Practice

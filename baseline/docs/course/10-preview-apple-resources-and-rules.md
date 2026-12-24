@@ -57,7 +57,7 @@ Rules are data. They connect a literal to files of the workspace and cannot do a
    ```
 
    `FrameworkRuleEngine` is a `struct`, so `updated` is a real copy. [Rule store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleStore.swift)
-7. Version 2 of the schema adds `relations` for literals that name declarations. The Python packs use them, as [Navigate a Python project](12-navigate-a-python-project.md) shows. Version 3 lets relations read [Rust](13-navigate-a-rust-project.md) and [Go](14-navigate-a-go-project.md), adds the `field` kind, and adds `results`, the types that a framework's functions return. A relation without a `language` is about Python, so a version 2 pack means what it did before.
+7. Version 2 of the schema adds `relations` for literals that name declarations. The Python packs use them, as [Navigate a Python project](12-navigate-a-python-project.md) shows. Version 3 lets relations read [Rust](13-navigate-a-rust-project.md) and [Go](14-navigate-a-go-project.md), adds the `field` kind and the transforms `snakeCase` and `plural`, and adds `results`, the types that a framework's functions return. A relation without a `language` is about Python, so a version 2 pack means what it did before.
 
 ## Alternatives and why this one
 

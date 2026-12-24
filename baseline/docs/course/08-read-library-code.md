@@ -67,7 +67,7 @@ The result is a file with a header that says what it is. Its names can be follow
 
 ## Alternatives and why this one
 
-- Everything could be decompiled, without symbol servers. **Inferred** reason for trying published source first: it is what the author wrote, with names and comments. When a likely file cannot be downloaded, decompiled code is used, because another file would be a guess and decompiled code is complete, as a comment in `ExternalSource` says.
+- Everything could be decompiled, without symbol servers. The engineer **confirmed on 2026-12-24** the reason for trying published source first: it is what the author wrote, with names and comments. When a likely file cannot be downloaded, decompiled code is used, because another file would be a guess and decompiled code is complete, as a comment in `ExternalSource` says.
 - The reader's agreement could be the only test. The license and the author come first, whatever the reader agreed to, as the comment on `Licenses` says.
 - The text could stay in memory. As a file it opens like any other, and the note lets names inside it be followed.
 

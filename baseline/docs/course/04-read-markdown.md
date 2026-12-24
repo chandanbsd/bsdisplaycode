@@ -48,7 +48,7 @@ One page holds both the source and the HTML, so switching between them reads not
 
 ## Alternatives and why this one
 
-- SwiftUI can draw simple Markdown by itself. **Inferred** reason for a web view: cmark-gfm already produces HTML for tables, code blocks and task lists.
+- SwiftUI can draw simple Markdown by itself. The engineer **confirmed on 2026-12-24** the reason for a web view: cmark-gfm already produces HTML for tables, code blocks and task lists.
 - The scroll position could be saved in pixels. It is saved as a text node and a character, which survive line wrapping when the pane changes width, as the comment above the script says.
 
 ## Pitfalls and failure modes
