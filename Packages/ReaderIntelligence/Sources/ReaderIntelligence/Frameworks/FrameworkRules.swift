@@ -13,6 +13,10 @@ public enum ValueTransform: String, Hashable, Codable, Sendable {
     case dotsToSlashes
     case lowercase
     case uppercase
+    /// `OrderItem` to `order_item`. Needs schema version 3.
+    case snakeCase
+    /// `order_item` to `order_items`, by the regular English endings. Needs schema version 3.
+    case plural
 }
 
 /// Declarative mapping from a source call/attribute pattern to workspace resource or source paths.
@@ -53,6 +57,8 @@ public struct FrameworkConventionRule: Identifiable, Hashable, Codable, Sendable
 
 /// Which argument of a call a rule reads: by position, by keyword, or either (a keyword wins).
 public struct FrameworkArgumentSelector: Hashable, Codable, Sendable {
+    /// Counted from the first argument, or from the end when negative: `-1` is the last one, which needs schema
+    /// version 3.
     public let index: Int?
     public let label: String?
 
@@ -61,12 +67,12 @@ public struct FrameworkArgumentSelector: Hashable, Codable, Sendable {
         self.label = label
     }
 
-    func matches(_ argument: PythonCallArgument) -> Bool {
+    func matches(_ argument: CallArgument, of call: CallSite) -> Bool {
         if let label, argument.label == label { return true }
         // A keyword argument is only chosen by its keyword, so `render(template_name="a")` is not read as
         // the positional slot it happens to sit in.
-        if let index, argument.label == nil, argument.index == index { return true }
-        return false
+        guard let index, argument.label == nil else { return false }
+        return argument.index == (index < 0 ? call.argumentCount + index : index)
     }
 }
 
@@ -84,6 +90,8 @@ public enum FrameworkRelationKind: String, Hashable, Codable, Sendable {
     case endpoint
     /// A literal is a route path. It leads to the view that serves it.
     case route
+    /// A literal names a field of a type, such as `Preload("Orders")`. Needs schema version 3.
+    case field
 }
 
 /// A relationship between a literal in a call and a declaration or file, which a framework establishes by
@@ -92,16 +100,28 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let description: String
     public let kind: FrameworkRelationKind
-    /// Dotted names the call must resolve to, such as `flask.render_template` or `flask.Flask.route`. A
-    /// call that resolves into the workspace never matches, so a project's own `render` is left alone.
+    /// The language whose code the rule reads. Rules written before schema version 3 are about Python.
+    public let language: LanguageID
+    /// Names the call must resolve to, spelled as the language spells them: `flask.Flask.route`,
+    /// `axum::Router::route` or `github.com/gin-gonic/gin.RouterGroup.GET`. In Go, `tag:gorm` is the field tag
+    /// `gorm`. A call that resolves into the workspace never matches, so a project's own `render` is left alone.
     public let callees: [String]
     /// The argument holding the literal.
     public let argument: FrameworkArgumentSelector
     /// For a route call, the argument holding the view. When nil the route decorates its view.
     public let handlerArgument: FrameworkArgumentSelector?
+    /// Calls that wrap the view inside its argument, such as `get` in axum's `get(list).post(create)`.
+    public let handlerWrappers: [String]
+    /// Calls chained after a route call whose arguments hold the view, such as `route` in Actix's
+    /// `resource("/orders").route(...)`.
+    public let handlerCalls: [String]
     /// For `resource`: workspace-relative patterns using `{value}`.
     public let targetPatterns: [String]
+    /// For `resource`, applied to the literal. For `table`, applied to a type's name to get the table it has
+    /// unless it says otherwise.
     public let transforms: [ValueTransform]
+    /// For `table`: the constant or method in which a type names its table.
+    public let tableNameMember: String
     /// For `symbol`: the kinds of declaration that can be named, such as `class` and `function`.
     public let symbolKinds: [SymbolKind]
     /// For a route's view: calls to drop from the end of the name, such as `.as_view`.
@@ -112,19 +132,25 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     public let destinationKind: DestinationKind
 
     public init(
-        id: String, description: String, kind: FrameworkRelationKind, callees: [String],
-        argument: FrameworkArgumentSelector, handlerArgument: FrameworkArgumentSelector? = nil,
-        targetPatterns: [String] = [], transforms: [ValueTransform] = [.identity], symbolKinds: [SymbolKind] = [],
-        stripSuffixes: [String] = [], routeLabel: String? = nil, destinationKind: DestinationKind = .workspaceSource
+        id: String, description: String, kind: FrameworkRelationKind, language: LanguageID = .python,
+        callees: [String], argument: FrameworkArgumentSelector, handlerArgument: FrameworkArgumentSelector? = nil,
+        handlerWrappers: [String] = [], handlerCalls: [String] = [], targetPatterns: [String] = [],
+        transforms: [ValueTransform] = [.identity], tableNameMember: String = Self.pythonTableNameMember,
+        symbolKinds: [SymbolKind] = [], stripSuffixes: [String] = [], routeLabel: String? = nil,
+        destinationKind: DestinationKind = .workspaceSource
     ) {
         self.id = id
         self.description = description
         self.kind = kind
+        self.language = language
         self.callees = callees
         self.argument = argument
         self.handlerArgument = handlerArgument
+        self.handlerWrappers = handlerWrappers
+        self.handlerCalls = handlerCalls
         self.targetPatterns = targetPatterns
         self.transforms = transforms
+        self.tableNameMember = tableNameMember
         self.symbolKinds = symbolKinds
         self.stripSuffixes = stripSuffixes
         self.routeLabel = routeLabel
@@ -136,15 +162,45 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
         self.id = try c.decode(String.self, forKey: .id)
         self.description = try c.decode(String.self, forKey: .description)
         self.kind = try c.decode(FrameworkRelationKind.self, forKey: .kind)
+        self.language = try c.decodeIfPresent(LanguageID.self, forKey: .language) ?? .python
         self.callees = try c.decode([String].self, forKey: .callees)
         self.argument = try c.decode(FrameworkArgumentSelector.self, forKey: .argument)
         self.handlerArgument = try c.decodeIfPresent(FrameworkArgumentSelector.self, forKey: .handlerArgument)
+        self.handlerWrappers = try c.decodeIfPresent([String].self, forKey: .handlerWrappers) ?? []
+        self.handlerCalls = try c.decodeIfPresent([String].self, forKey: .handlerCalls) ?? []
         self.targetPatterns = try c.decodeIfPresent([String].self, forKey: .targetPatterns) ?? []
         self.transforms = try c.decodeIfPresent([ValueTransform].self, forKey: .transforms) ?? [.identity]
+        self.tableNameMember = try c.decodeIfPresent(String.self, forKey: .tableNameMember) ?? Self.pythonTableNameMember
         self.symbolKinds = try c.decodeIfPresent([SymbolKind].self, forKey: .symbolKinds) ?? []
         self.stripSuffixes = try c.decodeIfPresent([String].self, forKey: .stripSuffixes) ?? []
         self.routeLabel = try c.decodeIfPresent(String.self, forKey: .routeLabel)
         self.destinationKind = try c.decodeIfPresent(DestinationKind.self, forKey: .destinationKind) ?? .workspaceSource
+    }
+
+    public static let pythonTableNameMember = "__tablename__"
+
+    /// Whether the rule uses anything that schema version 2 does not have.
+    var needsVersion3: Bool {
+        language != .python || kind == .field || !handlerWrappers.isEmpty || !handlerCalls.isEmpty
+            || tableNameMember != Self.pythonTableNameMember
+            || [argument, handlerArgument].contains { ($0?.index ?? 0) < 0 }
+            || transforms.contains { $0 == .snakeCase || $0 == .plural }
+    }
+}
+
+/// The type a framework's function returns. The reader sees a framework's source only after it is downloaded, so
+/// a pack says what `gin.Default()` or `Router::new()` makes, and calls on the result can then be recognised.
+public struct FrameworkResultRule: Hashable, Codable, Sendable {
+    public let language: LanguageID
+    /// Functions as their language spells them. A last segment of `*` stands for every function of a type or
+    /// module that has no rule of its own, which suits builders whose methods return the builder.
+    public let callees: [String]
+    public let type: String
+
+    public init(language: LanguageID, callees: [String], type: String) {
+        self.language = language
+        self.callees = callees
+        self.type = type
     }
 }
 
@@ -167,10 +223,11 @@ public struct FrameworkDetection: Hashable, Codable, Sendable {
 
 /// A versioned, data-only collection of framework conventions.
 public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
-    /// The newest schema this build reads. Version 2 adds `relations`. Packs written for version 1 have none
-    /// and are read exactly as before.
-    public static let currentSchemaVersion = 2
-    public static let supportedSchemaVersions = 1...2
+    /// The newest schema this build reads. Version 2 adds `relations`. Version 3 lets them read languages other
+    /// than Python, adds the `field` kind and the ways those languages write a route's view, and adds `results`.
+    /// Packs written for an earlier version use none of that and are read exactly as before.
+    public static let currentSchemaVersion = 3
+    public static let supportedSchemaVersions = 1...currentSchemaVersion
 
     public let schemaVersion: Int
     public let id: String
@@ -180,6 +237,7 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
     public let detection: FrameworkDetection
     public let rules: [FrameworkConventionRule]
     public let relations: [FrameworkRelationRule]
+    public let results: [FrameworkResultRule]
 
     public init(
         schemaVersion: Int? = nil,
@@ -189,11 +247,14 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
         license: String? = nil,
         detection: FrameworkDetection = FrameworkDetection(),
         rules: [FrameworkConventionRule] = [],
-        relations: [FrameworkRelationRule] = []
+        relations: [FrameworkRelationRule] = [],
+        results: [FrameworkResultRule] = []
     ) {
-        // A pack that uses nothing from version 2 stays a version 1 pack.
-        self.schemaVersion = schemaVersion ?? (relations.isEmpty ? 1 : 2)
+        // A pack keeps the earliest version that has everything it uses.
+        let needsVersion3 = !results.isEmpty || relations.contains(where: \.needsVersion3)
+        self.schemaVersion = schemaVersion ?? (needsVersion3 ? 3 : relations.isEmpty ? 1 : 2)
         self.relations = relations
+        self.results = results
         self.id = id
         self.displayName = displayName
         self.origin = origin
@@ -205,7 +266,7 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
     func withOrigin(_ origin: FrameworkRuleOrigin) -> FrameworkRulePack {
         FrameworkRulePack(
             schemaVersion: schemaVersion, id: id, displayName: displayName, origin: origin, license: license,
-            detection: detection, rules: rules, relations: relations
+            detection: detection, rules: rules, relations: relations, results: results
         )
     }
 
@@ -219,5 +280,6 @@ public struct FrameworkRulePack: Identifiable, Hashable, Codable, Sendable {
         self.detection = try container.decodeIfPresent(FrameworkDetection.self, forKey: .detection) ?? FrameworkDetection()
         self.rules = try container.decodeIfPresent([FrameworkConventionRule].self, forKey: .rules) ?? []
         self.relations = try container.decodeIfPresent([FrameworkRelationRule].self, forKey: .relations) ?? []
+        self.results = try container.decodeIfPresent([FrameworkResultRule].self, forKey: .results) ?? []
     }
 }

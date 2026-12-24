@@ -19,10 +19,13 @@ enum FrameworkRuleValidator {
     private static let maxNameLength = 200
     private static let maxPatternBytes = 512
     private static let maxPatternWildcards = 8
-    private static let argumentIndexes = 0...16
+    private static let maxResults = 200
+    private static let argumentIndexes = -1...16
     private static let symbolRelationTargets: Set<SymbolKind> = [
-        .class, .enum, .function, .module, .protocol, .struct, .variable,
+        .class, .enum, .function, .method, .module, .protocol, .struct, .typeAlias, .variable,
     ]
+    /// The languages whose calls a relation can read.
+    private static let relationLanguages: Set<LanguageID> = [.python, .rust, .go]
 
     /// Every problem in the pack, in sentences for the person who imports it. Empty when it can be used.
     static func issues(in pack: FrameworkRulePack) -> [String] {
@@ -31,11 +34,14 @@ enum FrameworkRuleValidator {
         if !versions.contains(pack.schemaVersion) {
             issues.append(
                 "Unsupported rule pack schema version \(pack.schemaVersion). "
-                    + "Expected \(versions.lowerBound) or \(versions.upperBound)."
+                    + "Expected \(versions.lowerBound) to \(versions.upperBound)."
             )
         }
         if pack.schemaVersion < 2, !pack.relations.isEmpty {
             issues.append("Rule pack '\(pack.id)' uses relations, which need schema version 2.")
+        }
+        if pack.schemaVersion < 3, !pack.results.isEmpty || pack.relations.contains(where: \.needsVersion3) {
+            issues.append("Rule pack '\(pack.id)' uses features that need schema version 3.")
         }
         if isBlank(pack.id) { issues.append("Rule pack 'id' must not be empty.") }
         if isBlank(pack.displayName) { issues.append("Rule pack 'displayName' must not be empty.") }
@@ -44,6 +50,15 @@ enum FrameworkRuleValidator {
         }
         if pack.relations.count > maxRelations {
             issues.append("A rule pack may define at most \(maxRelations) relations.")
+        }
+        if pack.results.count > maxResults {
+            issues.append("A rule pack may define at most \(maxResults) results.")
+        }
+        for result in pack.results {
+            let names = result.callees.map { $0.hasSuffix("*") ? String($0.dropLast()) + "any" : $0 } + [result.type]
+            if result.callees.isEmpty || !names.allSatisfy({ isQualifiedName($0, in: result.language) }) {
+                issues.append("Result '\(result.type)' must name a type and at least one function.")
+            }
         }
 
         var ids: Set<String> = []
@@ -76,8 +91,14 @@ enum FrameworkRuleValidator {
             issues.append("description must be at most \(maxDescriptionLength) characters.")
         }
         if relation.callees.isEmpty { issues.append("must name at least one callee.") }
-        for callee in relation.callees where !isDottedName(callee) {
-            issues.append("callee '\(callee)' must be a dotted name of letters, digits and underscores.")
+        if !relationLanguages.contains(relation.language) {
+            issues.append("cannot read '\(relation.language)'. Use python, rust or go.")
+        }
+        for callee in relation.callees where !isQualifiedName(callee, in: relation.language) {
+            issues.append("callee '\(callee)' must be a qualified name as \(relation.language) spells it.")
+        }
+        for name in relation.handlerWrappers + relation.handlerCalls + [relation.tableNameMember] where !isName(name) {
+            issues.append("'\(name)' must be a name of letters, digits and underscores.")
         }
         let range = "\(argumentIndexes.lowerBound) to \(argumentIndexes.upperBound)"
         if !isValid(relation.argument) { issues.append("must select an argument by index (\(range)) or keyword.") }
@@ -97,7 +118,7 @@ enum FrameworkRuleValidator {
             if !symbolRelationTargets.isSuperset(of: relation.symbolKinds) {
                 issues.append("names a symbol kind that cannot be a target.")
             }
-        case .module, .table, .endpoint, .route:
+        case .module, .table, .endpoint, .route, .field:
             break
         }
         return issues
@@ -133,6 +154,20 @@ enum FrameworkRuleValidator {
 
     private static func isDottedName(_ text: String) -> Bool {
         text.count <= maxNameLength && text.split(separator: ".", omittingEmptySubsequences: false).map(String.init).allSatisfy(isName)
+    }
+
+    /// `flask.Flask.route`, `axum::Router::route`, `github.com/gin-gonic/gin.Context.HTML` or `tag:gorm`.
+    private static func isQualifiedName(_ text: String, in language: LanguageID) -> Bool {
+        switch language {
+        case .rust:
+            return text.count <= maxNameLength && text.components(separatedBy: "::").allSatisfy(isName)
+        case .go:
+            let name = text.hasPrefix("tag:") ? text.dropFirst("tag:".count) : text[...]
+            return !name.isEmpty && name.count <= maxNameLength
+                && name.allSatisfy { $0.isLetter || $0.isNumber || "_-./~".contains($0) }
+        default:
+            return isDottedName(text)
+        }
     }
 
     private static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }

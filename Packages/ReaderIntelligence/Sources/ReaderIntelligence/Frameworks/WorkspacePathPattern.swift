@@ -10,6 +10,8 @@ struct WorkspacePathPattern {
         var reason: String { "Blocked unsafe path value '\(value)' outside the workspace." }
     }
 
+    /// What it looks for, to tell a reader: `templates/home.html`, in any folder.
+    let path: String
     private let expression: TextPattern
 
     init(_ template: String, value: String, transforms: [ValueTransform]) throws(UnsafeValue) {
@@ -17,7 +19,9 @@ struct WorkspacePathPattern {
             throw UnsafeValue(value: value)
         }
         let transformed = transforms.reduce(value) { $1.apply(to: $0) }
-        expression = Self.compile(template.replacingOccurrences(of: "{value}", with: transformed))
+        let pattern = template.replacingOccurrences(of: "{value}", with: transformed)
+        path = pattern.hasPrefix("**/") ? String(pattern.dropFirst(3)) : pattern
+        expression = Self.compile(pattern)
     }
 
     func matches(in files: [String]) -> [String] {
@@ -47,7 +51,32 @@ extension ValueTransform {
         case .dotsToSlashes: value.replacingOccurrences(of: ".", with: "/")
         case .lowercase: value.lowercased()
         case .uppercase: value.uppercased()
+        case .snakeCase: Self.snakeCase(value)
+        case .plural: Self.plural(value)
         }
+    }
+
+    /// Words start at a capital that follows a small letter, or that ends a run of capitals: `HTTPServer` is
+    /// `http_server`.
+    private static func snakeCase(_ value: String) -> String {
+        let characters = Array(value)
+        var result = ""
+        for (index, character) in characters.enumerated() {
+            if character.isUppercase, index > 0, characters[index - 1] != "_" {
+                let endsRun = index + 1 < characters.count && characters[index + 1].isLowercase
+                if !characters[index - 1].isUppercase || endsRun { result += "_" }
+            }
+            result += character.lowercased()
+        }
+        return result
+    }
+
+    private static func plural(_ value: String) -> String {
+        if ["s", "x", "z", "ch", "sh"].contains(where: value.hasSuffix) { return value + "es" }
+        if value.hasSuffix("y"), let before = value.dropLast().last, !"aeiou".contains(before) {
+            return value.dropLast() + "ies"
+        }
+        return value + "s"
     }
 }
 

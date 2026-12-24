@@ -13,6 +13,7 @@ public struct FrameworkRuleEngine: Sendable {
     }
 
     var relations: [FrameworkRelationRule] { packs.flatMap(\.relations) }
+    var results: FrameworkResults { FrameworkResults(packs.flatMap(\.results)) }
 
     // MARK: - Packs
 

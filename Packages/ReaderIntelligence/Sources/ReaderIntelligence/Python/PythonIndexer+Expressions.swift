@@ -137,20 +137,20 @@ extension PythonIndexer {
     private mutating func recordCallSites(in tokens: [PythonToken], pairs: [Int: Int]) {
         for index in tokens.indices.dropLast() where tokens[index].kind == .identifier {
             guard tokens[index + 1].isPunctuation("("), let close = pairs[index + 1] else { continue }
-            let arguments = tokens.splitAtCommas(from: index + 2, to: close).enumerated().compactMap { position, part in
-                Self.callArgument(part, at: position)
-            }
+            let parts = tokens.splitAtCommas(from: index + 2, to: close)
+            let arguments = parts.enumerated().compactMap { position, part in Self.callArgument(part, at: position) }
             guard arguments.contains(where: { $0.kind != .name }) else { continue }
             let qualifier = Self.qualifier(before: index, in: tokens).flatMap { $0 == Self.unknownReceiver ? nil : $0 }
-            callSites.append(PythonCallSite(
+            callSites.append(CallSite(
                 callee: [qualifier, tokens[index].text].compactMap { $0 }.joined(separator: "."),
-                calleeRange: tokens[index].range, scope: scope.qualifiedName, arguments: arguments
+                calleeRange: tokens[index].range, scope: scope.qualifiedName, arguments: arguments,
+                argumentCount: parts.count
             ))
         }
     }
 
     /// A plain string, a list of plain strings or a dotted name. Any other argument tells a rule nothing.
-    private static func callArgument(_ part: [PythonToken], at position: Int) -> PythonCallArgument? {
+    private static func callArgument(_ part: [PythonToken], at position: Int) -> CallArgument? {
         let hasLabel = part.count > 2 && part[0].kind == .identifier && part[1].isPunctuation("=")
         let tokens = hasLabel ? Array(part.dropFirst(2)) : part
         guard let first = tokens.first, let last = tokens.last else { return nil }
@@ -160,12 +160,12 @@ extension PythonIndexer {
             column: first.range.column
         )
         if let text = tokens.stringValue {
-            return PythonCallArgument(index: position, label: label, kind: .string, value: text, range: whole)
+            return CallArgument(index: position, label: label, kind: .string, value: text, range: whole)
         }
         if first.isPunctuation("[") || first.isPunctuation("("), tokens.matchingClose(from: 0) == tokens.count - 1 {
             let items = tokens.splitAtCommas(from: 1, to: tokens.count - 1).map(\.stringValue)
             guard !items.isEmpty, !items.contains(nil) else { return nil }
-            return PythonCallArgument(
+            return CallArgument(
                 index: position, label: label, kind: .stringList, value: items.compactMap { $0 }.joined(separator: ","),
                 range: whole
             )
@@ -174,7 +174,7 @@ extension PythonIndexer {
     }
 
     /// `views.orders`, or a call such as `OrderView.as_view()`, which is named by its callee.
-    private static func nameArgument(_ tokens: [PythonToken], label: String?, at position: Int) -> PythonCallArgument? {
+    private static func nameArgument(_ tokens: [PythonToken], label: String?, at position: Int) -> CallArgument? {
         var names: [PythonToken] = []
         var index = 0
         while index < tokens.count, tokens[index].isNameLike {
@@ -187,7 +187,7 @@ extension PythonIndexer {
         let isWholeCall = index < tokens.count && tokens[index].isPunctuation("(")
             && tokens.matchingClose(from: index) == tokens.count - 1
         guard index == tokens.count || isWholeCall else { return nil }
-        return PythonCallArgument(
+        return CallArgument(
             index: position, label: label, kind: .name, value: names.map(\.text).joined(separator: "."),
             range: last.range, segments: names.map(\.range)
         )

@@ -101,6 +101,12 @@ struct PythonProjectTests {
     pythonpath = ["src", "."]
     """
 
+    @Test("Lists nested without end do not use up the stack", arguments: [("[", "]"), ("{ a = ", " }")])
+    func endlessTOML(open: String, close: String) {
+        let nested = String(repeating: open, count: 5_000) + "1" + String(repeating: close, count: 5_000)
+        #expect(TOMLDocument.parse("[package]\nname = \"a\"\nnested = \(nested)")["package"]?["name"]?.stringValue == "a")
+    }
+
     @Test("Reads PEP 621 metadata, groups, scripts, build backend and source roots")
     func pyproject() {
         let info = PythonProjectParsers.parsePyproject(sample, filePath: "backend/pyproject.toml")

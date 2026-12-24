@@ -101,6 +101,9 @@ public actor WorkspaceIndex {
 
     var pythonResolver: PythonResolver { PythonResolver(table: table, scope: pythonScope) }
 
+    /// The resolvers of the languages that framework relations can read.
+    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver] }
+
     // MARK: - Saving
 
     /// Encoding a large index takes seconds, so it runs off the actor while the index keeps answering.

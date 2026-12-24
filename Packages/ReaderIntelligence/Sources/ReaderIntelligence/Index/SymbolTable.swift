@@ -54,9 +54,10 @@ struct SymbolTable: Sendable {
         references.remove(file: path, names: file.references.map(\.name))
     }
 
-    /// `Store` for `api.Store<String>`.
+    /// `Store` for `api.Store<String>` and `api::Store<String>`.
     static func baseName(of type: String) -> String {
         let withoutGenerics = type.prefix { $0 != "<" }
-        return withoutGenerics.split(separator: ".").last.map(String.init) ?? String(withoutGenerics)
+        let name = withoutGenerics.split(separator: ".").last ?? withoutGenerics
+        return name.range(of: "::", options: .backwards).map { String(name[$0.upperBound...]) } ?? String(name)
     }
 }

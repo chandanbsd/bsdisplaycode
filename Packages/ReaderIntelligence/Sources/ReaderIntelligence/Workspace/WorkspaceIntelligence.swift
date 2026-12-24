@@ -113,7 +113,7 @@ public actor WorkspaceIntelligence {
     private func currentRoutes() async -> [SymbolDeclaration] {
         let relations = await rules.engine.relations
         if let routes, routes.rules == relations { return routes.symbols }
-        let symbols = await frameworkNavigator(relations).routes()
+        let symbols = await index.frameworkResolvers.flatMap { navigator($0, relations).routes() }
         routes = (relations, symbols)
         return symbols
     }
@@ -167,16 +167,17 @@ public actor WorkspaceIntelligence {
 
     private func frameworkOutcome(at offset: Int, in file: FileIndexSnapshot) async -> NavigationOutcome? {
         let engine = await rules.engine
-        if file.language == .python {
-            return await frameworkNavigator(engine.relations).destination(at: offset, in: file.filePath)
+        if let resolver = await index.frameworkResolvers.first(where: { $0.covers(file.language) }) {
+            return navigator(resolver, engine.relations).destination(at: offset, in: file.filePath)
         }
         guard let call = file.frameworkCalls.first(where: { $0.range.contains(utf16Offset: offset) }) else { return nil }
         return engine.destination(of: call, language: file.language, workspaceFiles: contents.paths)
     }
 
-    private func frameworkNavigator(_ relations: [FrameworkRelationRule]) async -> PythonFrameworkNavigator {
-        let resolver = await index.pythonResolver
-        return PythonFrameworkNavigator(resolver: resolver, rules: relations, workspaceFiles: contents.paths)
+    private func navigator(
+        _ resolver: any FrameworkResolver, _ relations: [FrameworkRelationRule]
+    ) -> FrameworkRelationNavigator {
+        FrameworkRelationNavigator(resolver: resolver, rules: relations, workspaceFiles: contents.paths)
     }
 
     /// Looks outside the workspace for a name it does not declare. Returns `nil` when there is nothing to offer.

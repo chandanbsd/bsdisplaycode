@@ -15,12 +15,12 @@ extension WorkspaceIndex {
     func followFrameworkRelation(
         at offset: Int, in path: String, rules: [FrameworkRelationRule], workspaceFiles: [String]
     ) -> NavigationOutcome? {
-        PythonFrameworkNavigator(resolver: pythonResolver, rules: rules, workspaceFiles: workspaceFiles)
+        FrameworkRelationNavigator(resolver: pythonResolver, rules: rules, workspaceFiles: workspaceFiles)
             .destination(at: offset, in: path)
     }
 
     func routes(rules: [FrameworkRelationRule]) -> [SymbolDeclaration] {
-        PythonFrameworkNavigator(resolver: pythonResolver, rules: rules, workspaceFiles: []).routes()
+        FrameworkRelationNavigator(resolver: pythonResolver, rules: rules, workspaceFiles: []).routes()
     }
 }
 
