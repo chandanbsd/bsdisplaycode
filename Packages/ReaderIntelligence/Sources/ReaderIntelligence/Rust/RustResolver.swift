@@ -23,6 +23,8 @@ struct RustResolver: SymbolResolver {
         case primitive(String)
         /// A name in a crate outside the workspace, by its full path.
         case external(String)
+        /// The place where a macro is given a name that nothing declares, so the macro probably declares it.
+        case generated(NavigationTarget)
     }
 
     /// Which names a path can mean. A type, a value and a macro may share one.
@@ -76,6 +78,11 @@ struct RustResolver: SymbolResolver {
     private func resolution(of entities: [Entity], for reference: SymbolReference, at site: Site) -> ReferenceResolution {
         var seen: Set<String> = []
         let targets = entities.compactMap(target).filter { seen.insert($0.id).inserted }
+        if !targets.isEmpty, entities.allSatisfy({ if case .generated = $0 { true } else { false } }) {
+            return ReferenceResolution(outcome: .ambiguous(
+                targets, reason: "Nothing declares '\(reference.name)' as it is written. This macro is given the name and may generate it."
+            ))
+        }
         if targets.count == 1 { return ReferenceResolution(outcome: .resolved(targets[0])) }
         if targets.count > 1 {
             return ReferenceResolution(outcome: .ambiguous(
@@ -85,29 +92,29 @@ struct RustResolver: SymbolResolver {
         }
         for case .external(let path) in entities { return .external(path, name: reference.name) }
         for case .primitive(let name) in entities { return .external("std::primitive::\(name)", name: name) }
-        let globs = graph.module(at: site.scope, in: site.file.filePath).map { externalGlobs(in: $0, forMacros: reference.kind == .macroUse) } ?? []
+        return notFound(reference, at: site)
+    }
+
+    /// Says what may bring in a name that was not found: a glob from outside, or a macro.
+    private func notFound(_ reference: SymbolReference, at site: Site) -> ReferenceResolution {
+        let path = reference.qualifier?.components(separatedBy: "::") ?? []
+        let current = graph.module(at: site.scope, in: site.file.filePath)
+        let modules = path.isEmpty ? [current].compactMap { $0 } : entities(at: path, .type, from: site, depth: 0).compactMap(\.module)
+        let globs = current.map { externalGlobs(in: $0, forMacros: reference.kind == .macroUse) } ?? []
         guard globs.isEmpty else {
             return .unresolved(
                 "No declaration for '\(reference.name)' was found. It may come from \(globs.map { "'\($0)::*'" }.joined(separator: " or "))."
             )
         }
-        let mayBeGenerated = hasUnreadMacros(before: reference, at: site)
-        return .unresolved(
-            "No declaration for '\(reference.name)' was found where this Rust code can see it."
-                + (mayBeGenerated ? " A macro in that module may generate it." : "")
-        )
-    }
-
-    /// Whether the module that should declare a name calls macros whose items are not known.
-    private func hasUnreadMacros(before reference: SymbolReference, at site: Site) -> Bool {
-        let path = reference.qualifier?.components(separatedBy: "::") ?? []
-        let modules = path.isEmpty ? graph.module(at: site.scope, in: site.file.filePath).map { [$0] } ?? []
-            : entities(at: path, .type, from: site, depth: 0).compactMap { if case .module(let index) = $0 { index } else { nil } }
-        return modules.contains { module in
+        let callsMacros = modules.contains { module in
             graph.modules[module].places.contains { place in
                 table.files[place.file]?.rust?.itemMacros.contains { $0.scope == place.scope && $0.hasArguments } == true
             }
         }
+        return .unresolved(
+            "No declaration for '\(reference.name)' was found where this Rust code can see it."
+                + (callsMacros ? " A macro in that module may generate it." : "")
+        )
     }
 
     func target(_ entity: Entity) -> NavigationTarget? {
@@ -123,6 +130,8 @@ struct RustResolver: SymbolResolver {
                 subtitle: "\(kind) · \(file):\(binding.range.line)", filePath: file, offset: binding.range.offset,
                 line: binding.range.line, symbolKind: .variable, destinationKind: .source(at: file)
             )
+        case .generated(let target):
+            return target
         case .primitive, .external:
             return nil
         }
@@ -216,6 +225,10 @@ struct RustResolver: SymbolResolver {
 }
 
 extension RustResolver.Entity {
+    var module: Int? {
+        if case .module(let index) = self { index } else { nil }
+    }
+
     var declaration: SymbolDeclaration? {
         if case .declaration(let declaration) = self { declaration } else { nil }
     }

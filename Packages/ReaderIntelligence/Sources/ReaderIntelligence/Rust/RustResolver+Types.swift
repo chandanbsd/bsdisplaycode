@@ -433,7 +433,7 @@ extension RustResolver {
         block(around: declaration) == nil && declaration.range.offset > owner.range.offset
     }
 
-    private func block(around declaration: SymbolDeclaration) -> RustFileFacts.Implementation? {
+    func block(around declaration: SymbolDeclaration) -> RustFileFacts.Implementation? {
         (table.files[declaration.filePath]?.rust?.implementations ?? [])
             .filter { $0.contains(declaration.range.offset) }.max { $0.start < $1.start }
     }

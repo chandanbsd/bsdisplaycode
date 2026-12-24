@@ -260,9 +260,8 @@ struct RustResolverTests {
         #expect(await fixture.follow("go", in: "ser::go", "src/lib.rs") == "src/ser.rs:1")
         #expect(await fixture.follow("id", in: "o.id", "src/lib.rs") == "src/ser.rs:2")
         #expect(await fixture.follow("f", in: "f();", "src/root.rs") == "src/lib.rs:5")
-        let get = try #require(await fixture.index.resolveReference(at: fixture.offset(of: "get", in: "get();", "src/lib.rs"), in: "src/lib.rs"))
-        guard case .unresolved(let reason) = get.outcome else { Issue.record("\(get)"); return }
-        #expect(reason.contains("macro"))
+        // What a macro makes from its arguments is never certain.
+        #expect(await fixture.follow("get", in: "get();", "src/lib.rs") == "candidates src/lib.rs:4")
     }
 
     @Test("Imports that name each other end")

@@ -8,6 +8,7 @@ enum StorageDirectory: String {
     case javaSources = "JavaSources"
     case pythonSources = "PythonSources"
     case swiftSources = "SwiftStdlib"
+    case rustSources = "RustSources"
     case frameworkRules = "FrameworkRules"
     // In Caches: iPadOS may delete an index to free space, and it is rebuilt without a network.
     case indexes = "Indexes"

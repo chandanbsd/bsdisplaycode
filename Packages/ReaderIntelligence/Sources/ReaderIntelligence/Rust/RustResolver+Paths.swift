@@ -83,7 +83,14 @@ extension RustResolver {
         }
         if let path = RustStandardNames.prelude[name] { return [.external(path)] }
         if RustStandardNames.primitives.contains(name) { return [.primitive(name)] }
-        return globMember(named: name, namespace, in: module)
+        return unlisted(name, namespace, in: module)
+    }
+
+    /// A name that is not written as a declaration or import: one that a glob from outside brings in, or that a macro
+    /// probably makes.
+    private func unlisted(_ name: String, _ namespace: Namespace, in module: Int) -> [Entity] {
+        let imported = globMember(named: name, namespace, in: module)
+        return imported.isEmpty ? generated(named: name, in: module).map(Entity.generated) : imported
     }
 
     /// A name that only one glob from outside the workspace can bring in must come from it.
@@ -128,8 +135,12 @@ extension RustResolver {
         return found.unique
             .filter { entity in
                 // A name that only the module itself can use is not there for others.
-                guard module != origin, case .declaration(let declaration) = entity else { return true }
-                return declaration.modifiers.contains("pub") || graph.isAncestor(module, of: origin) || declaration.kind == .macro
+                if module == origin || graph.isAncestor(module, of: origin) { return true }
+                switch entity {
+                case .declaration(let declaration): return declaration.modifiers.contains("pub") || declaration.kind == .macro
+                case .module(let index): return graph.modules[index].isPublic || graph.modules[index].parent != module
+                default: return true
+                }
             }
     }
 
@@ -148,7 +159,8 @@ extension RustResolver {
                 && (declaration.kind != .module || !isModule) && namespace.includes(declaration.kind)
         }.map(Entity.declaration)
         let uses = (file.rust ?? RustFileFacts()).uses.filter { $0.scope == scope }
-        if found.isEmpty {
+        // `mod spawn; pub use spawn::spawn;` gives one name to a module and a function.
+        if found.allSatisfy({ $0.module != nil }), found.isEmpty || namespace == .any {
             for use in uses where use.name == name {
                 found += imported(use, namespace, in: file, module: module, depth: depth + 1)
             }
@@ -271,6 +283,22 @@ extension RustResolver {
         graph.location(of: use.scope, in: place.file)?.scope == place.scope
     }
 
+    /// Where a macro call in a module is given a name, for a name that the module does not declare itself.
+    func generated(named name: String, in module: Int) -> [NavigationTarget] {
+        graph.modules[module].places.flatMap { place in
+            (table.files[place.file]?.rust?.itemMacros ?? []).filter { $0.scope == place.scope }.flatMap { call in
+                call.arguments.filter { $0.name == name }.prefix(1).map { argument in
+                    NavigationTarget(
+                        id: "macro:\(place.file):\(argument.range.offset)", title: name,
+                        subtitle: "\(call.name)! · \(place.file):\(argument.range.line)", filePath: place.file,
+                        offset: argument.range.offset, line: argument.range.line, symbolKind: .macro,
+                        destinationKind: .source(at: place.file)
+                    )
+                }
+            }
+        }
+    }
+
     /// `macro_rules!` macros are visible by their order in the source, across the files of a crate.
     private func macros(named name: String, in crate: Int) -> [Entity] {
         table.declarations[name].filter { declaration in
@@ -294,7 +322,7 @@ extension RustResolver {
                 let isRoot = graph.modules[module].parent == nil && (namespace == .macro || namespace == .any)
                 let macros = found.isEmpty && isRoot ? macros(named: name, in: graph.modules[module].crate) : []
                 let all = found + macros
-                return all.isEmpty ? globMember(named: name, namespace, in: module) : all
+                return all.isEmpty ? unlisted(name, namespace, in: module) : all
             case .declaration(let declaration):
                 return associated(name, with: declaration, namespace, depth: depth + 1)
             case .local(let binding, let file):
@@ -306,6 +334,8 @@ extension RustResolver {
                 return [.external("std::primitive::\(type)::\(name)")]
             case .external(let path):
                 return [.external("\(path)::\(name)")]
+            case .generated:
+                return []
             }
         }.unique
     }

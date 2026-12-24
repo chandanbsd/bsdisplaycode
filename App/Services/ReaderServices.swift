@@ -15,11 +15,12 @@ final class ReaderServices {
         libraries = LibrarySources(
             java: JavaSourceStore(directory: StorageDirectory.javaSources.url, transport: transport),
             python: PythonSourceStore(directory: StorageDirectory.pythonSources.url, transport: transport),
-            swift: SwiftSourceStore(directory: StorageDirectory.swiftSources.url, transport: transport)
+            swift: SwiftSourceStore(directory: StorageDirectory.swiftSources.url, transport: transport),
+            rust: RustSourceStore(directory: StorageDirectory.rustSources.url, transport: transport)
         )
         // A folder that cannot be made now is reported by the download or save that needs it.
         for directory in [
-            StorageDirectory.javaSources, .pythonSources, .swiftSources, .frameworkRules, .indexes,
+            StorageDirectory.javaSources, .pythonSources, .swiftSources, .rustSources, .frameworkRules, .indexes,
         ] { _ = try? directory.create() }
         // Builds up to 10 kept indexes here, where nothing would ever delete them.
         try? FileManager.default.removeItem(at: .applicationSupportDirectory.appending(path: "Indexes"))

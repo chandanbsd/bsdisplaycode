@@ -2,6 +2,9 @@ import Foundation
 
 // Modules, types, functions and the other things an item can be.
 extension RustIndexer {
+    /// How many names of an item macro are kept. Longer ones hold code, whose items are declared by themselves.
+    private static let maxMacroArguments = 64
+
     mutating func readItems(_ range: Range<Int>) {
         guard !stack.isLow else { return }
         var index = range.lowerBound
@@ -75,7 +78,10 @@ extension RustIndexer {
         let body = bang + 2..<max(close, bang + 2)
         if scope.kind == .module {
             facts.itemMacros.append(RustFileFacts.ItemMacro(
-                name: SymbolTable.baseName(of: macro.text), scope: scope.name, hasArguments: !body.isEmpty
+                name: SymbolTable.baseName(of: macro.text), scope: scope.name, hasArguments: !body.isEmpty,
+                arguments: body.filter(list.isIdentifier).prefix(Self.maxMacroArguments).map {
+                    RustFileFacts.ItemMacro.Argument(name: list.text($0), range: list[$0].range)
+                }
             ))
         }
         if scope.kind == .function {
@@ -137,7 +143,7 @@ extension RustIndexer {
             if indexer.list.isAt(close + 1, "->") {
                 indexer.facts.types[declaration.range.offset] = indexer.readType(close + 2..<max(resultEnd, close + 2))
             }
-            if body < end { indexer.readBlock(body + 1..<end) }
+            if body < end, indexer.readsBodies { indexer.readBlock(body + 1..<end) }
         }
         return end + 1
     }
@@ -316,7 +322,7 @@ extension RustIndexer {
         let isInline = list.isAt(name + 1, "{")
         for path in [prefix.modulePath] + prefix.conditionalModulePaths {
             facts.modules.append(RustFileFacts.Module(
-                name: list.text(name), scope: scope.name, isInline: isInline, path: path
+                name: list.text(name), scope: scope.name, isInline: isInline, isPublic: prefix.isPublic, path: path
             ))
         }
         let declaration = declare(name, as: .module, prefix, signature: keyword..<name + 1)

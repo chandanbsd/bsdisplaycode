@@ -457,6 +457,8 @@ extension RustIndexer {
                 if list.isAt(index, "<"), let close = closeAngle(of: index, limit: range.upperBound) { index = close + 1 }
             } else if list.isAt(index, "("), let name = segments.last {
                 let close = list.close(of: index, limit: range.upperBound)
+                // `nest("/api", orders::routes())` passes what a function makes, which is known by the function.
+                if close == index + 1, close + 1 == range.upperBound, wrappers.isEmpty { break }
                 wrappers.append(list.text(name))
                 if let argument = list.splitAtCommas(index + 1..<max(close, index + 1)).first {
                     found += names(in: argument, at: position, wrappers: wrappers).filter { $0.wrappers == wrappers }

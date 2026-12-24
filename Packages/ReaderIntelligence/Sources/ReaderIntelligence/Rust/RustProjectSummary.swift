@@ -31,6 +31,33 @@ public struct RustProjectSummary: Sendable {
 
     public var isEmpty: Bool { packages.isEmpty && lockFiles.isEmpty && toolchains.isEmpty && entryPoints.isEmpty }
 
+    /// The package whose folder holds a file.
+    func package(forFile path: String) -> CargoPackage? {
+        WorkspacePath.ancestors(of: path).lazy.compactMap { folder in packages.first { $0.directory == folder } }.first
+    }
+
+    /// The lock file of the workspace that a file belongs to.
+    func lockFile(forFile path: String) -> CargoLockFile? {
+        WorkspacePath.ancestors(of: path).lazy.compactMap { folder in lockFiles.first { $0.directory == folder } }.first
+    }
+
+    /// What the nearest `rust-toolchain` file asks for.
+    public func toolchain(forFile path: String) -> String? {
+        WorkspacePath.ancestors(of: path).lazy.compactMap { folder in
+            toolchains.first { ($0.key as NSString).deletingLastPathComponent == folder }?.value
+        }.first
+    }
+
+    /// The version of a dependency that the project uses, if its lock file or manifest fixes one.
+    public func version(of dependency: CargoDependency, in package: CargoPackage) -> String? {
+        guard let lock = lockFile(forFile: package.id) else { return dependency.exactVersion }
+        let versions = lock.crates.filter { $0.name == dependency.package }
+        if versions.count == 1 { return versions[0].version }
+        let entry = lock.crates.first { $0.source == .local && $0.name == package.name }
+        return entry?.dependencies.map { $0.split(separator: " ") }
+            .first { $0.count > 1 && $0[0] == dependency.package }.map { String($0[1]) }
+    }
+
     /// Finds each package's targets, and the functions where its programs start, once the sources are indexed.
     mutating func readTargets(from files: [FileIndexSnapshot]) {
         let sources = Dictionary(uniqueKeysWithValues: files.filter { $0.language == .rust }.map { ($0.filePath, $0) })
