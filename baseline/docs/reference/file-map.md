@@ -14,7 +14,7 @@ covers: what each folder of the repository holds and which document explains it
 | `App/Views/` | The screen, toolbar, dialogs, status bar and themes. | [Architecture](../architecture/README.md#the-app), [theme course](../course/05-choose-a-reader-theme.md) |
 | `App/Views/Reading/` | Panes with code, Markdown and resource previews. | [Split View course](../course/06-read-in-split-view.md), [Markdown course](../course/04-read-markdown.md) |
 | `App/Views/Sheets/` | Clone, branches, outline, symbols, candidates, documentation and rules. | [Swift course](../course/09-navigate-swift-and-apple-code.md) |
-| `App/Views/Sidebar/` | Library, files, and Apple, Java and Python project sections. | [Java course](../course/11-navigate-a-java-project.md), [Python course](../course/12-navigate-a-python-project.md) |
+| `App/Views/Sidebar/` | Library, files, and Apple, Java, Python, Rust and Go project sections. | [Java course](../course/11-navigate-a-java-project.md), [Python course](../course/12-navigate-a-python-project.md), [Rust course](../course/13-navigate-a-rust-project.md), [Go course](../course/14-navigate-a-go-project.md) |
 | `assets/`, `assets/logo/` | Icon for the root README, and the source of the app icon. | [Design system](../../design-system/README.md) |
 | `baseline/` | Baseline configuration and `check.py`. | [Baseline instructions](../../baseline.md) |
 | `baseline/adr/` | Architecture decisions. | [Architecture](../architecture/README.md#what-the-system-is) |
@@ -32,16 +32,18 @@ covers: what each folder of the repository holds and which document explains it
 | `Packages/ReaderIntelligence/` | Swift package for every language except C#. | [Architecture](../architecture/README.md#the-language-package) |
 | `…/Sources/ReaderIntelligence/Apple/` | Apple project and resource parsers, and rule packs. | [Resources course](../course/10-preview-apple-resources-and-rules.md) |
 | `…/Sources/ReaderIntelligence/CFamily/` | C, C++, Objective-C and Metal. | [Swift course](../course/09-navigate-swift-and-apple-code.md) |
-| `…/Sources/ReaderIntelligence/Frameworks/` | Rule schema, engine, validator and store. | [Resources course](../course/10-preview-apple-resources-and-rules.md) |
+| `…/Sources/ReaderIntelligence/Frameworks/` | Rule schema, engine, validator and store, and the navigator that follows relations in Python, Rust and Go. | [Resources course](../course/10-preview-apple-resources-and-rules.md), [Rust course](../course/13-navigate-a-rust-project.md) |
+| `…/Sources/ReaderIntelligence/Go/` | Go lexing, indexing, packages, resolving, module files, rule packs and sources. | [Go course](../course/14-navigate-a-go-project.md) |
 | `…/Sources/ReaderIntelligence/Highlighting/` | Syntax roles, spans and highlighters for configuration formats. | [Theme course](../course/05-choose-a-reader-theme.md) |
 | `…/Sources/ReaderIntelligence/Index/` | Index, symbol table, resolver protocol and saved index. | [Swift course](../course/09-navigate-swift-and-apple-code.md) |
 | `…/Sources/ReaderIntelligence/Java/` | Java indexing, resolving, builds, annotations and sources. | [Java course](../course/11-navigate-a-java-project.md) |
 | `…/Sources/ReaderIntelligence/Languages/` | Formats, the registry and the provider protocol. | [Architecture](../architecture/README.md#the-language-package) |
-| `…/Sources/ReaderIntelligence/Libraries/` | HTTPS transport, archives and library locations. | [Architecture](../architecture/README.md#failure-model) |
+| `…/Sources/ReaderIntelligence/Libraries/` | HTTPS transport, archives, the store for unpacked libraries, license names and library locations. | [Architecture](../architecture/README.md#failure-model), [Rust course](../course/13-navigate-a-rust-project.md) |
 | `…/Sources/ReaderIntelligence/Python/` | Python indexing, resolving, projects, frameworks and sources. | [Python course](../course/12-navigate-a-python-project.md) |
-| `…/Sources/ReaderIntelligence/Support/` | Source cursor, patterns, TOML and hashes. | [Swift course](../course/09-navigate-swift-and-apple-code.md) |
+| `…/Sources/ReaderIntelligence/Rust/` | Rust lexing, indexing, modules, resolving, Cargo files, rule packs and sources. | [Rust course](../course/13-navigate-a-rust-project.md) |
+| `…/Sources/ReaderIntelligence/Support/` | Source cursor, tokens with paired brackets, stack check, patterns, TOML, paths and hashes. | [Swift course](../course/09-navigate-swift-and-apple-code.md), [Rust course](../course/13-navigate-a-rust-project.md) |
 | `…/Sources/ReaderIntelligence/Swift/` | Swift lexing, indexing, upstream source and Apple documentation. | [Swift course](../course/09-navigate-swift-and-apple-code.md) |
-| `…/Sources/ReaderIntelligence/Symbols/` | Declarations, references, outlines and navigation results. | [Architecture](../architecture/README.md#interfaces-and-contracts) |
+| `…/Sources/ReaderIntelligence/Symbols/` | Declarations, references, call sites, outlines and navigation results. | [Architecture](../architecture/README.md#interfaces-and-contracts) |
 | `…/Sources/ReaderIntelligence/Workspace/` | File listing, index building and questions about a workspace. | [Folder course](../course/01-open-a-files-folder.md), [architecture](../architecture/README.md#index-a-workspace) |
 | `…/Tests/ReaderIntelligenceTests/` | Tests, in the same folders as the sources. | [Architecture](../architecture/README.md#quality) |
 | `Scripts/` | Native build phase, license check and its tests. | [Deployment](../deploy/README.md#pipeline) |
