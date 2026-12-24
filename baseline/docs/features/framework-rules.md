@@ -24,7 +24,7 @@ flowchart LR
 
 1. Tap the call's name in Swift, such as `Image` in `Image("Logo")`, or the string itself in Java, Python, Rust and Go.
 2. Look at **Frameworks** in the sidebar to see which packs apply to the open project.
-3. Tap **Rules** to see every pack with its number of rules. Built in are SwiftUI, UIKit, AppKit, Foundation, Core Data & SwiftData, Django, Flask, FastAPI, SQLAlchemy, Axum, Actix Web, Rocket, Tokio, Serde, Go net/http and templates, Gin, Echo and GORM. Tokio's pack shows **0 rules**, because it only says which types Tokio's functions return.
+3. Tap **Rules** to see every pack with its number of `rules`, `relations` and `results`. Built in are SwiftUI, UIKit, AppKit, Foundation, Core Data & SwiftData, Django, Flask, FastAPI, SQLAlchemy, Axum, Actix Web, Rocket, Tokio, Serde, Go net/http and templates, Gin, Echo and GORM.
 4. Tap **Import Rule Pack (JSON)** and pick a file. It is checked, saved on the iPad and used at once.
 5. Swipe left on an imported pack and tap **Remove**.
 
@@ -49,7 +49,7 @@ This pack makes `render("home")` in Java open `templates/home.html`:
 }
 ```
 
-In Python, Rust and Go, a pack needs `relations`, and for Rust and Go schema version 3. This one opens `pages/home.html` for `acme::site().open("home")` in Rust. The `results` say that `acme::site` returns an `acme::Page`:
+In Python, Rust and Go, a pack needs `relations`, and for Rust and Go schema version 3. The transforms `snakeCase` and `plural` need version 3 in every pack. This one opens `pages/home.html` for `acme::site().open("home")` in Rust. The `results` say that `acme::site` returns an `acme::Page`:
 
 ```json
 {
