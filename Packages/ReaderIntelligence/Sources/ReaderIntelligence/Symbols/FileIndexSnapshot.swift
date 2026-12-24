@@ -12,6 +12,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
     public let frameworkCalls: [FrameworkCallSite]
     /// Python-only facts. `nil` for every other language and for indexes saved before Python support.
     public let python: PythonFileFacts?
+    public let rust: RustFileFacts?
 
     public init(
         filePath: String,
@@ -22,7 +23,8 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         imports: [String] = [],
         frameworkCalls: [FrameworkCallSite] = [],
         java: JavaFileFacts? = nil,
-        python: PythonFileFacts? = nil
+        python: PythonFileFacts? = nil,
+        rust: RustFileFacts? = nil
     ) {
         self.filePath = filePath
         self.language = language
@@ -33,10 +35,11 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.java = java
         self.frameworkCalls = frameworkCalls
         self.python = python
+        self.rust = rust
     }
 
     private enum CodingKeys: String, CodingKey {
-        case filePath, language, contentHash, declarations, references, imports, java, frameworkCalls, python
+        case filePath, language, contentHash, declarations, references, imports, java, frameworkCalls, python, rust
     }
 
     /// A reference without the file path it shares with its snapshot, written as one array
@@ -88,6 +91,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         try c.encodeIfPresent(java, forKey: .java)
         try c.encode(frameworkCalls, forKey: .frameworkCalls)
         try c.encodeIfPresent(python, forKey: .python)
+        try c.encodeIfPresent(rust, forKey: .rust)
     }
 
     public init(from decoder: Decoder) throws {
@@ -115,5 +119,6 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.java = try c.decodeIfPresent(JavaFileFacts.self, forKey: .java)
         self.frameworkCalls = try c.decode([FrameworkCallSite].self, forKey: .frameworkCalls)
         self.python = try c.decodeIfPresent(PythonFileFacts.self, forKey: .python)
+        self.rust = try c.decodeIfPresent(RustFileFacts.self, forKey: .rust)
     }
 }

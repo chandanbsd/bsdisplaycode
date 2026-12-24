@@ -11,6 +11,10 @@ public actor WorkspaceIndex {
     private(set) var table = SymbolTable()
     private var javaVisibility = JavaVisibility()
     private var pythonScope = PythonImportScope.workspace(roots: ["", "src", "lib"])
+    private var cargoPackages: [CargoPackage] = []
+    /// Built when it is first asked for, and again after the files or packages changed.
+    private var rustModules: RustModuleGraph?
+    private var frameworkResults = FrameworkResults.none
 
     public init(capacity: Int = 5_000) {
         self.capacity = max(1, capacity)
@@ -27,17 +31,19 @@ public actor WorkspaceIndex {
     public func insert(_ file: FileIndexSnapshot) -> Bool {
         guard table.files[file.filePath] != nil || table.files.count < capacity else { return false }
         table.insert(file)
+        rustModules = nil
         return true
     }
 
     public func remove(path: String) {
         table.remove(path: path)
+        rustModules = nil
     }
 
     /// Forgets every file that is not in `paths`, and returns whether there were any.
     public func keepOnly(_ paths: Set<String>) -> Bool {
         let stale = table.files.keys.filter { !paths.contains($0) }
-        for path in stale { table.remove(path: path) }
+        for path in stale { remove(path: path) }
         return !stale.isEmpty
     }
 
@@ -47,6 +53,16 @@ public actor WorkspaceIndex {
 
     func setPythonScope(_ scope: PythonImportScope) {
         pythonScope = scope
+    }
+
+    func setCargoPackages(_ packages: [CargoPackage]) {
+        cargoPackages = packages
+        rustModules = nil
+    }
+
+    /// Tells the resolvers what the functions of frameworks return.
+    func setFrameworkResults(_ results: FrameworkResults) {
+        frameworkResults = results
     }
 
     // MARK: - Symbols
@@ -95,14 +111,21 @@ public actor WorkspaceIndex {
         switch language {
         case .java: JavaResolver(table: table, visibility: javaVisibility)
         case .python: pythonResolver
+        case .rust: rustResolver
         default: NameResolver(table: table)
         }
     }
 
     var pythonResolver: PythonResolver { PythonResolver(table: table, scope: pythonScope) }
 
+    var rustResolver: RustResolver {
+        let modules = rustModules ?? RustModuleGraph(packages: cargoPackages, table: table)
+        rustModules = modules
+        return RustResolver(table: table, graph: modules, results: frameworkResults)
+    }
+
     /// The resolvers of the languages that framework relations can read.
-    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver] }
+    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver] }
 
     // MARK: - Saving
 
@@ -119,6 +142,7 @@ public actor WorkspaceIndex {
         guard let saved = PersistedWorkspaceIndex.read(from: url, workspaceKey: workspaceKey, revision: revision)
         else { return false }
         table = SymbolTable()
+        rustModules = nil
         for file in saved.files.prefix(capacity) { table.insert(file) }
         return true
     }

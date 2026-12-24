@@ -189,7 +189,7 @@ public struct PythonProjectSummary: Hashable, Codable, Sendable {
     /// The Python version the project states for a file, from `.python-version` or `requires-python`.
     /// `nil` when the project states none, so callers never have to guess.
     public func statedPythonVersion(forFile path: String) -> String? {
-        for directory in Self.ancestors(of: path) {
+        for directory in WorkspacePath.ancestors(of: path) {
             if let version = pythonVersionFiles[directory.isEmpty ? ".python-version" : "\(directory)/.python-version"] {
                 return version
             }
@@ -205,7 +205,7 @@ public struct PythonProjectSummary: Hashable, Codable, Sendable {
     /// reported and never resolved by choosing one.
     public func pin(for distribution: String, forFile path: String) -> PythonPin {
         let name = PythonPackageName.normalize(distribution)
-        let ancestors = Self.ancestors(of: path)
+        let ancestors = WorkspacePath.ancestors(of: path)
 
         for directory in ancestors {
             let inDirectory = { (file: String) in (file as NSString).deletingLastPathComponent == directory }
@@ -263,16 +263,5 @@ public struct PythonProjectSummary: Hashable, Codable, Sendable {
             if workspacePaths.contains(where: { $0.hasPrefix(src + "/") && $0.hasSuffix(".py") }) { add(src) }
         }
         return roots
-    }
-
-    static func ancestors(of path: String) -> [String] {
-        var directory = (path as NSString).deletingLastPathComponent
-        var result: [String] = []
-        while true {
-            result.append(directory)
-            if directory.isEmpty { break }
-            directory = (directory as NSString).deletingLastPathComponent
-        }
-        return result
     }
 }

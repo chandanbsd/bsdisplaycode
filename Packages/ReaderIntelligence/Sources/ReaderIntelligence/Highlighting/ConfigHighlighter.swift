@@ -7,7 +7,7 @@ enum ConfigHighlighter {
         case .xcconfig: LineHighlighter.xcconfig(source)
         case .ini: LineHighlighter.ini(source)
         case .text: LineHighlighter.requirements(source)
-        case .toml, .lockfile: TOMLHighlighter.highlight(source)
+        case .toml, .lockfile, .rustToolchain: TOMLHighlighter.highlight(source)
         case .json, .assetCatalog, .stringCatalog: PatternHighlighter.json.highlight(source)
         case .xml, .maven, .plist, .stringsDict, .entitlements, .privacyManifest, .xcodeScheme, .xcodeWorkspace,
              .storyboard, .xib, .coreDataModel:

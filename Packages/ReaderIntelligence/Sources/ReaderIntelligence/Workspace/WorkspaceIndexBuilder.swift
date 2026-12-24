@@ -36,6 +36,7 @@ struct WorkspaceIndexBuilder: Sendable {
         await index.load(from: cacheURL, workspaceKey: identity.key, revision: revision)
         await index.setJavaVisibility(JavaVisibility(overview.java.projects, libraries: library.folders))
         await index.setPythonScope(.workspace(roots: overview.python.importRoots(workspacePaths: contents.paths)))
+        await index.setCargoPackages(overview.rust.packages)
 
         // Library files come last, so a full index leaves them out before the reader's own files.
         let files = (contents.paths + library.files.keys.sorted()).filter { Self.provider(for: $0) != nil }
@@ -49,6 +50,7 @@ struct WorkspaceIndexBuilder: Sendable {
         let snapshots = await Array(index.table.files.values)
         let imports = snapshots.reduce(into: Set<String>()) { $0.formUnion($1.imports) }
         readJavaSources(snapshots, imports: imports, into: &overview.java)
+        overview.rust.readTargets(from: snapshots)
         return Task.isCancelled ? nil : Result(index: index, overview: overview, imports: imports)
     }
 
@@ -61,16 +63,20 @@ struct WorkspaceIndexBuilder: Sendable {
 
     private func readManifests(into overview: inout ProjectOverview) {
         var javaManifests: [String: String] = [:]
+        var rustManifests: [String: String] = [:]
         for path in contents.paths {
             guard let language = LanguageRegistry.builtIn.descriptor(forPath: path)?.id else { continue }
             let isJavaManifest = language == .maven || language == .gradle
-            guard isJavaManifest || AppleProjectSummary.reads(language, at: path) || PythonProjectSummary.reads(language, at: path),
-                  let text = try? contents.text(at: path) else { continue }
+            let isRustManifest = RustProjectSummary.reads(path)
+            guard isJavaManifest || isRustManifest || AppleProjectSummary.reads(language, at: path)
+                || PythonProjectSummary.reads(language, at: path), let text = try? contents.text(at: path) else { continue }
             if isJavaManifest { javaManifests[path] = text }
+            if isRustManifest { rustManifests[path] = text }
             overview.apple.read(text, at: path, as: language)
             overview.python.read(text, at: path, as: language)
         }
         overview.java.projects = JavaProject.parse(javaManifests)
+        overview.rust = RustProjectSummary(manifests: rustManifests)
     }
 
     /// The saved source archives of the releases these projects declare: each one's folder, and each file's release.
