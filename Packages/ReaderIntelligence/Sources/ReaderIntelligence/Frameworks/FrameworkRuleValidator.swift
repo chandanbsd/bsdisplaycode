@@ -55,8 +55,7 @@ enum FrameworkRuleValidator {
             issues.append("A rule pack may define at most \(maxResults) results.")
         }
         for result in pack.results {
-            let names = result.callees.map { $0.hasSuffix("*") ? String($0.dropLast()) + "any" : $0 } + [result.type]
-            if result.callees.isEmpty || !names.allSatisfy({ isQualifiedName($0, in: result.language) }) {
+            if result.callees.isEmpty || !(result.callees + [result.type]).allSatisfy({ isQualifiedName($0, in: result.language) }) {
                 issues.append("Result '\(result.type)' must name a type and at least one function.")
             }
         }

@@ -28,7 +28,7 @@ struct FrameworkSchemaTests {
         #expect(issues(relation(#","language": "go""#, callee: "github.com/gin-gonic/gin.RouterGroup.GET")).isEmpty)
         #expect(issues(relation(#","language": "go""#, kind: "field", callee: "tag:gorm")).isEmpty)
         #expect(issues(relation(#","language": "rust","handlerArgument": {"index": -1},"handlerWrappers": ["get"]"#, callee: "a::b")).isEmpty)
-        #expect(issues(relation("") + #", "results": [{"language": "rust", "callees": ["axum::Router::*"], "type": "axum::Router"}]"#).isEmpty)
+        #expect(issues(relation("") + #", "results": [{"language": "rust", "callees": ["axum::Router::new"], "type": "axum::Router"}]"#).isEmpty)
     }
 
     @Test("Packs for an earlier version cannot use what version 3 added")
@@ -51,19 +51,18 @@ struct FrameworkSchemaTests {
         #expect(issues(relation(#","language": "java""#)).contains("cannot read"))
         #expect(issues(relation(#","handlerWrappers": ["get()"]"#)).contains("must be a name"))
         #expect(issues(relation("") + #", "results": [{"language": "rust", "callees": [], "type": "a::B"}]"#).contains("Result"))
+        #expect(issues(relation("") + #", "results": [{"language": "rust", "callees": ["a::B::*"], "type": "a::B"}]"#).contains("Result"))
     }
 
-    @Test("A rule for one function outranks the rule for everything in its type")
+    @Test("Results are known for the listed functions of a language only")
     func results() {
         let results = FrameworkResults([
-            FrameworkResultRule(language: .rust, callees: ["axum::Router::*"], type: "axum::Router"),
-            FrameworkResultRule(language: .rust, callees: ["axum::Router::into_make_service"], type: "axum::Service"),
-            FrameworkResultRule(language: .go, callees: ["gorm.io/gorm.DB.*"], type: "gorm.io/gorm.DB"),
+            FrameworkResultRule(language: .rust, callees: ["axum::Router::new"], type: "axum::Router"),
+            FrameworkResultRule(language: .go, callees: ["gorm.io/gorm.DB.Where"], type: "gorm.io/gorm.DB"),
         ])
         #expect(results.type(returnedBy: "axum::Router::new", in: .rust) == "axum::Router")
-        #expect(results.type(returnedBy: "axum::Router::into_make_service", in: .rust) == "axum::Service")
+        #expect(results.type(returnedBy: "axum::Router::into_make_service", in: .rust) == nil)
         #expect(results.type(returnedBy: "gorm.io/gorm.DB.Where", in: .go) == "gorm.io/gorm.DB")
-        #expect(results.type(returnedBy: "gorm.io/gorm.Open", in: .go) == nil)
         #expect(results.type(returnedBy: "axum::Router::new", in: .go) == nil)
     }
 

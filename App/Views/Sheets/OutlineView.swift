@@ -50,7 +50,7 @@ private struct OutlineRow: View {
 
     private var label: some View {
         HStack {
-            Button(node.declaration.name, systemImage: node.declaration.kind.systemImageName) {
+            Button(node.declaration.listTitle, systemImage: node.declaration.kind.systemImageName) {
                 open(NavigationTarget(declaration: node.declaration))
             }
             .buttonStyle(.plain)

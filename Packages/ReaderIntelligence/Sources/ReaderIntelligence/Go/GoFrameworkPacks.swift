@@ -110,6 +110,14 @@ enum GoFrameworkPacks {
 
     private static let gormPaths = ["gorm.io/gorm", "github.com/jinzhu/gorm"]
     private static let gormTag = ["tag:gorm"]
+    /// The methods of a query that return the query.
+    private static let gormQueries = [
+        "Assign", "Attrs", "Begin", "Clauses", "Commit", "Count", "Create", "CreateInBatches", "Debug", "Delete", "Distinct",
+        "Exec", "Find", "FindInBatches", "First", "FirstOrCreate", "FirstOrInit", "Group", "Having", "InnerJoins", "InstanceSet",
+        "Joins", "Last", "Limit", "MapColumns", "Model", "Not", "Offset", "Omit", "Or", "Order", "Pluck", "Preload", "Raw",
+        "Rollback", "RollbackTo", "Save", "SavePoint", "Scan", "Scopes", "Select", "Session", "Set", "Table", "Take", "Unscoped",
+        "Update", "UpdateColumn", "UpdateColumns", "Updates", "Where", "WithContext",
+    ]
 
     static let gorm = FrameworkRulePack(
         id: "go.gorm", displayName: "GORM", license: "Apache-2.0", detection: FrameworkDetection(importNames: gormPaths),
@@ -133,7 +141,8 @@ enum GoFrameworkPacks {
                 argument: FrameworkArgumentSelector(label: label)
             )
         },
-        // A query's methods return the query.
-        results: gormPaths.map { FrameworkResultRule(language: .go, callees: ["\($0).Open", "\($0).DB.*"], type: "\($0).DB") }
+        results: gormPaths.map { path in
+            FrameworkResultRule(language: .go, callees: ["\(path).Open"] + gormQueries.map { "\(path).DB.\($0)" }, type: "\(path).DB")
+        }
     )
 }

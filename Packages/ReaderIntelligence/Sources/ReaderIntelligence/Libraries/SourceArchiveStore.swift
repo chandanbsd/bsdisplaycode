@@ -96,8 +96,10 @@ struct SourceDownloader: Sendable {
         } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
             throw LibraryUnavailable(reason: "\(name) is larger than this reader accepts.")
         } catch {
+            // Some of the system's messages end with a period, and others do not.
+            let cause = error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
             throw LibraryUnavailable(
-                reason: "\(name) is not downloaded yet and could not be fetched: \(error.localizedDescription) "
+                reason: "\(name) is not downloaded yet and could not be fetched: \(cause). "
                     + "Connect once to download it. It stays readable offline afterwards."
             )
         }

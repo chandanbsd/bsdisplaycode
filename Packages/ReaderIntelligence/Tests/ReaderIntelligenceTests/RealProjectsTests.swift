@@ -24,6 +24,14 @@ struct RealProjectsTests {
         func size(of path: String) -> Int? { directory.size(of: path) }
     }
 
+    /// Seconds of work on every core, which other programs on the same computer do not change much.
+    private var processorTime: Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
     private var peakMemory: Int {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
@@ -132,9 +140,10 @@ struct RealProjectsTests {
 
     @Test("Real projects are indexed within bounds, and most of their names lead somewhere", arguments: RealProjectsTests.projects)
     func project(name: String) async throws {
-        let started = Date()
+        let started = (time: Date(), work: processorTime)
         let (index, _) = try await load(name)
-        let seconds = Date().timeIntervalSince(started)
+        let seconds = Date().timeIntervalSince(started.time)
+        let work = processorTime - started.work
 
         for language in [LanguageID.rust, .go] {
             let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
@@ -167,7 +176,7 @@ struct RealProjectsTests {
             let p95 = durations[Int(Double(durations.count - 1) * 0.95)] * 1000
             let summary = counts.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
             print("REAL \(name) \(language): \(files.count) files, \(files.reduce(0) { $0 + $1.declarations.count }) declarations, "
-                + "indexed in \(String(format: "%.2f", seconds)) s, peak \(peakMemory) MB; \(summary); "
+                + "indexed in \(String(format: "%.2f", seconds)) s (\(String(format: "%.2f", work)) s of work), peak \(peakMemory) MB; \(summary); "
                 + "p95 \(String(format: "%.1f", p95)) ms, slowest \(String(format: "%.0f", slowest.seconds * 1000)) ms (\(slowest.name))")
             if ProcessInfo.processInfo.environment["REAL_MISSING"] != nil {
                 for line in missing.keys.shuffled().prefix(60) { print("REAL   missing \(line)") }

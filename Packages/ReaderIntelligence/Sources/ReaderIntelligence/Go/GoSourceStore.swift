@@ -222,7 +222,7 @@ public actor GoSourceStore {
         let name = "\(release.path) \(release.version)"
         let record = try await downloader.data(
             from: "https://sum.golang.org/lookup/\(escaped(release.path))@\(escaped(release.version))", maxBytes: maxChecksumBytes,
-            name: "The checksum of \(name)"
+            name: name
         )
         guard let sum = GoModuleParser.checksums(String(decoding: record, as: UTF8.self))[name] else {
             throw LibraryUnavailable(reason: "Go's checksum database has no checksum for \(name), so it was not downloaded.")

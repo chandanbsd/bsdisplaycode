@@ -12,12 +12,6 @@ struct FrameworkResults: Sendable, Equatable {
         }
     }
 
-    /// The type that calling `function` gives, or `nil` when no pack says. A rule for the function itself
-    /// outranks one for everything in its type.
-    func type(returnedBy function: String, in language: LanguageID) -> String? {
-        guard let types = types[language] else { return nil }
-        if let type = types[function] { return type }
-        let name = SymbolTable.baseName(of: function)
-        return types["\(function.dropLast(name.count))*"]
-    }
+    /// The type that calling `function` gives, or `nil` when no pack says.
+    func type(returnedBy function: String, in language: LanguageID) -> String? { types[language]?[function] }
 }

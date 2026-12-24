@@ -18,7 +18,7 @@ struct SymbolSearchSheet: View {
                             Task { await model.open(NavigationTarget(declaration: symbol)) }
                         } label: {
                             DetailRow(
-                                title: symbol.name, detail: "\(symbol.filePath):\(symbol.range.line)",
+                                title: symbol.listTitle, detail: "\(symbol.filePath):\(symbol.range.line)",
                                 systemImage: symbol.kind.systemImageName
                             )
                         }
