@@ -6,7 +6,13 @@ public enum TarGzArchive {
     public static func extract(
         _ archive: Data, limits: ArchiveLimits = .standard, include: (String, Int) -> Bool
     ) throws -> [ArchiveEntry] {
-        let tar = try gunzip(archive, maxOutput: limits.maxTotalSize)
+        try extract(tar: gunzip(archive, maxOutput: limits.maxTotalSize), limits: limits, include: include)
+    }
+
+    /// Reads an archive that is not compressed, as packages on Hex are on the outside.
+    static func extract(
+        tar: Data, limits: ArchiveLimits = .standard, include: (String, Int) -> Bool
+    ) throws -> [ArchiveEntry] {
         var entries: [ArchiveEntry] = []
         var offset = 0
         var longName: String?

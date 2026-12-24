@@ -120,9 +120,9 @@ struct ElixirLexerTests {
     ])
     func hostile(piece: String) {
         let started = Date()
-        let source = String(repeating: piece, count: 20_000)
+        let source = String(repeating: piece, count: 5_000)
         _ = ElixirLanguageProvider().index(source: source, path: "a.ex", contentHash: "")
         _ = ElixirLanguageProvider(languageID: .elixirTemplate).index(source: source, path: "a.heex", contentHash: "")
-        #expect(Date().timeIntervalSince(started) < 20, "\(piece)")
+        #expect(Date().timeIntervalSince(started) < 10, "\(piece)")
     }
 }

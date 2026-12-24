@@ -12,6 +12,7 @@ struct WorkspaceSidebar: View {
             PythonProjectSection(session: session)
             RustProjectSection(session: session)
             GoProjectSection(session: session)
+            ElixirProjectSection(session: session)
             if !session.overview.frameworks.isEmpty {
                 Section("Frameworks") {
                     ForEach(session.overview.frameworks) { SidebarLabel($0.displayName, systemImage: "square.stack.3d.up") }

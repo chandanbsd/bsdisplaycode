@@ -414,6 +414,16 @@
       "name": "Go modules downloaded from proxy.golang.org",
       "policy": "never-bundle",
       "notes": "The reader downloads the exact version a go.mod fixes, checks it against go.sum or the public checksum database at sum.golang.org, unpacks only Go files into an on-device cache and names the license found in the module's license file. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Elixir standard library source",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the build of the release a project states from builds.hex.pm, checks it against the SHA-256 in the list published beside it, unpacks only the Elixir source files into an on-device cache and shows them read-only. It is licensed Apache-2.0, which the file header names. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Elixir packages downloaded from Hex",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the exact version a mix.lock or an exact requirement fixes from repo.hex.pm, checks it against the checksum in the lock file or the one hex.pm states, unpacks only the Elixir files under lib into an on-device cache and shows the package's declared license in the file header. Nothing is bundled, committed or executed."
     }
   ]
 }

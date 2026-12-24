@@ -115,7 +115,8 @@ extension WorkspaceIntelligence {
                 python: PythonSourceStore(directory: folder("Python"), transport: transport),
                 swift: SwiftSourceStore(directory: folder("Swift"), transport: transport),
                 rust: RustSourceStore(directory: folder("Rust"), transport: transport),
-                go: GoSourceStore(directory: folder("Go"), transport: transport)
+                go: GoSourceStore(directory: folder("Go"), transport: transport),
+                elixir: ElixirSourceStore(directory: folder("Elixir"), transport: transport)
             ),
             indexDirectory: folder("Indexes")
         )

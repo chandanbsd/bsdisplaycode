@@ -130,6 +130,13 @@ extension ElixirIndexer {
         let block = blockEnd
         blockEnd = min(blockEnd, list.offset(range.upperBound))
         defer { (function, blockEnd) = outer }
+        if !isNamed, list.hasArguments(index), quotedIn == nil {
+            // `def unquote(name)(value)`
+            let open = list.close(of: index + 1, limit: range.upperBound) + 1
+            let arguments = list.isAt(open, "(") ? list.arguments(open + 1..<max(open + 1, list.close(of: open, limit: range.upperBound))) : []
+            let defaults = arguments.count { part in list.firstIndex(in: part) { list.isAt($0, "\\\\") } != nil }
+            facts.generated[list.offset(index)] = [arguments.count - defaults, arguments.count]
+        }
         guard isPlain else {
             for part in list.arguments(head) { readPattern(part) }
             readBlock(body)

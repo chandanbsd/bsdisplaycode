@@ -20,15 +20,18 @@ public struct LibrarySources: Sendable {
     public let swift: SwiftSourceStore
     public let rust: RustSourceStore
     public let go: GoSourceStore
+    public let elixir: ElixirSourceStore
 
     public init(
-        java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore, rust: RustSourceStore, go: GoSourceStore
+        java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore, rust: RustSourceStore, go: GoSourceStore,
+        elixir: ElixirSourceStore
     ) {
         self.java = java
         self.python = python
         self.swift = swift
         self.rust = rust
         self.go = go
+        self.elixir = elixir
     }
 }
 
@@ -210,6 +213,12 @@ public actor WorkspaceIntelligence {
         case .go:
             guard let external else { return nil }
             return Destination(await libraries.go.locate(external, fromFile: file.filePath, summary: overview.go))
+        case .elixir, .elixirTemplate:
+            guard let external else { return nil }
+            if let erlang = ErlangDocumentation.fallback(for: external.dotted, lockFile: overview.elixir.lockFile(forFile: file.filePath)) {
+                return .documentation(erlang)
+            }
+            return Destination(await libraries.elixir.locate(external, fromFile: file.filePath, summary: overview.elixir))
         case .swift:
             guard let source = SwiftSourceCatalog.file(declaring: reference.name) else {
                 return AppleDocumentation.covers(file.imports)
@@ -237,6 +246,7 @@ public actor WorkspaceIntelligence {
         case .python: await libraries.python.prefetchPinnedDependencies(summary: overview.python)
         case .rust: await libraries.rust.downloadDependencies(of: overview.rust)
         case .go: await libraries.go.downloadDependencies(of: overview.go)
+        case .elixir: await libraries.elixir.downloadDependencies(of: overview.elixir)
         default: [:]
         }
     }
