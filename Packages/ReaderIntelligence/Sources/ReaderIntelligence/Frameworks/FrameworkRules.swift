@@ -60,7 +60,7 @@ public struct FrameworkConventionRule: Identifiable, Hashable, Codable, Sendable
 /// Which argument of a call a rule reads: by position, by keyword, or either (a keyword wins).
 public struct FrameworkArgumentSelector: Hashable, Codable, Sendable {
     /// Counted from the first argument, or from the end when negative: `-1` is the last one, which needs schema
-    /// version 3.
+    /// version 3, and those before it need version 4.
     public let index: Int?
     public let label: String?
 
@@ -230,7 +230,7 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     /// Whether the rule uses anything that schema version 3 does not have.
     var needsVersion4: Bool {
         language == .elixir || language == .lua || kind == .label || handlerMember != nil || !actions.isEmpty || !labelCallees.isEmpty
-            || moduleSuffix != nil || targetPatterns.contains { $0.contains("{module}") }
+            || [argument, handlerArgument].contains { ($0?.index ?? 0) < -1 } || moduleSuffix != nil || targetPatterns.contains { $0.contains("{module}") }
     }
 }
 
