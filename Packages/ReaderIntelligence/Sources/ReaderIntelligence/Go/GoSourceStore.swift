@@ -209,7 +209,7 @@ public actor GoSourceStore {
             let list = lines.sorted { $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) }.map(\.line).joined()
             let sum = "h1:" + Data(SHA256.hash(data: Data(list.utf8))).base64EncodedString()
             guard sum == checksum else {
-                throw LibraryUnavailable(reason: "\(name) does not match its checksum in go.sum, so it was discarded.")
+                throw LibraryUnavailable(reason: "\(name) does not match its published checksum, so it was discarded.")
             }
         } catch let error as ArchiveError {
             throw LibraryUnavailable(reason: "\(name) could not be read: \(error.localizedDescription)")

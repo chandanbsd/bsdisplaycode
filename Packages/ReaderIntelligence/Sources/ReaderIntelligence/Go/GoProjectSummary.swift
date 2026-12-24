@@ -21,7 +21,7 @@ public struct GoProjectSummary: Sendable {
             switch (path as NSString).lastPathComponent.lowercased() {
             case "go.mod":
                 // A copied dependency has a manifest of its own, which is not one of the workspace's modules.
-                if !path.split(separator: "/").contains("vendor"), let module = GoModuleParser.module(text, at: path) {
+                if !Self.isVendored(path), let module = GoModuleParser.module(text, at: path) {
                     modules.append(module)
                 }
             case "go.work": workspaceFiles.append(GoModuleParser.workspaceFile(text, at: path))
@@ -30,6 +30,9 @@ public struct GoProjectSummary: Sendable {
             }
         }
     }
+
+    /// Whether a file belongs to a copied dependency. Every module can have a `vendor` folder of its own.
+    private static func isVendored(_ path: String) -> Bool { path.split(separator: "/").contains("vendor") }
 
     public var isEmpty: Bool { modules.isEmpty && workspaceFiles.isEmpty && entryPoints.isEmpty }
 
@@ -98,7 +101,7 @@ public struct GoProjectSummary: Sendable {
     // MARK: - Programs
 
     mutating func readEntryPoints(from files: [FileIndexSnapshot]) {
-        entryPoints = files.filter { $0.go?.package == "main" && !$0.filePath.hasPrefix("vendor/") }.flatMap(\.declarations)
+        entryPoints = files.filter { $0.go?.package == "main" && !Self.isVendored($0.filePath) }.flatMap(\.declarations)
             .filter { $0.name == "main" && $0.kind == .function }
             .sorted(by: SymbolDeclaration.isOrderedBefore).map { NavigationTarget(declaration: $0) }
     }

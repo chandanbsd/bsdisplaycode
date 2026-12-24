@@ -40,7 +40,9 @@ enum FrameworkRuleValidator {
         if pack.schemaVersion < 2, !pack.relations.isEmpty {
             issues.append("Rule pack '\(pack.id)' uses relations, which need schema version 2.")
         }
-        if pack.schemaVersion < 3, !pack.results.isEmpty || pack.relations.contains(where: \.needsVersion3) {
+        let needsVersion3 = !pack.results.isEmpty || pack.relations.contains(where: \.needsVersion3)
+            || pack.rules.contains { $0.transforms.contains(where: \.needsVersion3) }
+        if pack.schemaVersion < 3, needsVersion3 {
             issues.append("Rule pack '\(pack.id)' uses features that need schema version 3.")
         }
         if isBlank(pack.id) { issues.append("Rule pack 'id' must not be empty.") }

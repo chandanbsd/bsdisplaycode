@@ -81,5 +81,5 @@ private struct RulePackRow: View {
         }
     }
 
-    private var ruleCount: Int { pack.rules.count + pack.relations.count }
+    private var ruleCount: Int { pack.rules.count + pack.relations.count + pack.results.count }
 }

@@ -41,6 +41,15 @@ struct FrameworkSchemaTests {
         #expect(issues(relation(#","transforms": ["plural"]"#), version: 2).contains(needed))
         #expect(issues(relation("") + #", "results": [{"language": "go", "callees": ["a.b"], "type": "a.C"}]"#, version: 2).contains(needed))
         #expect(issues(relation(""), version: 2).isEmpty)
+        let rule = { (transform: String) in
+            """
+            "rules": [{"id": "r", "description": "d", "languages": ["java"], "callName": "render", "targetPatterns": ["{value}.html"],
+                       "transforms": ["\(transform)"], "destinationKind": "resource"}]
+            """
+        }
+        #expect(issues(rule("plural"), version: 1).contains(needed))
+        #expect(issues(rule("snakeCase"), version: 2).contains(needed))
+        #expect(issues(rule("plural")).isEmpty && issues(rule("lowercase"), version: 1).isEmpty)
     }
 
     @Test("Names are checked in the spelling of the rule's language")

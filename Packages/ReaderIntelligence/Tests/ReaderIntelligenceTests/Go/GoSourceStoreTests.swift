@@ -148,7 +148,7 @@ struct GoSourceStoreTests {
         let folder = try TemporaryDirectory()
         let transport = transport()
         let store = GoSourceStore(directory: folder.url, transport: transport)
-        #expect(try await follow("example.com/Web.New", store, summary(sum: "h1:AAAA=")).contains("does not match its checksum"))
+        #expect(try await follow("example.com/Web.New", store, summary(sum: "h1:AAAA=")).contains("does not match its published checksum"))
         #expect(!FileManager.default.fileExists(atPath: folder.url.appending(path: "modules/example.com/!web/v1.2.0").path))
         // Without a go.sum, Go's public database says what was published.
         #expect(try await follow("example.com/Web.New", store, summary(sum: nil)).contains("sum.golang.org has no"))

@@ -53,6 +53,16 @@ struct GoFrameworkTests {
         #expect(workspace.overview.go.entryPoints.map(\.line) == [8])
     }
 
+    @Test("Programs of copied dependencies are not the project's own, in any module")
+    func vendoredPrograms() async throws {
+        let program = "package main\n\nfunc main() {}\n"
+        let workspace = try await OpenWorkspace([
+            "go.mod": "module example.com/app\n", "main.go": program, "vendor/example.com/a/main.go": program,
+            "tools/go.mod": "module example.com/tools\n", "tools/main.go": program, "tools/vendor/example.com/b/main.go": program,
+        ])
+        #expect(workspace.overview.go.entryPoints.map(\.filePath) == ["main.go", "tools/main.go"])
+    }
+
     @Test("Echo and net/http routes lead to their handlers")
     func echoAndStandardLibrary() async throws {
         let workspace = try await OpenWorkspace([

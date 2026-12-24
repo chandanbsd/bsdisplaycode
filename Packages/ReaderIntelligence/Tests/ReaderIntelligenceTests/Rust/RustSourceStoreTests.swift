@@ -176,6 +176,23 @@ struct RustSourceStoreTests {
         #expect(try await follow("missing::X", store, summary()).contains("Cargo.toml declares"))
     }
 
+    @Test("A crate in a folder outside the workspace is never looked up by its name", arguments: [
+        ("web = { path = \"../web\" }", "", true), ("web = { path = \"../web\", version = \"=1.2.0\" }", "", false),
+        ("web = \"1\"", "[patch.crates-io]\nweb = { path = \"../web\" }", true),
+        // Only the lock file says that this one has no source.
+        ("web = \"1\"", "", true),
+    ])
+    func localCrate(dependency: String, rest: String, isLocked: Bool) async throws {
+        var manifests = ["Cargo.toml": "[package]\nname = \"app\"\n[dependencies]\n\(dependency)\n\(rest)\n"]
+        if isLocked { manifests["Cargo.lock"] = "[[package]]\nname = \"web\"\nversion = \"1.2.0\"\n" }
+        let summary = RustProjectSummary(manifests: manifests)
+        let transport = transport()
+        let store = RustSourceStore(directory: try TemporaryDirectory().url, transport: transport)
+        #expect(try await follow("web::Router", store, summary).contains("folder outside this workspace"))
+        _ = await store.downloadDependencies(of: summary)
+        #expect(!transport.requests.contains { "\($0)".contains("crates.io") })
+    }
+
     @Test("An exact requirement is enough without a lock file, with the checksum from the crates.io index")
     func exactRequirement() async throws {
         let transport = transport()

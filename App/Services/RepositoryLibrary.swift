@@ -22,7 +22,7 @@ actor RepositoryLibrary {
     private static let manifestName = "Repository.json"
     /// Marks a finished snapshot. Raise the number when an export keeps other files than before, and snapshots are
     /// made again from the local clone. It sits outside the snapshot, so a repository cannot contain it.
-    private static let exportMarker = "export-v4-"
+    private static let exportMarker = "export-v5-"
 
     // Git blocks for as long as the network does, so it runs on its own queue and not on Swift's shared threads.
     private let queue = DispatchSerialQueue(label: "RepositoryLibrary", qos: .userInitiated)
