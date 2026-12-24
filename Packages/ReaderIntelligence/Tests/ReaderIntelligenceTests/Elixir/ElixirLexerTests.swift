@@ -61,6 +61,17 @@ struct ElixirLexerTests {
         ])
     }
 
+    @Test("Braces are only text in EEx, which makes files of any kind")
+    func eex() {
+        let source = "body { color: <%= @color %> }"
+        func colors(_ language: LanguageID) -> [String] {
+            LanguageRegistry.builtIn.highlight(source, as: language).map { (source as NSString).substring(with: NSRange(location: $0.offset, length: $0.length)) }
+        }
+        #expect(LanguageRegistry.builtIn.descriptor(forPath: "a/site.css.eex")?.id == .eex)
+        #expect(colors(.eex) == ["<%=", "@color", "%>"])
+        #expect(colors(.elixirTemplate).contains("color"))
+    }
+
     @Test("Colors declarations, calls, documentation and templates in the code")
     func highlighting() {
         let source = """
@@ -106,7 +117,7 @@ struct ElixirLexerTests {
         let units = Array(source.utf16)
         for length in 0...units.count {
             let part = String(decoding: units[..<length], as: UTF16.self)
-            for (index, language) in [LanguageID.elixir, .elixirTemplate].enumerated() where index == 0 || length % 3 == 0 {
+            for (index, language) in [LanguageID.elixir, .elixirTemplate, .eex].enumerated() where index == 0 || length % 3 == 0 {
                 for span in LanguageRegistry.builtIn.highlight(part, as: language) {
                     #expect(span.offset >= 0 && span.length > 0 && span.offset + span.length <= length)
                 }

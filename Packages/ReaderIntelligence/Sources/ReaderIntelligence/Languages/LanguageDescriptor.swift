@@ -48,8 +48,10 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let goVersion = LanguageID("go-version")
     public static let lua = LanguageID("lua")
     public static let elixir = LanguageID("elixir")
-    /// HEEx and EEx pages.
+    /// HEEx pages, in which braces hold code.
     public static let elixirTemplate = LanguageID("elixir-template")
+    /// EEx files of any kind, in which only `<% %>` does.
+    public static let eex = LanguageID("eex")
     public static let template = LanguageID("template")
     public static let objectiveC = LanguageID("objective-c")
     public static let objectiveCpp = LanguageID("objective-cpp")

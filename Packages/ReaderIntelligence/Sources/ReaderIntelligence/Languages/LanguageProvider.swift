@@ -19,7 +19,7 @@ extension LanguageRegistry {
         case .python: PythonLanguageProvider()
         case .rust: RustLanguageProvider()
         case .go: GoLanguageProvider()
-        case .elixir, .elixirTemplate: ElixirLanguageProvider(languageID: id)
+        case .elixir, .elixirTemplate, .eex: ElixirLanguageProvider(languageID: id)
         case .lua: LuaLanguageProvider()
         case .yaml, .toml, .dockerfile, .unitFile: ConfigLanguageProvider(languageID: id)
         case .objectiveC, .objectiveCpp, .c, .cpp, .metal: CFamilyLanguageProvider(languageID: id)

@@ -16,8 +16,8 @@ struct ElixirIndexer {
     static func index(
         source: String, path: String, language: LanguageID = .elixir, contentHash: String, readsBodies: Bool = true
     ) -> FileIndexSnapshot {
-        let isTemplate = language == .elixirTemplate
-        let tokens = ElixirLexer.tokenize(source, isTemplate: isTemplate, readsBraces: !path.hasSuffix(".eex"))
+        let isTemplate = language != .elixir
+        let tokens = ElixirLexer.tokenize(source, isTemplate: isTemplate, readsBraces: language != .eex)
         var indexer = ElixirIndexer(tokens: tokens, source: source, path: path, language: language, readsBodies: readsBodies)
         indexer.readBlock(0..<indexer.list.count)
         return FileIndexSnapshot(

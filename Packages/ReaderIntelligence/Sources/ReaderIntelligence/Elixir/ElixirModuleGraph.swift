@@ -37,7 +37,7 @@ struct ElixirModuleGraph: Sendable {
                 if expansions[key] == nil { expansions[key] = Self.expand(key, in: table) }
             }
         }
-        let templates = table.paths(of: .elixirTemplate)
+        let templates = table.paths(of: .elixirTemplate).union(table.paths(of: .eex))
         guard !templates.isEmpty else { return }
         for file in files { addViews(of: file, among: templates) }
         for file in files { addTemplates(of: file, among: templates) }
@@ -120,16 +120,13 @@ struct ElixirModuleGraph: Sendable {
         let beside = path.deletingPathExtension + ".html.heex"
         if templates.contains(beside), let first = facts.modules.first { templateHomes[beside] = Self.home(first, in: file) }
         for template in facts.templates {
-            let folder = WorkspacePath.joining(path.deletingLastPathComponent, template.pattern)
-            // A pattern is a path in which `*` stands for a part of one name. The extensions are left out of it.
-            guard let expression = try? WorkspacePathPattern("{value}.*", value: folder.replacingOccurrences(of: "*", with: ""), transforms: [])
-            else { continue }
             let module = facts.modules.last { $0.name == template.module } ?? last
-            for path in templates {
-                let matches = folder.contains("*")
-                    ? (path as NSString).deletingLastPathComponent == (folder as NSString).deletingLastPathComponent
-                    : !expression.matches(in: [path]).isEmpty
-                if matches { templateHomes[path] = Self.home(module, in: file) }
+            let pattern = WorkspacePath.joining(path.deletingLastPathComponent, template.pattern) as NSString
+            let isWhole = pattern.lastPathComponent == "*"
+            // `page_html/*` stands for every template of a folder, and `page_html/home` for one, in any format.
+            for path in templates where (path as NSString).deletingLastPathComponent == pattern.deletingLastPathComponent {
+                let name = (path as NSString).lastPathComponent.prefix { $0 != "." }
+                if isWhole || name == pattern.lastPathComponent { templateHomes[path] = Self.home(module, in: file) }
             }
         }
     }

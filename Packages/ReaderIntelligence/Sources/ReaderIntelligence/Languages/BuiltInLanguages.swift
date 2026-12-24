@@ -122,7 +122,8 @@ extension LanguageRegistry {
 
         // Elixir. `mix.lock` is a term of the language, as `mix.exs` is.
         LanguageDescriptor(id: .elixir, fileExtensions: ["ex", "exs"], exactFileNames: ["mix.lock"], capabilities: [.fileOutline]),
-        LanguageDescriptor(id: .elixirTemplate, fileExtensions: ["heex", "eex", "leex"], symbolImageName: "doc.text"),
+        LanguageDescriptor(id: .elixirTemplate, fileExtensions: ["heex"], symbolImageName: "doc.text"),
+        LanguageDescriptor(id: .eex, fileExtensions: ["eex", "leex"], symbolImageName: "doc.text"),
 
         // Lua. Rockspecs and the settings of its tools are Lua too.
         LanguageDescriptor(

@@ -13,7 +13,7 @@ struct ElixirResolver: SymbolResolver {
     /// The folders of the workspace's Mix projects.
     let projects: [String]
 
-    func covers(_ language: LanguageID) -> Bool { language == .elixir || language == .elixirTemplate }
+    func covers(_ language: LanguageID) -> Bool { [.elixir, .elixirTemplate, .eex].contains(language) }
 
     /// A place in the source, from where names are looked up. A template sees what the end of its module sees.
     struct Site {
@@ -303,7 +303,7 @@ struct ElixirResolver: SymbolResolver {
     /// Where a controller gives a value to a template: `render(conn, :show, order: order)` in `OrderController` for
     /// `show.html.heex` of `OrderHTML`.
     private func rendered(_ name: String, at site: Site) -> [(file: String, assign: ElixirFileFacts.Assign)] {
-        guard site.file.language == .elixirTemplate, let module = site.module else { return [] }
+        guard site.file.language != .elixir, let module = site.module else { return [] }
         let template = (site.file.filePath as NSString).lastPathComponent.prefix { $0 != "." }
         var base = ElixirNames.lastPart(of: module)
         for suffix in ["HTML", "View"] where base.hasSuffix(suffix) { base = String(base.dropLast(suffix.count)) }

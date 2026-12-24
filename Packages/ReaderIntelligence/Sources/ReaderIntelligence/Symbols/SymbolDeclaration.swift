@@ -109,7 +109,8 @@ extension SymbolDeclaration {
     public var listTitle: String {
         // An Elixir module is known by its full name, and a function by how many arguments it takes.
         if language == .elixir, kind == .module || kind == .protocol { return qualifiedName }
-        if language == .elixir, let arity = qualifiedName.lastIndex(of: "/"), kind != .extension { return name + qualifiedName[arity...] }
+        if language == .elixir, kind == .function || kind == .macro || kind == .method, let slash = qualifiedName.lastIndex(of: "/"),
+           Int(qualifiedName[qualifiedName.index(after: slash)...]) != nil { return name + qualifiedName[slash...] }
         let isShownWhole = kind == .route || (kind == .extension && [.rust, .elixir].contains(language))
         return isShownWhole ? signature ?? qualifiedName : name
     }

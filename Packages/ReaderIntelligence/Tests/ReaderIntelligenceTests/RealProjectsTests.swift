@@ -69,6 +69,7 @@ struct RealProjectsTests {
         var sources: [String: NSString] = [:]
         var counts: [String: Int] = [:]
         var wrong: [String] = []
+        var notIndexed: [String: Int] = [:]
         let isVerbose = ProcessInfo.processInfo.environment["REAL_MISSING"] != nil
         for line in truth.split(separator: "\n") {
             let row = line.split(separator: "\t").map(String.init)
@@ -88,6 +89,7 @@ struct RealProjectsTests {
             guard let table = offsets[row[0]], table.indices.contains(offset),
                   let resolution = await index.resolveReference(at: table[offset] + 1, in: row[0]) else {
                 counts["not indexed", default: 0] += 1
+                notIndexed[row[2], default: 0] += 1
                 continue
             }
             let expected = "\(row[3]):\(row[4])"
@@ -115,6 +117,9 @@ struct RealProjectsTests {
             }
         }
         print("REAL \(name) truth: \(counts.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))")
+        // Names that are no links: words such as `def`, and code that a macro reads in its own way.
+        let common = notIndexed.sorted { $0.value > $1.value }.prefix(12).map { "\($0.key) \($0.value)" }
+        if !common.isEmpty { print("REAL \(name) not indexed: \(common.joined(separator: ", "))") }
         for line in isVerbose ? wrong.shuffled().prefix(40) : [] { print("REAL   \(line)") }
         #expect(Double(counts["wrong", default: 0] + counts["wrongly outside", default: 0]) < 0.02 * Double(counts.values.reduce(0, +)))
     }
@@ -197,7 +202,7 @@ struct RealProjectsTests {
         let seconds = Date().timeIntervalSince(started.time)
         let work = processorTime - started.work
 
-        for language in [LanguageID.rust, .go, .elixir, .elixirTemplate, .lua] {
+        for language in [LanguageID.rust, .go, .elixir, .elixirTemplate, .eex, .lua] {
             let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
             guard !files.isEmpty else { continue }
             var counts: [String: Int] = [:]

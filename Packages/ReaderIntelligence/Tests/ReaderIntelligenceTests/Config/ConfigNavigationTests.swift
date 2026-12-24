@@ -228,11 +228,11 @@ struct ConfigNavigationTests {
             metadata: {name: web-service}
             spec: {}
             """,
-            "pnpm-lock.yaml": "packages:\n  web@1:\n    resolution: {}\n", "app.go": "package app\n\nfunc website() {}\nfunc name() {}\n",
+            "blocks/lockers.yaml": "website-key: 1\n", "pnpm-lock.yaml": "packages:\n  web@1:\n    resolution: {}\n", "app.go": "package app\n\nfunc website() {}\nfunc name() {}\n",
         ])
         let found = await workspace.intelligence.symbols(matching: "web")
-        #expect(found.map(\.name) == ["website", "web", "web-service"])
-        #expect(found.compactMap(\.signature).suffix(2) == ["Deployment web", "Service web-service"])
+        #expect(found.map(\.name) == ["website", "web", "website-key", "web-service"])
+        #expect(found.compactMap(\.signature).suffix(3) == ["Deployment web", "website-key: 1", "Service web-service"])
         // Code comes before the keys that every file has.
         #expect(await workspace.intelligence.symbols(matching: "name").map(\.language) == [.go, .yaml, .yaml])
         let outline = await workspace.intelligence.outline(of: "k8s/web.yaml")

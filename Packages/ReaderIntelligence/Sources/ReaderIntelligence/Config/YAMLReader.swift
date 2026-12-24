@@ -3,6 +3,8 @@ import Foundation
 /// Reads YAML files, and the names that Compose files, GitHub workflows, GitLab and CircleCI pipelines give to their
 /// parts.
 enum YAMLReader {
+    /// `pnpm-lock.yaml` and `pubspec.lock`
+    private static let lockFile = TextPattern(#"(^|[-._])lock([-._]|$)"#)
     /// How deep the outline of a file goes: `services`, and `web` in it.
     private static let outlineDepth = 2
 
@@ -40,7 +42,7 @@ enum YAMLReader {
         let (entries, spans) = YAMLScanner.scan(text)
         var contents = ConfigContents(text: text, language: .yaml, path: path)
         contents.color(spans)
-        outline(entries, isLockFile: path.lowercased().contains("lock"), into: &contents)
+        outline(entries, isLockFile: lockFile.matches((path as NSString).lastPathComponent), into: &contents)
         follow(entries, into: &contents)
         return contents
     }
