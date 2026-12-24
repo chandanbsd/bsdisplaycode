@@ -57,16 +57,16 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 | --- | --- | --- |
 | 1 | Swift, Xcode, Swift Package Manager and CocoaPods | Apple frameworks, mixed-language targets and resources as detailed below |
 | 2 | Python with pyproject.toml, pip, Poetry and uv | Django, Flask, FastAPI and SQLAlchemy. Connect routes to views, models and templates. |
-| 3 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
-| 4 | Rust with Cargo workspaces, crates, targets, features and locked dependencies | Axum, Actix, Rocket, Tokio and Serde. Follow modules, traits, implementations, handlers and statically visible attributes. |
-| 5 | Go with modules and workspaces | Standard library, Gin, Echo and GORM. Follow package imports, interface implementations, handlers and model mappings. |
+| 3 | Rust with Cargo workspaces, crates, targets, features and locked dependencies | Axum, Actix, Rocket, Tokio and Serde. Follow modules, traits, implementations, handlers and statically visible attributes. |
+| 4 | Go with modules and workspaces | Standard library, Gin, Echo and GORM. Follow package imports, interface implementations, handlers and model mappings. |
+| 5 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
 | 6 | Java with Maven and Gradle | Spring Boot, Jakarta EE and Hibernate. Follow annotated endpoints, injection candidates and entity mappings. |
 | 7 | PHP with Composer | Laravel, Symfony and WordPress. Follow routes, controller actions, service bindings, middleware, hooks, models and migrations. Resolve Laravel's `view('users.show')` to the corresponding Blade template and follow its layouts and components. |
 | 8 | Elixir with Mix, umbrella projects and Hex | Phoenix, LiveView, Ecto and OTP. Follow scoped resource routes through pipelines to controller actions, LiveViews, HEEx components, schemas, associations, migrations and supervision trees. |
 
 ### Review and merge order
 
-- [ ] Each milestone has its own stack of pull requests. The first PR targets `main`. Each subsequent PR targets the branch immediately below it. Descriptions link neighboring PRs as they open. When a lower PR changes, update the dependent branches so reviewers see only the changes for each step.
+- [ ] Each milestone has its own stack of pull requests, except Rust and Go, which share one (see D7). The first PR targets `main`. Each subsequent PR targets the branch immediately below it. Descriptions link neighboring PRs as they open. When a lower PR changes, update the dependent branches so reviewers see only the changes for each step.
 - [ ] Open each implementation PR when its changes and tests are ready for independent review. The Swift stack starts with this specification, then Apache 2.0 licensing, language providers, shared indexing and navigation, and framework extensions.
 - [ ] Continue the Swift stack with parsing and highlighting, symbol navigation, Xcode projects, SwiftPM and dependencies, Apple framework support, resources, then integration and performance verification. Documentation PRs follow acceptance of the code.
 - [ ] Merge approved PRs from the bottom of the stack up. Start the next language from the updated `main` only after the entire preceding stack has merged.
@@ -130,11 +130,15 @@ Swift establishes the shared capabilities against real Apple projects. Each subs
 
 **Amended 2026-12-22 (see `00006-python-language-support`).** Python is now delivered second, ahead of JavaScript/TypeScript and Rust. The earlier order was Swift, JavaScript/TypeScript, Rust, Python, then the rest.
 
+**Amended 2026-12-24.** Rust and Go are now delivered third and fourth, ahead of JavaScript/TypeScript, because the engineer asked for them next. The earlier order was Swift, Python, JavaScript/TypeScript, Rust, Go, then the rest.
+
 ### D7. Keep each language in its own PR stack
 
 Reviewers can assess a change and its tests against the work it depends on. Finishing the stack gives the next language a stable starting point.
 
 **Not taken.** One stack across eight languages would make changes to early work ripple through every later milestone. A single PR per language would combine too many independent review decisions.
+
+**Amended 2026-12-24.** Rust and Go share one stack, with Go on top of Rust. They were requested together, and Go uses parts that arrived with Rust, such as the store for downloaded source archives. The other languages keep a stack each. The earlier rule would have made Go wait until the whole Rust stack had merged.
 
 ## Settles
 
