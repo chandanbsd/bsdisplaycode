@@ -376,7 +376,7 @@ flowchart TD
     Channel -->|No, or a moving channel| Reason[Reason in an alert]
     Std -->|No| Locked{Declared, and fixed by Cargo.lock or an = requirement?}
     Locked -->|Yes| Crate[Crate from crates.io]
-    Locked -->|No, or from another registry or Git| Reason
+    Locked -->|No, or from a folder, another registry or Git| Reason
     Go[Go name such as net/http.Server.Close] --> Domain{Import path starts with a domain?}
     Domain -->|No| Version{Project states a Go version?}
     Version -->|Yes| GoStd[Source archive from dl.google.com]
@@ -519,7 +519,7 @@ The app writes these folders and keeps each out of device backups. Repositories,
 
 | Folder | Holds | Written by |
 | --- | --- | --- |
-| `Application Support/Repositories/<uuid>/` | Bare clone in `Git/`, `Snapshots/<commit>/`, an `export-v4-<commit>` marker for each finished snapshot, and `Repository.json`, which is written last and makes the clone part of the library | [Repository library](../../../App/Services/RepositoryLibrary.swift) |
+| `Application Support/Repositories/<uuid>/` | Bare clone in `Git/`, `Snapshots/<commit>/`, an `export-v5-<commit>` marker for each finished snapshot, and `Repository.json`, which is written last and makes the clone part of the library | [Repository library](../../../App/Services/RepositoryLibrary.swift) |
 | `Application Support/Packages/` | C# cache: `packages/<id>/<version>/`, `partial/`, `symbols/`, `fetched/`, and `sources/`, the shown library files with JSON notes | [Package store](../../../Native/Semantics/PackageStore.cs), [Source Link](../../../Native/Semantics/SourceLink.cs), [external source](../../../Native/Semantics/ExternalSource.cs) |
 | `Application Support/JavaSources/<sha256>/` | `.java` files of one release | [Java store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift) |
 | `Application Support/PythonSources/` | `cpython/<ref>/`, `typeshed/<commit>/` and `deps/<name>/<version>/` | [Python stores](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift) |
@@ -568,7 +568,7 @@ Every offset is in UTF-16 code units, which is what Roslyn, Foundation and UIKit
 
 ### Framework rule packs
 
-A pack is a JSON file with a `schemaVersion` of `1`, `2` or `3`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal in Python to a declaration, module, table, route or file. Version 3 lets relations read Rust and Go, adds the relation to a field, and adds `results`, which say what type a framework's function returns. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
+A pack is a JSON file with a `schemaVersion` of `1`, `2` or `3`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal in Python to a declaration, module, table, route or file. Version 3 lets relations read Rust and Go, adds the relation to a field and the transforms `snakeCase` and `plural`, and adds `results`, which say what type a framework's function returns. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
 
 ## State machines
 
@@ -637,22 +637,22 @@ Everything the app opens is untrusted, and none of it runs.
 - **Manifests.** Project files are parsed as text or data. MSBuild and Maven XML never load external entities, and Gradle scripts, `Package.swift`, Podfiles and Cargo's `build.rs` are never evaluated.
 - **Rule packs.** Validation limits a pack to 1 MB, bounded patterns and relative paths. A literal with `..`, `*`, a backslash or a leading `/` is refused when it is followed, and patterns match only the workspace's own file list. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift), [path pattern](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/WorkspacePathPattern.swift)
 - **Downloads.** Every address is HTTPS. Archives are bounded, and entries with unsafe paths are dropped. A Python package must match the SHA-256 that PyPI publishes. A crate must match `Cargo.lock` or the crates.io index, a Go module `go.sum` or Go's checksum database, and both standard libraries the checksum published with the release. A Java source archive has no such check. A Rust or Go project that names a library so that it would lead out of the download folder is refused. [Archive limits](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/Archive.swift), [Python packages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonPackageStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift)
-- **What leaves the iPad.** Downloading a library sends its name and version to the server it comes from. That includes the path of a private Go module, because settings such as `GOPRIVATE` are not read, and the name of a Rust crate in a folder outside the workspace.
+- **What leaves the iPad.** Downloading a library sends its name and version to the server it comes from. That includes the path of a private Go module, because settings such as `GOPRIVATE` are not read, and, without a `Cargo.lock`, the name of a Rust crate that `Cargo.toml` takes from another registry at an `=` version.
 - **Decompiling.** It needs an open-source license expression in the package, no `SuppressIldasmAttribute`, the app-wide switch and the reader's agreement. [Licenses](../../../Native/Semantics/Licenses.cs), [external source](../../../Native/Semantics/ExternalSource.cs)
 - **Markdown.** The web view runs no page scripts, and a content security policy blocks every resource except inline styles. [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
 - **Licensing.** Third-party components are recorded in [THIRD_PARTY_INVENTORY.json](../../../THIRD_PARTY_INVENTORY.json) and explained in [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md). [check-licenses.py](../../../Scripts/check-licenses.py) compares the inventory with the C archives and NuGet packages of the build.
 
 ## Quality
 
-Run on `5f35326`, on an arm64 Mac:
+Run on an arm64 Mac, the Swift tests on `07116e4` and the others on `5f35326`:
 
 | Suite | Covers | Result |
 | --- | --- | --- |
-| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 279 tests in 39 suites passed in 10.347 s |
+| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 281 tests in 39 suites passed in 10.056 s |
 | `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 35 passed in 2 s |
 | `python3 -m unittest Scripts/test_check_licenses.py` | The license check | 13 passed |
 
-The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.083 s, 5,000 files indexed in 0.94 s with a 0.39 s save and load, and 2,000 Python files in 7.50 s. There is no such measurement for Rust or Go. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where Rust and Go names lead with a compiler's answers. None of them were run. The app target has no tests of its own.
+The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.090 s, 5,000 files indexed in 0.69 s with a 0.39 s save and load, and 2,000 Python files in 7.67 s. There is no such measurement for Rust or Go. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where Rust and Go names lead with a compiler's answers. None of them were run. The app target has no tests of its own.
 
 ## Known limits
 
@@ -660,8 +660,7 @@ The Swift tests print their own measurements, taken in that debug run: 500 small
 - A workspace index holds 5,000 files. Symbol search says how many were left out.
 - Downloaded Swift, Python, Rust and Go files open without tappable names. Java library files and C# library code can be followed further.
 - C# project files are evaluated as a subset of MSBuild, without source generators. Packages come from nuget.org only. Each lookup compiles what it needs again.
-- A Git snapshot that an earlier build exported is reused as it is, so it has no Rust or Go files and no page templates. The [export marker](../../../App/Services/RepositoryLibrary.swift) still has the number `v4` that those builds used. The files appear with the next snapshot, such as after a Pull that finds a new commit.
-- A Rust crate that `Cargo.toml` takes from a folder outside the opened workspace, but that `Cargo.lock` lists, is looked up on crates.io by its name and version. The source shown can then be that of another crate with the same name. [Rust source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift)
+- Without a `Cargo.lock`, a Rust crate with an `=` requirement is looked up on crates.io by its name and version, also when `Cargo.toml` names another registry for it or `[patch.crates-io]` takes it from Git. The source shown can then be that of another crate with the same name. [Rust source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift)
 - The `rules` of a framework pack have no effect on Python, Rust and Go code. Those languages use `relations`.
 - Nothing in the app removes downloaded packages or library sources.
 - Storyboards, XIBs and Core Data models open as source.
