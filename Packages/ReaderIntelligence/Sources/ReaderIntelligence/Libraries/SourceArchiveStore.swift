@@ -43,6 +43,8 @@ actor SourceArchiveStore {
             .flatMap { try? JSONDecoder().decode(SavedLibrary.self, from: $0) }
     }
 
+    func isSaved(_ path: String) -> Bool { ArchivePath.safe(path) == path && saved(at: path) != nil }
+
     /// The library in a folder, downloaded unless it is already there. Concurrent requests share one download.
     ///
     /// - Parameters:

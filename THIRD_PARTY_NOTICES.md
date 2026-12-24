@@ -32,7 +32,7 @@ The machine-readable inventory in [`THIRD_PARTY_INVENTORY.json`](THIRD_PARTY_INV
 
 ## Downloaded, never bundled
 
-The app fetches these into an on-device cache when someone follows a name into them or asks for them. They are not committed to this repository and not copied into the app bundle. The header of each file names the library and version, and for Swift, Python, Rust and Go also the license.
+The app fetches these into an on-device cache when someone follows a name into them or asks for them. They are not committed to this repository and not copied into the app bundle. The header of each file names the library and version, and for Swift, Python, Rust, Go and Elixir also the license.
 
 | Component | Version | License | Source distribution | App Store distribution |
 | --- | --- | --- | --- | --- |
@@ -45,10 +45,12 @@ The app fetches these into an on-device cache when someone follows a name into t
 | Rust crates from crates.io | the exact version a project fixes | as the crate declares | Not redistributed | Not redistributed |
 | Go standard library source | the release a project states | BSD-3-Clause | Not redistributed | Not redistributed |
 | Go modules from Go's module proxy | the exact version a project fixes | as the module's license file says | Not redistributed | Not redistributed |
+| Elixir standard library source | the release a project states | Apache-2.0 | Not redistributed | Not redistributed |
+| Elixir packages from Hex | the exact version a project fixes | as the package declares | Not redistributed | Not redistributed |
 
 A Python dependency is downloaded from PyPI only at a version a lock file or an `==` pin names, is checked against the SHA-256 PyPI publishes, and only its Python files are unpacked. Its declared license is shown in the file header. Downloaded code is never executed.
 
-A Rust crate is downloaded only at the version a `Cargo.lock` or an `=` requirement names, and checked against the SHA-256 in the lock file or the crates.io index. A Go module is downloaded only at the version `go.mod` names, and checked against `go.sum` or Go's public checksum database. Both standard libraries come from their publishers and are checked against the checksums published with each release. Only source files are unpacked.
+A Rust crate is downloaded only at the version a `Cargo.lock` or an `=` requirement names, and checked against the SHA-256 in the lock file or the crates.io index. A Go module is downloaded only at the version `go.mod` names, and checked against `go.sum` or Go's public checksum database. A Hex package is downloaded only at the version a `mix.lock` or an exact requirement names, and checked against the checksum in the lock file or the one Hex states. The standard libraries come from their publishers and are checked against the checksums published with each release. Only source files are unpacked.
 
 ## Exception note: PSF-2.0
 

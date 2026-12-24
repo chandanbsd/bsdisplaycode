@@ -3,7 +3,7 @@ import Foundation
 /// The framework rule packs in use, and the conventions they establish between literals and files.
 public struct FrameworkRuleEngine: Sendable {
     public static let builtInPacks = AppleFrameworkPacks.all + PythonFrameworkPacks.all + RustFrameworkPacks.all
-        + GoFrameworkPacks.all
+        + GoFrameworkPacks.all + ElixirFrameworkPacks.all
 
     private static let maxPackBytes = 1 << 20
 

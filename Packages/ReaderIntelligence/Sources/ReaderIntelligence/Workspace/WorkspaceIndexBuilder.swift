@@ -37,6 +37,7 @@ struct WorkspaceIndexBuilder: Sendable {
         await index.setJavaVisibility(JavaVisibility(overview.java.projects, libraries: library.folders))
         await index.setPythonScope(.workspace(roots: overview.python.importRoots(workspacePaths: contents.paths)))
         await index.setCargoPackages(overview.rust.packages)
+        await index.setMixProjects(overview.elixir.projects.map(\.directory))
         await index.setGoModules(overview.go.modules, workspaceFiles: overview.go.workspaceFiles)
 
         await index.setWorkspaceFiles(WorkspaceFiles(contents.paths))
@@ -56,6 +57,7 @@ struct WorkspaceIndexBuilder: Sendable {
         readJavaSources(snapshots, imports: imports, into: &overview.java)
         overview.rust.readTargets(from: snapshots)
         overview.go.readEntryPoints(from: snapshots)
+        overview.elixir.readEntryPoints(from: snapshots)
         // Rust code can use a dependency by its full path, without importing it.
         imports.formUnion(overview.rust.packages.flatMap(\.dependencies).map { CargoPackage.crateName(of: $0.package) })
         return Task.isCancelled ? nil : Result(index: index, overview: overview, imports: imports)
@@ -88,22 +90,26 @@ struct WorkspaceIndexBuilder: Sendable {
         var javaManifests: [String: String] = [:]
         var rustManifests: [String: String] = [:]
         var goManifests: [String: String] = [:]
+        var elixirManifests: [String: String] = [:]
         for path in contents.paths {
             guard let language = LanguageRegistry.builtIn.descriptor(forPath: path)?.id else { continue }
             let isJavaManifest = language == .maven || language == .gradle
             let isRustManifest = RustProjectSummary.reads(path)
             let isGoManifest = GoProjectSummary.reads(language)
-            guard isJavaManifest || isRustManifest || isGoManifest || AppleProjectSummary.reads(language, at: path)
+            let isElixirManifest = ElixirProjectSummary.reads(language, at: path)
+            guard isJavaManifest || isRustManifest || isGoManifest || isElixirManifest || AppleProjectSummary.reads(language, at: path)
                 || PythonProjectSummary.reads(language, at: path), let text = try? contents.text(at: path) else { continue }
             if isJavaManifest { javaManifests[path] = text }
             if isRustManifest { rustManifests[path] = text }
             if isGoManifest { goManifests[path] = text }
+            if isElixirManifest { elixirManifests[path] = text }
             overview.apple.read(text, at: path, as: language)
             overview.python.read(text, at: path, as: language)
         }
         overview.java.projects = JavaProject.parse(javaManifests)
         overview.rust = RustProjectSummary(manifests: rustManifests)
         overview.go = GoProjectSummary(manifests: goManifests)
+        overview.elixir = ElixirProjectSummary(manifests: elixirManifests)
     }
 
     /// The saved source archives of the releases these projects declare: each one's folder, and each file's release.

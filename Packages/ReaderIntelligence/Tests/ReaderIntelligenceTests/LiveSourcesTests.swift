@@ -79,6 +79,25 @@ struct LiveSourcesTests {
         }
     }
 
+    /// `LIVE_LOCK` names a `mix.lock` of a Phoenix project with LiveView and Ecto.
+    @Test("Elixir's standard library and packages", .enabled(if: ProcessInfo.processInfo.environment["LIVE_LOCK"] != nil))
+    func elixir() async throws {
+        let folder = try TemporaryDirectory()
+        let store = ElixirSourceStore(directory: folder.url, transport: HTTPSSourceTransport())
+        let lock = try String(contentsOfFile: try #require(ProcessInfo.processInfo.environment["LIVE_LOCK"]), encoding: .utf8)
+        let summary = ElixirProjectSummary(manifests: ["mix.exs": "[app: :app, elixir: \"~> 1.17\"]", "mix.lock": lock])
+        for name in [
+            "Enum.map/2", "Kernel.if/2", "Kernel.SpecialForms.case/2", "GenServer.call/2", "t:String.t", "Mix.Task", "ExUnit.Assertions.assert/1",
+            "Logger.info/1", "ArgumentError", "Phoenix.Router.get/3", "Phoenix.LiveView.Router.live/3", "Phoenix.Component.assign/3", "Plug.Conn.put_status/2",
+            "Phoenix.Controller.render/3", "Ecto.Query.from/2", "Ecto.Repo.get/2", "Ecto.Migration.create/2", "Ecto.Schema.field/2", "t:Ecto.Changeset.t",
+            "Phoenix.Component.Declarative.button/1|Phoenix.LiveView.JS.push/1", "Phoenix.PubSub.subscribe/2", "Phoenix.HTML.raw/1", "Jason.encode!/1",
+        ] {
+            let started = Date()
+            let lookup = await store.locate(ExternalSymbolReference(language: .elixir, dotted: name), fromFile: "lib/a.ex", summary: summary)
+            #expect(Self.show(lookup, name, Date().timeIntervalSince(started)) != nil, "\(name)")
+        }
+    }
+
     /// Reads sources that the app or an earlier run saved. Run it where the system refuses connections, to see what a
     /// reader without a network sees:
     ///

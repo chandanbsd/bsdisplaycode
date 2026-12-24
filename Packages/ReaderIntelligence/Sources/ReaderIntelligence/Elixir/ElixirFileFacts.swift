@@ -68,6 +68,8 @@ public struct ElixirFileFacts: Hashable, Codable, Sendable {
     public var bindings: [Binding] = []
     /// By declaration offset: the fewest arguments a function takes, and the most.
     public var arities: [Int: [Int]] = [:]
+    /// By offset: the definitions whose name is computed, as in `def unquote(name)(value)`, with their arities.
+    public var generated: [Int: [Int]] = [:]
     /// By reference offset: how many arguments a call has, with what a pipe or a block adds.
     public var callArities: [Int: Int] = [:]
     /// The functions whose code a function's `quote` puts in with `unquote(name())`.

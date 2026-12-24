@@ -4,9 +4,15 @@ import Foundation
 enum ArchiveFixture {
     /// A `.tar.gz` with these files, by path.
     static func tarGz(_ files: [String: String]) -> Data {
+        let tar = tar(files.sorted { $0.key < $1.key }.map { ($0.key, Data($0.value.utf8)) })
+        let deflated = try! (tar as NSData).compressed(using: .zlib) as Data
+        return Data([0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3]) + deflated + Data(count: 8)
+    }
+
+    /// A `.tar` with these files in order.
+    static func tar(_ files: [(path: String, body: Data)]) -> Data {
         var tar = Data()
-        for (path, text) in files.sorted(by: { $0.key < $1.key }) {
-            let body = Data(text.utf8)
+        for (path, body) in files {
             var header = Data(count: 512)
             func put(_ value: String, at offset: Int) { header.replaceSubrange(offset..<offset + value.utf8.count, with: Data(value.utf8)) }
             // Names over 100 bytes go in part to the prefix field.
@@ -19,9 +25,7 @@ enum ArchiveFixture {
             put("ustar\0", at: 257)
             tar += header + body + Data(count: (512 - body.count % 512) % 512)
         }
-        tar += Data(count: 1024)
-        let deflated = try! (tar as NSData).compressed(using: .zlib) as Data
-        return Data([0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3]) + deflated + Data(count: 8)
+        return tar + Data(count: 1024)
     }
 
     /// A ZIP whose files are stored without compression.

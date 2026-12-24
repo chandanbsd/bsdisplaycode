@@ -30,7 +30,10 @@ extension ElixirIndexer {
     private func readArgument(_ part: Range<Int>, at position: Int) -> [CallArgument] {
         let isKeyed = list.kind(part.lowerBound) == .key
         let label = isKeyed ? list.text(part.lowerBound) : nil
-        let value = isKeyed ? part.lowerBound + 1..<part.upperBound : part
+        // `plug :guard when action in [:show]`
+        let end = list.firstIndex(in: part) { list.isAt($0, "when") } ?? part.upperBound
+        let value = (isKeyed ? part.lowerBound + 1 : part.lowerBound)..<end
+        guard !value.isEmpty else { return [] }
         func literal(_ found: (value: String, range: SourceRange)) -> CallArgument {
             CallArgument(index: position, label: label, kind: .string, value: found.value, range: found.range)
         }
