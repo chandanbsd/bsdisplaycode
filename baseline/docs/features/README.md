@@ -11,6 +11,8 @@ covers: the features of Code Reader, one page each
 - [Read and navigate Swift and Apple projects](swift-and-apple-reader.md) with outlines, symbol search and definition lookup.
 - [Read and navigate Java projects](java-reader.md), with builds, endpoints and library sources.
 - [Read and navigate Python projects](python-reader.md), with routes, templates and pinned library source.
+- [Read and navigate Rust projects](rust-reader.md), with traits, routes and the source of locked crates.
+- [Read and navigate Go projects](go-reader.md), with interfaces, routes and the source of required modules.
 - [Preview Apple resources](resource-previews.md) such as asset catalogs, strings and property lists.
 - [Use framework rules](framework-rules.md) to follow names in strings, and add rules of your own.
 - [Read Markdown](markdown-reader.md) as a formatted page or as source.

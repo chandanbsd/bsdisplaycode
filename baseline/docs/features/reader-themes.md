@@ -30,7 +30,7 @@ flowchart LR
 
 3. Open code pages change color in place, in both panes of Split View. The choice is saved for the next launch.
 
-C#, Swift, Objective-C, C, C++, Metal, Java, Python, TOML, JSON, XML, INI, requirements and `.xcconfig` files are colored. Other files, such as `.csproj`, Gradle and YAML, use one text color. Keywords, control-flow words, strings, numbers, comments, types, methods and other names have their own roles. A theme may give several roles the same color.
+C#, Swift, Objective-C, C, C++, Metal, Java, Python, Rust, Go, TOML, JSON, XML, INI, requirements, `go.mod` and `.xcconfig` files are colored. Other files, such as `.csproj`, Gradle, YAML and page templates, use one text color. Keywords, control-flow words, strings, numbers, comments, types, methods and other names have their own roles. A theme may give several roles the same color.
 
 ## When things go wrong
 
