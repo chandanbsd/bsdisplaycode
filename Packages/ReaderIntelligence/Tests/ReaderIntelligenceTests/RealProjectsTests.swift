@@ -123,6 +123,32 @@ struct RealProjectsTests {
         return name == "Self" || isShorthand || line.contains("Self::\(name)") || line.contains("type \(name)")
     }
 
+    /// Links in configuration files are made without knowing what the workspace holds, so some lead nowhere.
+    @Test("Names in configuration files of real projects lead somewhere", arguments: RealProjectsTests.projects)
+    func configuration(name: String) async throws {
+        let (index, _) = try await load(name)
+        for language in ConfigLanguageProvider.languages {
+            let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
+            var counts: [String: Int] = [:]
+            var missing: [String] = []
+            for file in files {
+                for reference in file.references {
+                    let resolution = await index.resolveReference(at: reference.range.offset, in: file.filePath)
+                    if case .unresolved(let reason)? = resolution?.outcome {
+                        counts["unresolved", default: 0] += 1
+                        missing.append("\(file.filePath):\(reference.range.line) \(reference.name): \(reason)")
+                    } else {
+                        counts["followed", default: 0] += 1
+                    }
+                }
+            }
+            guard !files.isEmpty else { continue }
+            print("REAL \(name) \(language): \(files.count) files, \(files.reduce(0) { $0 + $1.declarations.count }) declarations; \(counts)")
+            guard ProcessInfo.processInfo.environment["REAL_MISSING"] != nil else { continue }
+            for line in missing.shuffled().prefix(15) { print("REAL   \(line)") }
+        }
+    }
+
     private func load(_ name: String) async throws -> (index: WorkspaceIndex, directory: WorkspaceDirectory) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["REAL_PROJECTS"]!).appending(path: name)
         let contents = Contents(

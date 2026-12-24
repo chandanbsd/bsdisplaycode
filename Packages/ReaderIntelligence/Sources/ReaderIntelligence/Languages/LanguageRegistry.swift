@@ -4,7 +4,10 @@ import Foundation
 public struct LanguageRegistry: Sendable {
     private let byID: [LanguageID: LanguageDescriptor]
     private let byExactName: [String: LanguageDescriptor]
+    private let byStem: [String: LanguageDescriptor]
     private let byExtension: [String: LanguageDescriptor]
+    /// The place of each format in the list, by which one goes before another.
+    private let order: [LanguageID: Int]
 
     /// When two descriptors claim the same name or extension, the earlier one wins.
     public init(descriptors: [LanguageDescriptor]) {
@@ -14,6 +17,8 @@ public struct LanguageRegistry: Sendable {
         }
         byID = table { [$0.id] }
         byExactName = table(\.exactFileNames)
+        byStem = table(\.fileNameStems)
+        order = Dictionary(descriptors.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         byExtension = table(\.fileExtensions)
     }
 
@@ -30,8 +35,16 @@ public struct LanguageRegistry: Sendable {
         case "contents.json": return path.contains(".xcassets/") ? byID[.assetCatalog] : byID[.json]
         // Python's lists of packages share their extension with ordinary text.
         case _ where PythonProjectParsers.isRequirementsFile(path: path): return byID[.requirements]
-        default: return byExactName[name] ?? byExtension[(name as NSString).pathExtension]
+        default: return byExactName[name] ?? descriptor(forPartOf: name)
         }
+    }
+
+    /// By how the name starts or by its extension: `Dockerfile.dev` and `api.dockerfile`, but not `Dockerfile.md`.
+    private func descriptor(forPartOf name: String) -> LanguageDescriptor? {
+        // A hidden file's name starts with a dot that ends nothing.
+        let end = name.dropFirst().firstIndex { $0 == "." || $0 == "-" } ?? name.endIndex
+        let found = [byStem[String(name[..<end])], byExtension[(name as NSString).pathExtension]].compactMap { $0 }
+        return found.min { order[$0.id, default: 0] < order[$1.id, default: 0] }
     }
 }
 
@@ -47,6 +60,12 @@ extension LanguageRegistry {
         "xcdatamodeld", "xcdatamodel", "lproj",
     ]
 
+    /// Hidden folders in which projects keep configuration that people write.
+    private static let configurationFolders: Set<String> = [
+        ".buildkite", ".cargo", ".circleci", ".config", ".containers", ".devcontainer", ".docker", ".forgejo", ".gitea", ".github",
+        ".gitlab", ".husky", ".mvn", ".vscode", ".woodpecker",
+    ]
+
     static let assetImageExtensions: Set<String> = ["png", "jpg", "jpeg", "pdf", "svg"]
 
     /// Whether to look inside a directory, by its path in the workspace. `isPackage` is what the file system says
@@ -55,7 +74,7 @@ extension LanguageRegistry {
         let name = (path as NSString).lastPathComponent
         // Cargo keeps the source of a package's programs in `src/bin`.
         let isRustPrograms = path == "src/bin" || path.hasSuffix("/src/bin")
-        guard !name.hasPrefix("."), isRustPrograms || !skippedDirectoryNames.contains(name) else { return false }
+        guard !name.hasPrefix(".") || configurationFolders.contains(name), isRustPrograms || !skippedDirectoryNames.contains(name) else { return false }
         return !isPackage || readablePackageExtensions.contains((name as NSString).pathExtension.lowercased())
     }
 
@@ -77,7 +96,10 @@ extension LanguageRegistry {
         let name = (path as NSString).lastPathComponent.lowercased()
         if Self.ignoredFileNames.contains(name) || Self.isAssetImage(path) { return .hidden }
         // macOS keeps data about `app.swift` in `._app.swift`, so a hidden file is known by its whole name only.
-        if let known = descriptor(forPath: path), !name.hasPrefix(".") || known.exactFileNames.contains(name) { return .shown }
+        if let known = descriptor(forPath: path), !name.hasPrefix(".") || known.exactFileNames.contains(name) {
+            // Units have everyday words for extensions, and `disk.image` can be anything.
+            return known.id == .unitFile ? .shownIfText : .shown
+        }
         return Self.binaryExtensions.contains((name as NSString).pathExtension) ? .hidden : .shownIfText
     }
 

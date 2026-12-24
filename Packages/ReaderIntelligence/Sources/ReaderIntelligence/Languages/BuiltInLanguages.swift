@@ -101,18 +101,13 @@ extension LanguageRegistry {
             exactFileNames: ["build.gradle.kts", "settings.gradle.kts", "libs.versions.toml", "gradle.properties"],
             symbolImageName: "shippingbox"
         ),
-        LanguageDescriptor(
-            id: .javaResource,
-            fileExtensions: ["properties", "yaml", "yml", "sql", "jsp", "ftl", "xhtml"]
-        ),
+        LanguageDescriptor(id: .javaResource, fileExtensions: ["sql", "jsp", "ftl", "xhtml"]),
 
         // Python.
         LanguageDescriptor(id: .python, fileExtensions: ["py", "pyi", "pyw"], capabilities: [.fileOutline]),
-        LanguageDescriptor(id: .toml, fileExtensions: ["toml"], symbolImageName: "gearshape"),
         LanguageDescriptor(id: .lockfile, fileExtensions: ["lock"], symbolImageName: "lock"),
         // Recognised by `isRequirementsFile`.
         LanguageDescriptor(id: .requirements, symbolImageName: "shippingbox"),
-        LanguageDescriptor(id: .ini, fileExtensions: ["cfg", "ini"], symbolImageName: "gearshape"),
         LanguageDescriptor(id: .pythonVersion, exactFileNames: [".python-version"], symbolImageName: "gearshape"),
 
         // Rust. `Cargo.toml` and `Cargo.lock` are TOML like any other.
@@ -128,8 +123,86 @@ extension LanguageRegistry {
         // Page templates of Go and Rust projects.
         LanguageDescriptor(id: .template, fileExtensions: ["tmpl", "gotmpl", "gohtml", "tera", "hbs"], symbolImageName: "doc.text"),
 
+        // Containers. A list of ignored files comes first, so that `Dockerfile.dockerignore` is one.
+        LanguageDescriptor(
+            id: .ignoreList,
+            fileExtensions: ["dockerignore", "containerignore", "gitignore"],
+            exactFileNames: [
+                ".containerignore", ".dockerignore", ".eslintignore", ".gcloudignore", ".gitattributes", ".gitignore", ".helmignore",
+                ".hgignore", ".ignore", ".npmignore", ".prettierignore", ".rgignore", ".stylelintignore", ".vercelignore", "codeowners",
+            ],
+            symbolImageName: "eye.slash"
+        ),
+        LanguageDescriptor(
+            id: .dockerfile,
+            fileExtensions: ["dockerfile", "containerfile"],
+            fileNameStems: ["dockerfile", "containerfile"],
+            symbolImageName: "shippingbox",
+            capabilities: [.fileOutline]
+        ),
+        LanguageDescriptor(
+            id: .unitFile,
+            fileExtensions: Set(UnitFileReader.quadletKinds + UnitFileReader.systemdKinds),
+            symbolImageName: "gearshape.2",
+            capabilities: [.fileOutline]
+        ),
+
+        // Configuration of any project.
+        LanguageDescriptor(
+            id: .yaml,
+            fileExtensions: ["yaml", "yml", "cff"],
+            exactFileNames: [
+                ".clang-format", ".clang-tidy", ".clangd", ".eslintrc", ".gemrc", ".prettierrc", ".stylelintrc", ".yamllint", "pubspec.lock",
+            ],
+            symbolImageName: "gearshape",
+            capabilities: [.fileOutline]
+        ),
+        LanguageDescriptor(
+            id: .toml,
+            fileExtensions: ["toml"],
+            // Podman and its libraries read these.
+            exactFileNames: ["containers.conf", "registries.conf", "storage.conf", "pipfile"],
+            symbolImageName: "gearshape",
+            capabilities: [.fileOutline]
+        ),
+        LanguageDescriptor(
+            id: .ini,
+            fileExtensions: ["cfg", "ini", "desktop"],
+            exactFileNames: [
+                ".coveragerc", ".editorconfig", ".flake8", ".gitconfig", ".gitmodules", ".npmrc", ".pylintrc", ".pypirc", "pip.conf",
+                "supervisord.conf",
+            ],
+            symbolImageName: "gearshape"
+        ),
+        LanguageDescriptor(
+            id: .environment, fileExtensions: ["env"], exactFileNames: [".flaskenv"], fileNameStems: [".env"], symbolImageName: "gearshape"
+        ),
+        LanguageDescriptor(id: .properties, fileExtensions: ["properties"], symbolImageName: "gearshape"),
+        LanguageDescriptor(id: .toolVersions, exactFileNames: [".tool-versions"], symbolImageName: "gearshape"),
+        LanguageDescriptor(
+            id: .serverConfig, fileExtensions: ["conf", "cnf"],
+            exactFileNames: [".htaccess", "caddyfile", "ssh_config", "sshd_config"], symbolImageName: "gearshape"
+        ),
+        LanguageDescriptor(id: .hcl, fileExtensions: ["hcl", "nomad", "tf", "tfvars"], symbolImageName: "gearshape"),
+        LanguageDescriptor(
+            id: .shell, fileExtensions: ["bash", "ksh", "sh", "zsh"],
+            exactFileNames: [".bash_aliases", ".bash_profile", ".bashrc", ".envrc", ".profile", ".zshenv", ".zshrc", "gradlew", "mvnw"],
+            symbolImageName: "terminal"
+        ),
+        LanguageDescriptor(
+            id: .makefile, fileExtensions: ["mk"], exactFileNames: ["gnumakefile"], fileNameStems: ["makefile"], symbolImageName: "hammer"
+        ),
+
         // Formats any project can use.
-        LanguageDescriptor(id: .json, fileExtensions: ["json"], symbolImageName: "curlybraces"),
+        LanguageDescriptor(
+            id: .json,
+            fileExtensions: ["json", "json5", "jsonc", "jsonl", "code-workspace", "geojson", "ndjson", "webmanifest"],
+            exactFileNames: [
+                ".babelrc", ".firebaserc", ".jshintrc", ".swcrc", ".watchmanconfig", "bun.lock", "composer.lock", "deno.lock", "flake.lock",
+                "pipfile.lock",
+            ],
+            symbolImageName: "curlybraces"
+        ),
         LanguageDescriptor(id: .xml, fileExtensions: ["xml", "svg"]),
         LanguageDescriptor(id: .html, fileExtensions: ["html", "htm"], symbolImageName: "doc.text"),
         LanguageDescriptor(id: .text, fileExtensions: ["txt"], symbolImageName: "doc.plaintext"),

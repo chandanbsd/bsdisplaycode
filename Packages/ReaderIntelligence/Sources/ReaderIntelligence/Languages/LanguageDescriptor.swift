@@ -25,6 +25,17 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let python = LanguageID("python")
     public static let toml = LanguageID("toml")
     public static let lockfile = LanguageID("lockfile")
+    public static let yaml = LanguageID("yaml")
+    public static let dockerfile = LanguageID("dockerfile")
+    public static let unitFile = LanguageID("unit-file")
+    public static let environment = LanguageID("environment")
+    public static let properties = LanguageID("properties")
+    public static let ignoreList = LanguageID("ignore-list")
+    public static let serverConfig = LanguageID("server-config")
+    public static let hcl = LanguageID("hcl")
+    public static let shell = LanguageID("shell")
+    public static let makefile = LanguageID("makefile")
+    public static let toolVersions = LanguageID("tool-versions")
     public static let text = LanguageID("text")
     public static let requirements = LanguageID("requirements")
     public static let ini = LanguageID("ini")
@@ -84,6 +95,8 @@ public struct LanguageDescriptor: Identifiable, Hashable, Sendable {
     public let fileExtensions: Set<String>
     /// Lowercase file names that identify the format whatever their extension.
     public let exactFileNames: Set<String>
+    /// Lowercase names that identify the format alone or with more after them, as in `Dockerfile.dev`.
+    public let fileNameStems: Set<String>
     /// The SF Symbol shown beside the file.
     public let symbolImageName: String
     public let capabilities: LanguageCapabilities
@@ -92,12 +105,14 @@ public struct LanguageDescriptor: Identifiable, Hashable, Sendable {
         id: LanguageID,
         fileExtensions: Set<String> = [],
         exactFileNames: Set<String> = [],
+        fileNameStems: Set<String> = [],
         symbolImageName: String = "chevron.left.forwardslash.chevron.right",
         capabilities: LanguageCapabilities = []
     ) {
         self.id = id
         self.fileExtensions = Set(fileExtensions.map { $0.lowercased() })
         self.exactFileNames = Set(exactFileNames.map { $0.lowercased() })
+        self.fileNameStems = Set(fileNameStems.map { $0.lowercased() })
         self.symbolImageName = symbolImageName
         self.capabilities = capabilities
     }
