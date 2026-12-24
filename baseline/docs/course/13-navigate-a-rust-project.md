@@ -63,7 +63,7 @@ Nothing is compiled, and no build script runs. The resolver uses only the types 
    ```
 
    Packs exist for Axum, Actix Web, Rocket, Tokio and Serde. Their `results` say what type a function such as `Router::new` returns, so a call on the result is recognized before the framework's source is on the iPad. [Rust packs](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustFrameworkPacks.swift), [navigator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRelationNavigator.swift)
-9. A name outside the workspace has a full path, such as `serde::Serialize`. `RustSourceStore` finds its version in the nearest `Cargo.lock`, or in an `=` requirement when there is none. The standard library uses the nearest `rust-toolchain` file, or else the `rust-version` of the package. The last is the oldest version the project supports, and the header says so. [Source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift), [toolchain](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustToolchain.swift)
+9. A name outside the workspace has a full path, such as `serde::Serialize`. `RustSourceStore` first asks where `Cargo.toml` takes the crate from, in the dependency or in `[patch]`, the table that puts another source in place of a crate. A Git repository, another registry or a folder outside the workspace ends the lookup with a reason, whatever the lock file says. Otherwise the version comes from the nearest `Cargo.lock`, or from an `=` requirement when there is none. The standard library uses the nearest `rust-toolchain` file, or else the `rust-version` of the package. The last is the oldest version the project supports, and the header says so. [Source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift), [toolchain](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustToolchain.swift)
 10. `SourceArchiveStore` downloads and unpacks. It is an actor, but an actor can start other work while one call waits. A dictionary of running tasks therefore makes two requests for a crate share one download:
 
     ```swift
@@ -84,7 +84,10 @@ Nothing is compiled, and no build script runs. The resolver uses only the types 
 ## Pitfalls and failure modes
 
 - `stable`, `beta` and `nightly` name no fixed release, so standard-library names give a reason. `1.75.0` or `nightly-2024-01-01` work.
-- A crate that `Cargo.lock` takes from Git or another registry is not downloaded. Without a lock file, a crate with an `=` requirement is looked up on crates.io, also when `Cargo.toml` names another registry for it or `[patch.crates-io]` takes it from Git. A different crate with the same name can then open.
+- A crate that `Cargo.toml` or `Cargo.lock` takes from Git or another registry is not downloaded, and crates.io is not asked for it.
+- Without a `Cargo.lock`, `[patch]` counts only for the crates that the project's own `Cargo.toml` files depend on. A crate that a downloaded crate requires with `=` opens from crates.io, also when the project patches it. The same goes for a crate that only `[replace]` or `.cargo/config.toml` takes from elsewhere, because neither is read.
+- A `[patch]` counts for every package in the folders below it, also when Cargo does not use it because the version does not fit or the package has a workspace of its own. Such a crate gives a reason, although the project uses the one from crates.io.
+- When `Cargo.lock` has the same version of a crate from two sources, such as two registries, neither opens.
 - A crate in a folder outside the opened workspace gives a reason. crates.io is not asked, because only the project knows that crate, as the comment in `release(of:from:)` says. Open the folder that holds both.
 - Macros with arguments are not expanded. A name that a macro was given is offered as a candidate at the macro call.
 - Every `#[cfg]` branch counts, so a function written for two platforms gives two candidates.
