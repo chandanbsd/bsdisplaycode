@@ -21,7 +21,7 @@ covers: what each folder of the repository holds and which document explains it
 | `baseline/design-system/` | How the app should look: icon, themes and colors, with a render. | [Design system](../../design-system/README.md) |
 | `baseline/desired-state/` | Accepted descriptions of planned work. | [Baseline instructions](../../baseline.md) |
 | `baseline/docs/` | These documents. | [Overview](../README.md) |
-| `baseline/flags/` | Open points for the engineer from the last documentation run. | [Baseline instructions](../../baseline.md) |
+| `baseline/flags/` | Open points for the engineer from the last documentation run. Without any, the folder does not exist. | [Baseline instructions](../../baseline.md) |
 | `baseline/interaction/` | How agents work with the engineer. | [Baseline instructions](../../baseline.md) |
 | `baseline/standards/` | Coding standards. Only the template so far. | [Baseline instructions](../../baseline.md) |
 | `BSDisplayCode.xcodeproj/` | App target, build phase and shared scheme. | [Deployment](../deploy/README.md#the-app-build) |
