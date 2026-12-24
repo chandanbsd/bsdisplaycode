@@ -38,6 +38,26 @@ enum LineHighlighter {
         }
     }
 
+    /// `go.mod` and `go.work`: comments, directives and versions.
+    static func goModule(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            let comment = line.text.range(of: "//").map(\.lowerBound)
+            var spans = comment.map { [line.span(from: $0, .comment)] } ?? []
+            let code = line.text[..<(comment ?? line.text.endIndex)]
+            for word in code.split(whereSeparator: \.isWhitespace) {
+                let isDirective = goDirectives.contains(String(word)) && word.startIndex == line.text.startIndex
+                let isVersion = word.first == "v" && word.dropFirst().first?.isNumber == true || word.first?.isNumber == true
+                guard isDirective || isVersion else { continue }
+                spans.append(line.span(from: word.startIndex, to: word.endIndex, isDirective ? .keyword : .number))
+            }
+            return spans
+        }
+    }
+
+    private static let goDirectives: Set<String> = [
+        "exclude", "go", "godebug", "ignore", "module", "replace", "require", "retract", "tool", "toolchain", "use",
+    ]
+
     private static func isNameCharacter(_ character: Character) -> Bool {
         character.isASCII && (character.isLetter || character.isNumber || "_-.".contains(character))
     }

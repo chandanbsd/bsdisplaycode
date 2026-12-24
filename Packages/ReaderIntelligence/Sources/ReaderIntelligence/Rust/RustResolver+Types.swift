@@ -11,12 +11,15 @@ extension RustResolver {
         case slice(TypeValue?)
         case tuple([TypeValue?])
         case external(String, arguments: [TypeValue?])
+        /// What something outside the workspace gives, as an expression that `RustExpression` reads:
+        /// `std::env::args().skip()`. Its type is written in source that is not here.
+        case unseen(String)
 
         var arguments: [TypeValue?] {
             switch self {
             case .declared(_, let arguments), .external(_, let arguments), .tuple(let arguments): arguments
             case .slice(let element): [element]
-            case .bounded, .primitive: []
+            case .bounded, .primitive, .unseen: []
             }
         }
     }
@@ -47,7 +50,7 @@ extension RustResolver {
         case .primitive(let name): name
         case .slice: "slice"
         case .tuple: "tuple"
-        case .external(let path, _): path
+        case .external(let path, _), .unseen(let path): path
         }
     }
 
@@ -192,12 +195,13 @@ extension RustResolver {
         }
     }
 
-    private func externalResult(of function: String) -> TypeValue? {
+    /// The type that calling something outside the workspace gives, or the call itself when it is not known here.
+    private func externalResult(of function: String) -> TypeValue {
         if let type = results.type(returnedBy: function, in: .rust) { return .external(type, arguments: []) }
         let name = SymbolTable.baseName(of: function)
         let owner = String(function.dropLast(name.count + 2))
         guard function.hasPrefix("std::"), RustStandardNames.constructors.contains(name),
-              SymbolTable.baseName(of: owner).first?.isUppercase == true else { return nil }
+              SymbolTable.baseName(of: owner).first?.isUppercase == true else { return .unseen("\(function)()") }
         return .external(owner, arguments: [])
     }
 
@@ -206,7 +210,21 @@ extension RustResolver {
             .first { $0.qualifiedName == variant.enclosingSymbol && $0.kind == .enum }.map { .declared($0, arguments: []) }
     }
 
+    /// The steps after something outside the workspace are kept with it.
+    private func type(after step: RustExpression.Step, onUnseen value: String) -> TypeValue? {
+        switch step {
+        case .field(let name): .unseen("\(value).\(name)")
+        case .method(let name): .unseen("\(value).\(name)()")
+        case .indexed: .unseen("\(value)[]")
+        case .iterated: .unseen("\(value)*")
+        case .unwrap: .unseen("\(value)?")
+        case .failure: .unseen("\(value)!")
+        case .payload: nil
+        }
+    }
+
     private func type(after step: RustExpression.Step, on type: TypeValue, at site: Site, depth: Int) -> TypeValue? {
+        if case .unseen(let value) = type { return self.type(after: step, onUnseen: value) }
         let value = pointee(of: type)
         switch step {
         case .field(let name):
@@ -277,6 +295,8 @@ extension RustResolver {
             return isMap ? .tuple(Array(arguments.prefix(2))) : arguments.first ?? nil
         case .bounded(let bounds):
             return bounds.lazy.compactMap { self.element(of: $0, depth: depth + 1) }.first
+        case .unseen(let value):
+            return .unseen("\(value)*")
         case .declared:
             // An iterator of the workspace says what it gives.
             return members(named: "Item", of: type, isCall: nil, depth: depth + 1).found.first.flatMap {
@@ -294,7 +314,7 @@ extension RustResolver {
         }
         guard members.found.isEmpty else { return nil }
         if let known = standardResult(name, on: type) { return known }
-        return members.external.flatMap(externalResult)
+        return members.external.map(externalResult)
     }
 
     /// What the methods of the standard library's containers give back.
@@ -342,6 +362,8 @@ extension RustResolver {
             return extensionMembers(named: name, of: "[]", otherwise: "std::primitive::slice::\(name)")
         case .tuple:
             return Members()
+        case .unseen(let value):
+            return Members(external: "\(value).\(name)")
         case .external(let path, let arguments):
             let base = SymbolTable.baseName(of: path)
             if RustStandardNames.pointers.contains(base), let content = arguments.last ?? nil {

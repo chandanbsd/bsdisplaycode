@@ -118,6 +118,15 @@ extension LanguageRegistry {
         LanguageDescriptor(id: .rust, fileExtensions: ["rs"], capabilities: [.fileOutline]),
         LanguageDescriptor(id: .rustToolchain, exactFileNames: ["rust-toolchain"], symbolImageName: "gearshape"),
 
+        // Go.
+        LanguageDescriptor(id: .go, fileExtensions: ["go"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .goModule, exactFileNames: ["go.mod", "go.work"], symbolImageName: "shippingbox"),
+        LanguageDescriptor(id: .goChecksums, exactFileNames: ["go.sum", "go.work.sum"], symbolImageName: "lock"),
+        LanguageDescriptor(id: .goVersion, exactFileNames: [".go-version"], symbolImageName: "gearshape"),
+
+        // Page templates of Go and Rust projects.
+        LanguageDescriptor(id: .template, fileExtensions: ["tmpl", "gotmpl", "gohtml", "tera", "hbs"], symbolImageName: "doc.text"),
+
         // Formats any project can use.
         LanguageDescriptor(id: .json, fileExtensions: ["json"], symbolImageName: "curlybraces"),
         LanguageDescriptor(id: .xml, fileExtensions: ["xml"]),

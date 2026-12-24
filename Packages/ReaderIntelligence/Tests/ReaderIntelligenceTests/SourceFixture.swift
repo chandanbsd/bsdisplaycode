@@ -17,6 +17,14 @@ struct SourceFixture {
         }
         let manifests = files.filter { ($0.key as NSString).lastPathComponent == "Cargo.toml" }
         await index.setCargoPackages(CargoParser.packages(in: manifests))
+        await index.setGoModules(
+            files.compactMap { path, text in
+                (path as NSString).lastPathComponent == "go.mod" ? GoModuleParser.module(text, at: path) : nil
+            },
+            workspaceFiles: files.filter { ($0.key as NSString).lastPathComponent == "go.work" }.map {
+                GoModuleParser.workspaceFile($0.value, at: $0.key)
+            }
+        )
         await index.setFrameworkResults(FrameworkResults(results))
     }
 

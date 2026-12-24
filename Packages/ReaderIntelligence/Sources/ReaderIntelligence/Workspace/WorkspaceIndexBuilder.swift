@@ -37,6 +37,7 @@ struct WorkspaceIndexBuilder: Sendable {
         await index.setJavaVisibility(JavaVisibility(overview.java.projects, libraries: library.folders))
         await index.setPythonScope(.workspace(roots: overview.python.importRoots(workspacePaths: contents.paths)))
         await index.setCargoPackages(overview.rust.packages)
+        await index.setGoModules(overview.go.modules, workspaceFiles: overview.go.workspaceFiles)
 
         // Library files come last, so a full index leaves them out before the reader's own files.
         let files = (contents.paths + library.files.keys.sorted()).filter { Self.provider(for: $0) != nil }
@@ -51,6 +52,7 @@ struct WorkspaceIndexBuilder: Sendable {
         var imports = snapshots.reduce(into: Set<String>()) { $0.formUnion($1.imports) }
         readJavaSources(snapshots, imports: imports, into: &overview.java)
         overview.rust.readTargets(from: snapshots)
+        overview.go.readEntryPoints(from: snapshots)
         // Rust code can use a dependency by its full path, without importing it.
         imports.formUnion(overview.rust.packages.flatMap(\.dependencies).map { CargoPackage.crateName(of: $0.package) })
         return Task.isCancelled ? nil : Result(index: index, overview: overview, imports: imports)
@@ -66,19 +68,23 @@ struct WorkspaceIndexBuilder: Sendable {
     private func readManifests(into overview: inout ProjectOverview) {
         var javaManifests: [String: String] = [:]
         var rustManifests: [String: String] = [:]
+        var goManifests: [String: String] = [:]
         for path in contents.paths {
             guard let language = LanguageRegistry.builtIn.descriptor(forPath: path)?.id else { continue }
             let isJavaManifest = language == .maven || language == .gradle
             let isRustManifest = RustProjectSummary.reads(path)
-            guard isJavaManifest || isRustManifest || AppleProjectSummary.reads(language, at: path)
+            let isGoManifest = GoProjectSummary.reads(language)
+            guard isJavaManifest || isRustManifest || isGoManifest || AppleProjectSummary.reads(language, at: path)
                 || PythonProjectSummary.reads(language, at: path), let text = try? contents.text(at: path) else { continue }
             if isJavaManifest { javaManifests[path] = text }
             if isRustManifest { rustManifests[path] = text }
+            if isGoManifest { goManifests[path] = text }
             overview.apple.read(text, at: path, as: language)
             overview.python.read(text, at: path, as: language)
         }
         overview.java.projects = JavaProject.parse(javaManifests)
         overview.rust = RustProjectSummary(manifests: rustManifests)
+        overview.go = GoProjectSummary(manifests: goManifests)
     }
 
     /// The saved source archives of the releases these projects declare: each one's folder, and each file's release.

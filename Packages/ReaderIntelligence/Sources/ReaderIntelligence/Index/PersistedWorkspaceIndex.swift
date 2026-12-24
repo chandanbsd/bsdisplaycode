@@ -4,7 +4,7 @@ import Foundation
 /// or from another version or revision is ignored and the workspace is indexed again.
 struct PersistedWorkspaceIndex: Codable, Sendable {
     /// Raised whenever the stored shape, or what an indexer records, changes.
-    static let currentSchemaVersion = 6
+    static let currentSchemaVersion = 7
 
     let schemaVersion: Int
     let workspaceKey: String
