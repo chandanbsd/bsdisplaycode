@@ -22,9 +22,9 @@ flowchart LR
     List --> Remove[Swipe to remove an imported pack]
 ```
 
-1. Tap the call's name in Swift, such as `Image` in `Image("Logo")`, or the string itself in Java and Python.
+1. Tap the call's name in Swift, such as `Image` in `Image("Logo")`, or the string itself in Java, Python, Rust and Go.
 2. Look at **Frameworks** in the sidebar to see which packs apply to the open project.
-3. Tap **Rules** to see every pack with its number of rules. Built in are SwiftUI, UIKit, AppKit, Foundation, Core Data & SwiftData, Django, Flask, FastAPI and SQLAlchemy.
+3. Tap **Rules** to see every pack with its number of rules. Built in are SwiftUI, UIKit, AppKit, Foundation, Core Data & SwiftData, Django, Flask, FastAPI, SQLAlchemy, Axum, Actix Web, Rocket, Tokio, Serde, Go net/http and templates, Gin, Echo and GORM. Tokio's pack shows **0 rules**, because it only says which types Tokio's functions return.
 4. Tap **Import Rule Pack (JSON)** and pick a file. It is checked, saved on the iPad and used at once.
 5. Swipe left on an imported pack and tap **Remove**.
 
@@ -49,10 +49,35 @@ This pack makes `render("home")` in Java open `templates/home.html`:
 }
 ```
 
+In Python, Rust and Go, a pack needs `relations`, and for Rust and Go schema version 3. This one opens `pages/home.html` for `acme::site().open("home")` in Rust. The `results` say that `acme::site` returns an `acme::Page`:
+
+```json
+{
+  "schemaVersion": 3,
+  "id": "example.acme",
+  "displayName": "Acme",
+  "relations": [
+    {
+      "id": "page",
+      "description": "Page",
+      "kind": "resource",
+      "language": "rust",
+      "callees": ["acme::Page::open"],
+      "argument": { "index": 0 },
+      "targetPatterns": ["pages/{value}.html"]
+    }
+  ],
+  "results": [
+    { "language": "rust", "callees": ["acme::site"], "type": "acme::Page" }
+  ]
+}
+```
+
 ## When things go wrong
 
-- **Rule Pack Error** says what is wrong with a pack. It must be at most 1 MB, use schema version `1` or `2`, have unique names, and use relative patterns without `..`, backslashes or web addresses. A message about missing data means that a field is absent. Every field of the rule above is needed.
+- **Rule Pack Error** says what is wrong with a pack. It must be at most 1 MB, use schema version `1`, `2` or `3`, have unique names, and use relative patterns without `..`, backslashes or web addresses. A message about missing data means that a field is absent. Every field of the rule in the first example is needed.
 - An identifier of a built-in pack cannot be used again. An imported pack with the same identifier as an earlier import replaces it.
+- A pack whose `rules` name Python, Rust or Go is accepted, but its rules do nothing there. Use `relations`.
 - A string that is computed, as in `Image(name)`, cannot be followed, and an alert says so.
 
 ## Limits today

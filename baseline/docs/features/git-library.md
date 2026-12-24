@@ -37,4 +37,4 @@ flowchart LR
 
 ## Limits today
 
-The library reads public repositories over HTTPS without signing in, and cannot push. An address that redirects is refused, so enter the final one. Pull replaces the branch's earlier saved revision. [Read a saved Git repository](../course/02-read-a-saved-repository.md)
+The library reads public repositories over HTTPS without signing in, and cannot push. An address that redirects is refused, so enter the final one. Pull replaces the branch's earlier saved revision. A repository saved before the app could read Rust and Go does not show those files until a Pull finds a new revision, or until you remove and clone it again. [Read a saved Git repository](../course/02-read-a-saved-repository.md)
