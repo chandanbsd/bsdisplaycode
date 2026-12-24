@@ -45,8 +45,7 @@ public actor RustSourceStore {
         _ external: ExternalSymbolReference, fromFile file: String, summary: RustProjectSummary
     ) async -> LibraryLookup {
         do {
-            let path = external.dotted.components(separatedBy: "::")
-            return .found(try await locate(path, from: origin(ofFile: file, in: summary), hops: 0))
+            return .found(try await locate(external.dotted, from: origin(ofFile: file, in: summary), hops: 0))
         } catch {
             return .unavailable(reason: (error as? LibraryUnavailable)?.reason ?? error.localizedDescription)
         }
@@ -61,14 +60,23 @@ public actor RustSourceStore {
         )
     }
 
-    private func locate(_ path: [String], from origin: Origin, hops: Int) async throws -> LibraryLocation {
-        guard let crate = path.first, hops <= Self.maxHops else { throw LibraryUnavailable(reason: "There is no name to look up.") }
+    /// - Parameter name: A path such as `serde::Serialize`, or a member of what something gives, such as
+    ///   `std::env::args().next`.
+    private func locate(_ name: String, from origin: Origin, hops: Int) async throws -> LibraryLocation {
+        guard let expression = RustExpression(name), hops <= Self.maxHops else {
+            throw LibraryUnavailable(reason: "'\(name)' could not be followed to its declaration.")
+        }
+        let path: [String] = switch expression.base {
+        case .path(let path), .call(let path): path
+        case .literal, .value: []
+        }
+        guard let crate = path.first else { throw LibraryUnavailable(reason: "There is no name to look up.") }
         let isStandard = RustModuleGraph.standardCrates.contains(crate)
         let (tree, next) = isStandard
             ? (try await standardLibrary(for: origin), origin) : try await self.crate(crate, from: origin)
 
         let resolver = await tree.index.rustResolver
-        let entities = resolver.entities(inLibrary: path, crate: isStandard ? crate : nil)
+        let entities = resolver.entities(inLibrary: expression, crate: isStandard ? crate : nil)
         let targets = entities.compactMap(resolver.target)
         // Why this release was chosen is only a question for the standard library.
         let note: String? = if isStandard, case .release(_, let note) = origin.toolchain { note } else { nil }
@@ -85,17 +93,17 @@ public actor RustSourceStore {
         }
         // A crate can offer what another declares, as `serde` does with `serde_core`.
         var failure: (any Error)?
-        for case .external(let path) in entities {
+        for case .external(let other) in entities where other != name {
             do {
-                return try await locate(path.components(separatedBy: "::"), from: next, hops: hops + 1)
+                return try await locate(other, from: next, hops: hops + 1)
             } catch {
                 failure = failure ?? error
             }
         }
         if let failure { throw failure }
-        if isStandard, let template = numericTemplate(for: path, in: tree, note: note) { return template }
+        if isStandard, expression.steps.isEmpty, let template = numericTemplate(for: path, in: tree, note: note) { return template }
         throw LibraryUnavailable(
-            reason: "'\(path.joined(separator: "::"))' was not found in \(tree.library.name) \(tree.library.version). A macro may generate it."
+            reason: "'\(name)' was not found in \(tree.library.name) \(tree.library.version). A macro may generate it."
         )
     }
 

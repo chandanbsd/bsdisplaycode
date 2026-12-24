@@ -18,6 +18,36 @@ struct LiveSourcesTests {
         }
     }
 
+    @Test("Go's standard library and modules")
+    func go() async throws {
+        let folder = try TemporaryDirectory()
+        let store = GoSourceStore(directory: folder.url, transport: HTTPSSourceTransport())
+        // Without a go.sum, the checksums come from Go's public database.
+        let summary = GoProjectSummary(manifests: ["go.mod": """
+        module app
+        go 1.22.3
+        require (
+        \tgithub.com/gin-gonic/gin v1.10.0
+        \tgithub.com/BurntSushi/toml v1.3.2
+        \tgopkg.in/yaml.v3 v3.0.1
+        \tgorm.io/gorm v1.25.10
+        \tgithub.com/labstack/echo/v4 v4.12.0
+        )
+        """])
+        for name in [
+            "fmt.Println", "net/http.Server.ListenAndServe", "net/http.ResponseWriter.Header().Set", "net/http.Get()#0.Body.Close",
+            "builtin.len", "builtin.error.Error", "context", "os.Open()#0.Read", "strings.Builder.WriteString", "time.Now().Add",
+            "encoding/json.NewDecoder().Decode",
+            "github.com/gin-gonic/gin.Default", "github.com/gin-gonic/gin.Engine.GET", "github.com/gin-gonic/gin.Context.JSON",
+            "github.com/BurntSushi/toml.Decode", "gopkg.in/yaml.v3.Unmarshal", "gorm.io/gorm.DB.Preload", "gorm.io/gorm.DB.Where().Find",
+            "github.com/labstack/echo/v4.New().GET",
+        ] {
+            let started = Date()
+            let lookup = await store.locate(ExternalSymbolReference(language: .go, dotted: name), fromFile: "main.go", summary: summary)
+            #expect(Self.show(lookup, name, Date().timeIntervalSince(started)) != nil, "\(name)")
+        }
+    }
+
     @Test("Rust's standard library and crates")
     func rust() async throws {
         let folder = try TemporaryDirectory()
@@ -39,6 +69,7 @@ struct LiveSourcesTests {
             "std::println", "std::vec", "std::clone::Clone::clone", "std::sync::Arc::new", "std::io::Read", "std::fmt::Display",
             "std::iter::Iterator::map", "std::fs::read_to_string", "std::result::Result::Ok", "std::sync::Mutex::lock",
             "serde::Serialize", "serde::de::Deserialize", "axum::Router::route", "axum::routing::get", "axum::Json", "axum::extract::State",
+            "std::env::args().next", "std::fs::read_to_string()?.trim", "tokio::net::TcpListener::bind()^?.accept",
             "tokio::main", "tokio::spawn", "tokio::sync::mpsc::channel", "tokio::net::TcpListener::bind", "tokio::select",
         ] {
             let started = Date()

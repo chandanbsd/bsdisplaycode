@@ -43,6 +43,12 @@ enum RustStandardNames {
         "try_into": "std::convert::TryInto::try_into",
     ]
 
+    /// Traits that have no methods besides those above and the ones an implementation writes itself.
+    static let closedTraits: Set<String> = [
+        "Clone", "Copy", "Debug", "Default", "Deref", "DerefMut", "Display", "Drop", "Eq", "Error", "From", "FromStr", "Hash", "Into",
+        "Ord", "PartialEq", "PartialOrd", "Send", "Sync", "TryFrom", "Unpin",
+    ]
+
     // MARK: - Containers
 
     /// Types whose members are those of what they hold.

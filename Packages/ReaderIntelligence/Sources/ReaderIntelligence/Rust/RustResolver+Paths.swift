@@ -17,7 +17,13 @@ extension RustResolver {
         case "crate", "self", "super":
             current = ancestor(first, of: module)
         case "Self":
-            current = selfEntity(at: site, depth: depth + 1).map { [$0] } ?? []
+            // `Self::Item` in an `impl` block is the one that block declares.
+            if let name = rest.first, let own = ownItem(name, at: site) {
+                current = [own]
+                rest = rest.dropFirst()
+            } else {
+                current = selfEntity(at: site, depth: depth + 1).map { [$0] } ?? []
+            }
         default:
             current = lookup(
                 first, rest.isEmpty ? namespace : .type, from: site, module: module, moduleScope: moduleScope, depth: depth + 1
@@ -353,6 +359,17 @@ extension RustResolver {
 
     private func pathEntities(_ members: Members) -> [Entity] {
         members.found.isEmpty ? members.external.map { [.external($0)] } ?? [] : members.found.map { .declaration($0.declaration) }
+    }
+
+    private func ownItem(_ name: String, at site: Site) -> Entity? {
+        guard let block = site.facts.implementations.filter({ $0.contains(site.offset) }).max(by: { $0.start < $1.start }) else {
+            return nil
+        }
+        let found = table.declarations.entries(named: name, in: site.file.filePath).filter {
+            self.block(around: $0) == block && $0.kind != .extension
+                && $0.enclosingSymbol.map(SymbolTable.baseName) == SymbolTable.baseName(of: block.target)
+        }
+        return found.single.map(Entity.declaration)
     }
 
     private func selfEntity(at site: Site, depth: Int) -> Entity? {

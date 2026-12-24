@@ -44,6 +44,8 @@ struct GoPackageGraph: Sendable {
 
     func package(of file: String) -> Int? { packageByFile[file] }
 
+    func package(inDirectory directory: String) -> Int? { packageByDirectory[directory] }
+
     /// The module whose folder holds a file.
     func module(of file: String) -> GoModule? {
         WorkspacePath.ancestors(of: file).lazy.compactMap { folder in modules.first { $0.directory == folder } }.first
@@ -64,6 +66,13 @@ struct GoPackageGraph: Sendable {
             if let package = package(path, below: prefix, in: directory) { return package }
         }
         return nil
+    }
+
+    /// The package with an import path, in a module of the workspace or in any `vendor` folder.
+    func package(importedAnywhereAs path: String) -> Int? {
+        let vendored = packageByDirectory.first { $0.key == "vendor/\(path)" || $0.key.hasSuffix("/vendor/\(path)") }?.value
+        return vendored ?? modules.sorted { $0.path.count > $1.path.count }.lazy
+            .compactMap { self.package(path, below: $0.path, in: $0.directory) }.first
     }
 
     private func package(_ path: String, below prefix: String, in directory: String) -> Int? {

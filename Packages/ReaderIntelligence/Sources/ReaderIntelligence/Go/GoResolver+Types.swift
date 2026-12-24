@@ -122,7 +122,7 @@ extension GoResolver {
         return current
     }
 
-    private func isType(_ entity: Entity) -> Bool {
+    func isType(_ entity: Entity) -> Bool {
         switch entity {
         case .declaration(let declaration): declaration.kind.isType || declaration.kind == .typeAlias
         case .local(let binding, _): binding.kind == .typeParameter
@@ -132,7 +132,7 @@ extension GoResolver {
     }
 
     /// The type of what a name stands for.
-    private func value(of entity: Entity, at site: Site, depth: Int) -> TypeValue? {
+    func value(of entity: Entity, at site: Site, depth: Int) -> TypeValue? {
         switch entity {
         case .package, .externalPackage:
             return .package(entity)
@@ -172,7 +172,7 @@ extension GoResolver {
         }
     }
 
-    private func type(after step: GoExpression.Step, on type: TypeValue, from file: FileIndexSnapshot, depth: Int) -> TypeValue? {
+    func type(after step: GoExpression.Step, on type: TypeValue, from file: FileIndexSnapshot, depth: Int) -> TypeValue? {
         guard depth < Self.maxDepth else { return nil }
         if case .unseen(let name) = type { return self.type(after: step, onUnseen: name) }
         switch step {

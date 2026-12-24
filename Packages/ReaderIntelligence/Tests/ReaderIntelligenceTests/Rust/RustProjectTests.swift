@@ -15,6 +15,8 @@ struct RustProjectTests {
         [workspace.dependencies]
         serde = { version = "1.0", features = ["derive"] }
         core-types = { path = "crates/types" }
+        [patch.crates-io]
+        serde_json = { path = "crates/json" }
         """,
         "crates/api/Cargo.toml": """
         [package]
@@ -57,7 +59,7 @@ struct RustProjectTests {
         let described = api.dependencies.map { "\($0.kind.rawValue) \($0.name)=\($0.package) \($0.requirement ?? "-") \($0.directory ?? "-") \($0.target ?? "")" }
         #expect(described == [
             "normal core_types=core-types - crates/types ", "normal from_git=from-git - - ",
-            "normal renamed=real-name =1.2.3 - ", "normal serde=serde 1.0 - ", "normal serde_json=serde_json 1 - ",
+            "normal renamed=real-name =1.2.3 - ", "normal serde=serde 1.0 - ", "normal serde_json=serde_json 1 crates/json ",
             "development tempfile=tempfile 3 - ", "build cc=cc 1 - ", "normal libc=libc 0.2 - cfg(unix)",
         ])
         #expect(api.dependencies.first { $0.name == "renamed" }?.exactVersion == "1.2.3")

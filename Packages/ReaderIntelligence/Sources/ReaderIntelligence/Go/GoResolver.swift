@@ -191,7 +191,7 @@ struct GoResolver: SymbolResolver {
     }
 
     /// What a package declares under a name. Declarations in test files are there for tests only.
-    private func declarations(named name: String, in package: Int, from file: FileIndexSnapshot) -> [SymbolDeclaration] {
+    func declarations(named name: String, in package: Int, from file: FileIndexSnapshot) -> [SymbolDeclaration] {
         let isTest = file.filePath.hasSuffix("_test.go")
         return graph.packages[package].files.flatMap { path in
             isTest || !path.hasSuffix("_test.go") ? table.declarations.entries(named: name, in: path) : []

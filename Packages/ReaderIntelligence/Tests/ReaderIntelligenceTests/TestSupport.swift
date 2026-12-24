@@ -114,7 +114,8 @@ extension WorkspaceIntelligence {
                 java: JavaSourceStore(directory: folder("Java"), transport: transport),
                 python: PythonSourceStore(directory: folder("Python"), transport: transport),
                 swift: SwiftSourceStore(directory: folder("Swift"), transport: transport),
-                rust: RustSourceStore(directory: folder("Rust"), transport: transport)
+                rust: RustSourceStore(directory: folder("Rust"), transport: transport),
+                go: GoSourceStore(directory: folder("Go"), transport: transport)
             ),
             indexDirectory: folder("Indexes")
         )

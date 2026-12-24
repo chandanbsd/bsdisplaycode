@@ -48,10 +48,11 @@ struct FrameworkRelationNavigator {
     /// can go on.
     func destination(at offset: Int, in path: String) -> NavigationOutcome? {
         guard !rules.isEmpty, let file = table.files[path] else { return nil }
+        let callees = Set(rules.flatMap(\.callees))
         for call in resolver.callSites(in: file) {
             guard let argument = call.arguments.first(where: {
                 $0.kind != .name && $0.range.contains(utf16Offset: offset)
-            }), let callee = resolver.externalCallee(of: call, in: file) else { continue }
+            }), let callee = resolver.callee(of: call, in: file, among: callees) else { continue }
             let matching = rules.filter { $0.callees.contains(callee) && $0.argument.matches(argument, of: call) }
             guard !matching.isEmpty else { continue }
             return outcome(of: matching.map { match($0, argument: argument, call: call, file: file) }, value: argument.value)
@@ -215,11 +216,12 @@ struct FrameworkRelationNavigator {
     /// The arguments that name a route's views: its own, or those of the calls chained after it.
     private func views(of call: CallSite, rule: FrameworkRelationRule, file: FileIndexSnapshot) -> [CallArgument] {
         guard let selector = rule.handlerArgument else { return [] }
-        return ([call] + handlerCalls(after: call, rule: rule, file: file)).flatMap { call in
-            call.arguments.filter { argument in
-                argument.kind == .name && selector.matches(argument, of: call)
-                    && (argument.wrappers.last.map(rule.handlerWrappers.contains) ?? true)
-            }
+        return ([call] + handlerCalls(after: call, rule: rule, file: file)).flatMap { call -> [CallArgument] in
+            let names = call.arguments.filter { $0.kind == .name && selector.matches($0, of: call) }
+            let wrapped = names.filter { $0.wrappers.last.map(rule.handlerWrappers.contains) ?? false }
+            // `HandlerFunc(list)` is about `list`. Any other call stands for the function that makes the view.
+            return wrapped.isEmpty
+                ? names.filter { $0.wrappers.isEmpty && !rule.handlerWrappers.contains(SymbolTable.baseName(of: $0.value)) } : wrapped
         }
     }
 
@@ -258,13 +260,14 @@ struct FrameworkRelationNavigator {
     /// Every call that declares a route, by file and position.
     private func routeSites() -> [RouteSite] {
         let routeRules = rules.filter { $0.kind == .route }
+        let callees = Set(routeRules.flatMap(\.callees))
         // Resolving a callee is the slow part, so calls whose last name no rule mentions are skipped first.
-        let lastNames = Set(routeRules.flatMap(\.callees).map(SymbolTable.baseName))
+        let lastNames = Set(callees.map(SymbolTable.baseName))
         guard !lastNames.isEmpty else { return [] }
         return table.files(in: resolver.language).flatMap { file in
             resolver.callSites(in: file).flatMap { call -> [RouteSite] in
                 guard lastNames.contains(SymbolTable.baseName(of: call.callee)),
-                      let callee = resolver.externalCallee(of: call, in: file) else { return [] }
+                      let callee = resolver.callee(of: call, in: file, among: callees) else { return [] }
                 return routeRules.filter { $0.callees.contains(callee) }.compactMap { rule in
                     call.arguments.first { $0.kind == .string && rule.argument.matches($0, of: call) }
                         .map { RouteSite(call: call, file: file, rule: rule, path: $0) }

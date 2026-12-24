@@ -9,6 +9,18 @@ public struct GoRequirement: Hashable, Sendable, Identifiable {
     public let isIndirect: Bool
 }
 
+/// The published module that provides a package.
+struct GoRelease: Hashable, Sendable {
+    /// The path that code imports it by, which a `replace` line can point at another module.
+    let importPath: String
+    let path: String
+    let version: String
+    /// The `h1` checksum in a `go.sum`, when one lists it.
+    let checksum: String?
+    /// The folder that stands for it instead.
+    let replacedBy: String?
+}
+
 /// A `replace` line: another module, or a folder, that stands for a required one.
 struct GoReplacement: Hashable, Sendable {
     let path: String

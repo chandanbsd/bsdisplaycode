@@ -306,12 +306,18 @@ extension RustIndexer {
         )
         facts.implementations.append(RustFileFacts.Implementation(
             target: target, trait: trait, scope: outer.name, start: visible.lowerBound, end: visible.upperBound,
-            typeParameters: typeParameters
+            typeParameters: typeParameters, blanket: blanket(targetRange, typeParameters)
         ))
         reading(.implementation, named: declaration.qualifiedName, to: end) { indexer in
             if body < end { indexer.readItems(body + 1..<end) }
         }
         return end + 1
+    }
+
+    private func blanket(_ target: Range<Int>, _ typeParameters: [String]) -> RustFileFacts.Implementation.Blanket? {
+        guard target.count == 1, typeParameters.contains(list.text(target.lowerBound)) else { return nil }
+        let parameter = facts.bindings.last { $0.kind == .typeParameter && $0.name == list.text(target.lowerBound) }
+        return parameter?.type == nil ? .everyType : .withinBounds
     }
 
     // MARK: - Modules and imports

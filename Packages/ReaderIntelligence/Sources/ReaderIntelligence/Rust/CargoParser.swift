@@ -7,6 +7,8 @@ enum CargoParser {
         let directory: String
         let package: TOMLValue?
         let dependencies: TOMLValue?
+        /// Folders that `[patch.crates-io]` puts in place of published crates, by crate.
+        let patches: [String: String]
     }
 
     /// - Parameter manifests: The text of each `Cargo.toml`, by path.
@@ -14,9 +16,11 @@ enum CargoParser {
         let documents = manifests.mapValues { TOMLValue.table(TOMLDocument.parse($0)) }
         let workspaces = documents.compactMap { path, document in
             document["workspace"].map {
-                Workspace(
-                    directory: (path as NSString).deletingLastPathComponent, package: $0["package"],
-                    dependencies: $0["dependencies"]
+                let directory = (path as NSString).deletingLastPathComponent
+                let patches = document[path: "patch", "crates-io"]?.tableValue ?? [:]
+                return Workspace(
+                    directory: directory, package: $0["package"], dependencies: $0["dependencies"],
+                    patches: patches.compactMapValues { $0["path"]?.stringValue.map { WorkspacePath.joining(directory, $0) } }
                 )
             }
         }
@@ -95,10 +99,11 @@ enum CargoParser {
         let source = isInherited ? workspace?.dependencies?[name] ?? value : value
         let base = isInherited ? workspace?.directory ?? directory : directory
         let isOptional = value["optional"] == .bool(true)
+        let package = source["package"]?.stringValue ?? name
         return CargoDependency(
-            name: CargoPackage.crateName(of: name), package: source["package"]?.stringValue ?? name,
+            name: CargoPackage.crateName(of: name), package: package,
             requirement: source.stringValue ?? source["version"]?.stringValue, kind: kind, target: target,
-            directory: source["path"]?.stringValue.map { WorkspacePath.joining(base, $0) },
+            directory: source["path"]?.stringValue.map { WorkspacePath.joining(base, $0) } ?? workspace?.patches[package],
             git: source["git"]?.stringValue, isOptional: isOptional
         )
     }

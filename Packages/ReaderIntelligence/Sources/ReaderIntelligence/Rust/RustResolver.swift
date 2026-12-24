@@ -158,7 +158,11 @@ struct RustResolver: SymbolResolver {
         if let expression = RustExpression(receiver), let type = type(of: expression, at: site, depth: 0) {
             let members = members(named: reference.name, of: type, isCall: isCall, depth: 0)
             if !members.found.isEmpty {
-                return resolution(of: members.found.map { .declaration($0.declaration) }, for: reference, at: site)
+                let found = resolution(of: members.found.map { .declaration($0.declaration) }, for: reference, at: site)
+                guard !members.isCertain, case .resolved(let target) = found.outcome else { return found }
+                return ReferenceResolution(outcome: .ambiguous(
+                    [target], reason: "'\(name(of: type))' has this method only if it meets the bounds of a trait's implementation."
+                ))
             }
             if let external = members.external { return .external(external, name: reference.name) }
             return .unresolved("'\(name(of: type))' declares no '\(reference.name)' that this reader can see.")

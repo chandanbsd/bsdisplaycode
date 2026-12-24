@@ -29,9 +29,11 @@ struct RustSourceStoreTests {
         "core/src/str.rs": "impl str {\n    pub fn len(&self) -> usize { 0 }\n}\n", "core/src/num/mod.rs": "",
         "core/src/num/uint_macros.rs": "macro_rules! uint_impl { ($t:ty) => {\n    pub const fn pow(self) -> Self { self }\n} }\n",
         "alloc/Cargo.toml": "[package]\nname = \"alloc\"\n[dependencies]\ncore = { path = \"../core\" }\n",
-        "alloc/src/lib.rs": "pub mod vec;\n", "alloc/src/vec.rs": "pub struct Vec<T>(T);\nimpl<T> Vec<T> { pub fn push(&mut self) {} }\n",
+        "alloc/src/lib.rs": "pub mod vec;\npub mod string;\n",
+        "alloc/src/string.rs": "use core::ops;\nuse core::str;\npub struct String { vec: u8 }\nimpl ops::Deref for String { type Target = str; }\n", "alloc/src/vec.rs": "pub struct Vec<T>(T);\nimpl<T> Vec<T> { pub fn push(&mut self) {} }\n",
         "std/Cargo.toml": "[package]\nname = \"std\"\n[dependencies]\nalloc = { path = \"../alloc\" }\ncore = { path = \"../core\" }\n",
-        "std/src/lib.rs": "extern crate alloc as alloc_crate;\npub use core::option;\npub use alloc_crate::vec;\n#[macro_use]\nmod macros;\n",
+        "std/src/lib.rs": "extern crate alloc as alloc_crate;\npub use core::option;\npub use alloc_crate::vec;\npub use alloc_crate::string;\npub mod fs;\n#[macro_use]\nmod macros;\n",
+        "std/src/fs.rs": "use crate::option;\npub fn read() -> option::Option<String> { None }\n",
         "std/src/macros.rs": "#[macro_export]\nmacro_rules! println { ($($arg:tt)*) => {} }\n",
     ].map { ("rust-src-1.75.0/rust-src/lib/rustlib/src/rust/library/\($0.key)", $0.value) }))
 
@@ -143,6 +145,7 @@ struct RustSourceStoreTests {
             ("std::option::Option::map", "impl<T> Option<T> { pub fn map(self) {} }"),
             ("std::vec::Vec::push", "impl<T> Vec<T> { pub fn push(&mut self) {} }"), ("std::println", "macro_rules! println { ($($arg:tt)*) => {} }"),
             ("std::primitive::str::len", "pub fn len(&self) -> usize { 0 }"),
+            ("std::string::String::len", "pub fn len(&self) -> usize { 0 }"), ("std::fs::read()?.len", "pub fn len(&self) -> usize { 0 }"),
             ("std::primitive::u32::pow", "pub const fn pow(self) -> Self { self }"),
         ] {
             #expect(try await follow(path, store, summary()) == prefix + line)

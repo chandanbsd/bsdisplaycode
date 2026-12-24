@@ -7,7 +7,9 @@ import Foundation
 /// - `.items` is a field, `.first()` a method call, `[]` what an index gives and `*` what iterating gives.
 /// - `?` is the value inside an `Option` or `Result`, `!` the error of a `Result`, and `~Event::Created#0` the first value inside a matched variant.
 ///
-/// `&`, `*`, `.await` and generic arguments of calls are left out, because they do not change where a member is
+/// - `^` is what awaiting gives.
+///
+/// `&`, `*` and generic arguments of calls are left out, because they do not change where a member is
 /// declared.
 struct RustExpression: Hashable, Sendable {
     enum Base: Hashable, Sendable {
@@ -24,6 +26,7 @@ struct RustExpression: Hashable, Sendable {
         case iterated
         case unwrap
         case failure
+        case awaited
         case payload(path: [String], index: Int)
     }
 
@@ -58,6 +61,7 @@ struct RustExpression: Hashable, Sendable {
     private static func takeStep(from rest: inout Substring) -> Step? {
         if take("?", from: &rest) { return .unwrap }
         if take("!", from: &rest) { return .failure }
+        if take("^", from: &rest) { return .awaited }
         if take("[]", from: &rest) { return .indexed }
         if take("*", from: &rest) { return .iterated }
         if take(".", from: &rest) {
