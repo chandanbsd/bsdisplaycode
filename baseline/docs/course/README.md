@@ -15,3 +15,5 @@ covers: the course index, one chapter per outcome the reader can reach, from ope
 10. [Preview Apple resources and framework rules](10-preview-apple-resources-and-rules.md), and manage JSON rule packs.
 11. [Navigate a Java project](11-navigate-a-java-project.md) through imports, build modules, annotations and library sources.
 12. [Navigate a Python project](12-navigate-a-python-project.md) through imports, classes, framework routes and pinned library source.
+13. [Navigate a Rust project](13-navigate-a-rust-project.md) through crates, modules, traits, framework routes and pinned crates.
+14. [Navigate a Go project](14-navigate-a-go-project.md) through packages, embedding, interfaces, framework routes and required modules.
