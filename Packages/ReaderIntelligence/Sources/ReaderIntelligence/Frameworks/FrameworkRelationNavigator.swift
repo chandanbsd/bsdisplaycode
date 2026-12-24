@@ -53,9 +53,16 @@ struct FrameworkRelationNavigator {
             guard let argument = call.arguments.first(where: {
                 $0.kind != .name && $0.range.contains(utf16Offset: offset)
             }), let callee = resolver.callee(of: call, in: file, among: callees) else { continue }
-            let matching = rules.filter { $0.callees.contains(callee) && $0.argument.matches(argument, of: call) }
-            guard !matching.isEmpty else { continue }
-            return outcome(of: matching.map { match($0, argument: argument, call: call, file: file) }, value: argument.value)
+            let about = rules.filter { $0.callees.contains(callee) }
+            let matching = about.filter { $0.argument.matches(argument, of: call) }
+            // `:home` in `get "/", PageController, :home` names the view's function, as `only: [:index]` does.
+            let members = about.filter { rule in
+                rule.handlerMember?.matches(argument, of: call) == true || (!rule.actions.isEmpty && argument.label == "only")
+            }
+            guard !matching.isEmpty || !members.isEmpty else { continue }
+            let matches = matching.map { match($0, argument: argument, call: call, file: file) }
+                + members.map { view(of: call, rule: $0, file: file, member: argument.value) }
+            return outcome(of: matches, value: argument.value)
         }
         return nil
     }
@@ -80,22 +87,26 @@ struct FrameworkRelationNavigator {
         _ rule: FrameworkRelationRule, argument: CallArgument, call: CallSite, file: FileIndexSnapshot
     ) -> Match {
         switch rule.kind {
-        case .resource: resource(named: argument.value, rule: rule)
+        case .resource: resource(named: argument.value, rule: rule, call: call)
         case .symbol: symbol(named: argument.value, rule: rule, call: call, file: file)
         case .module: module(named: argument.value, from: file.filePath)
         case .table: tableOrColumn(named: argument.value, rule: rule)
         case .endpoint: endpoint(named: argument.value, rule: rule)
         case .route: view(of: call, rule: rule, file: file)
         case .field: field(named: argument.value, call: call, file: file)
+        case .label: label(argument.value, rule: rule, file: file)
         }
     }
 
     // MARK: - Kinds of relation
 
-    private func resource(named value: String, rule: FrameworkRelationRule) -> Match {
+    private func resource(named value: String, rule: FrameworkRelationRule, call: CallSite) -> Match {
         do {
+            let module = moduleName(around: call, without: rule.moduleSuffix)
             let patterns = try rule.targetPatterns.map {
-                try WorkspacePathPattern($0, value: value, transforms: rule.transforms)
+                try WorkspacePathPattern(
+                    $0.replacingOccurrences(of: "{module}", with: module), value: value, transforms: rule.transforms
+                )
             }
             let paths = patterns.flatMap { $0.matches(in: workspaceFiles) }
             guard !paths.isEmpty else {
@@ -112,6 +123,35 @@ struct FrameworkRelationNavigator {
         } catch {
             return .nothing(error.localizedDescription)
         }
+    }
+
+    /// `order_item` for a call in `MyAppWeb.OrderItemController.show/2`.
+    private func moduleName(around call: CallSite, without suffix: String?) -> String {
+        let parts = call.scope.split(separator: ".").filter { $0.first?.isUppercase == true }
+        var name = parts.last.map(String.init) ?? ""
+        if let suffix, name.hasSuffix(suffix), name != suffix { name = String(name.dropLast(suffix.count)) }
+        return ValueTransform.snakeCase.apply(to: name)
+    }
+
+    /// The calls that have the same literal at the other end. Those in the same file are meant, if there are any.
+    private func label(_ value: String, rule: FrameworkRelationRule, file: FileIndexSnapshot) -> Match {
+        let callees = Set(rule.labelCallees)
+        func targets(in files: [FileIndexSnapshot]) -> [NavigationTarget] {
+            files.flatMap { file in
+                resolver.callSites(in: file).compactMap { call -> NavigationTarget? in
+                    guard let label = call.arguments.first(where: { $0.kind == .string && $0.label == nil }), label.value == value,
+                          resolver.callee(of: call, in: file, among: callees) != nil else { return nil }
+                    return NavigationTarget(
+                        id: "fw:\(rule.id):\(file.filePath):\(label.range.offset)", title: value,
+                        subtitle: "\(rule.description) · \(file.filePath):\(label.range.line)", filePath: file.filePath,
+                        offset: label.range.offset, line: label.range.line, symbolKind: .other
+                    )
+                }
+            }
+        }
+        let near = targets(in: resolver.labelFiles(for: file))
+        let found = near.isEmpty ? targets(in: table.files(in: resolver.language)) : near
+        return found.isEmpty ? .nothing("Nothing in the workspace is declared for '\(value)'.") : Match(targets: found)
     }
 
     private func symbol(named value: String, rule: FrameworkRelationRule, call: CallSite, file: FileIndexSnapshot) -> Match {
@@ -196,7 +236,11 @@ struct FrameworkRelationNavigator {
     }
 
     /// The view a route serves: the function it decorates, or the ones it is given.
-    private func view(of call: CallSite, rule: FrameworkRelationRule, file: FileIndexSnapshot) -> Match {
+    ///
+    /// - Parameter member: The function of a view that is a module, when only that one is asked for.
+    private func view(
+        of call: CallSite, rule: FrameworkRelationRule, file: FileIndexSnapshot, member: String? = nil
+    ) -> Match {
         guard rule.handlerArgument != nil else {
             guard let view = decorated(by: call, in: file) else {
                 return .nothing("This route does not decorate a function in the workspace.")
@@ -209,8 +253,29 @@ struct FrameworkRelationNavigator {
                 "This route's view is not a plain name. It may be an anonymous function or a nested list of routes, which is in the route's own call."
             )
         }
-        let matches = views.map { view($0, rule: rule, file: file) }
+        let names = member.map { [$0] } ?? memberNames(of: call, rule: rule)
+        let matches = views.map { view in
+            let match = self.view(view, rule: rule, file: file)
+            guard !names.isEmpty else { return match }
+            let members = match.targets.flatMap { module in names.flatMap { resolver.members(named: $0, of: module) } }
+            // A view can have its function from a macro, and then its module is as far as the code goes.
+            return members.isEmpty ? match : .declarations(members)
+        }
         return Match(targets: matches.flatMap(\.targets), reason: matches.lazy.compactMap(\.reason).first)
+    }
+
+    /// The functions of a module that a route call names: one, or one for each route it makes.
+    private func memberNames(of call: CallSite, rule: FrameworkRelationRule) -> [String] {
+        if let selector = rule.handlerMember {
+            return call.arguments.filter { $0.kind == .string && selector.matches($0, of: call) }.map(\.value)
+        }
+        return actions(of: call, rule: rule).map(\.name)
+    }
+
+    private func actions(of call: CallSite, rule: FrameworkRelationRule) -> [FrameworkRouteAction] {
+        func names(_ label: String) -> [String] { call.arguments.filter { $0.label == label && $0.kind == .string }.map(\.value) }
+        let (only, except) = (names("only"), names("except"))
+        return rule.actions.filter { (only.isEmpty || only.contains($0.name)) && !except.contains($0.name) }
     }
 
     /// The arguments that name a route's views: its own, or those of the calls chained after it.
@@ -282,18 +347,28 @@ struct FrameworkRelationNavigator {
     func routes() -> [SymbolDeclaration] {
         routeSites().flatMap { route -> [SymbolDeclaration] in
             let views = views(of: route.call, rule: route.rule, file: route.file)
-            guard !views.isEmpty else { return [symbol(for: route, view: route.call.decorates, wrappers: [])] }
-            return views.map { symbol(for: route, view: $0.value, wrappers: $0.wrappers) }
+            let actions = actions(of: route.call, rule: route.rule)
+            if !actions.isEmpty {
+                return actions.map { action in
+                    symbol(for: route, view: views.first.map { "\($0.value).\(action.name)" }, action: action)
+                }
+            }
+            guard !views.isEmpty else { return [symbol(for: route, view: route.call.decorates)] }
+            let member = memberNames(of: route.call, rule: route.rule).first.map { ".\($0)" } ?? ""
+            return views.map { symbol(for: route, view: $0.value + member, wrappers: $0.wrappers) }
         }
     }
 
-    private func symbol(for route: RouteSite, view: String?, wrappers: [String]) -> SymbolDeclaration {
+    private func symbol(
+        for route: RouteSite, view: String?, wrappers: [String] = [], action: FrameworkRouteAction? = nil
+    ) -> SymbolDeclaration {
         // Go's `"GET /orders"` states the method in the path.
         let statesMethod = route.path.value.split(separator: " ").count == 2
-        let name = statesMethod ? route.path.value : "\(method(of: route, wrappers: wrappers)) \(route.path.value)"
+        let path = FrameworkResults.joining(resolver.pathPrefix(of: route.call, in: route.file), route.path.value) + (action?.path ?? "")
+        let name = statesMethod ? route.path.value : "\(action?.method ?? method(of: route, wrappers: wrappers)) \(path)"
         return SymbolDeclaration(
             id: "\(route.file.filePath):\(route.path.range.offset):route:\(name)",
-            name: route.path.value, qualifiedName: name, kind: .route, language: resolver.language,
+            name: path, qualifiedName: name, kind: .route, language: resolver.language,
             filePath: route.file.filePath, range: route.path.range, enclosingSymbol: route.call.decorates,
             signature: view.map { "\(name) → \($0)" }
         )

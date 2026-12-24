@@ -46,6 +46,10 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let goModule = LanguageID("go-module")
     public static let goChecksums = LanguageID("go-checksums")
     public static let goVersion = LanguageID("go-version")
+    public static let lua = LanguageID("lua")
+    public static let elixir = LanguageID("elixir")
+    /// HEEx and EEx pages.
+    public static let elixirTemplate = LanguageID("elixir-template")
     public static let template = LanguageID("template")
     public static let objectiveC = LanguageID("objective-c")
     public static let objectiveCpp = LanguageID("objective-cpp")

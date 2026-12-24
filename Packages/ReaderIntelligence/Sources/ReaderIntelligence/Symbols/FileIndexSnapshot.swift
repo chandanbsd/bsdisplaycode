@@ -14,6 +14,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
     public let python: PythonFileFacts?
     public let rust: RustFileFacts?
     public let go: GoFileFacts?
+    public let elixir: ElixirFileFacts?
 
     public init(
         filePath: String,
@@ -26,7 +27,8 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         java: JavaFileFacts? = nil,
         python: PythonFileFacts? = nil,
         rust: RustFileFacts? = nil,
-        go: GoFileFacts? = nil
+        go: GoFileFacts? = nil,
+        elixir: ElixirFileFacts? = nil
     ) {
         self.filePath = filePath
         self.language = language
@@ -39,10 +41,11 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.python = python
         self.rust = rust
         self.go = go
+        self.elixir = elixir
     }
 
     private enum CodingKeys: String, CodingKey {
-        case filePath, language, contentHash, declarations, references, imports, java, frameworkCalls, python, rust, go
+        case filePath, language, contentHash, declarations, references, imports, java, frameworkCalls, python, rust, go, elixir
     }
 
     /// A reference without the file path it shares with its snapshot, written as one array
@@ -96,6 +99,7 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         try c.encodeIfPresent(python, forKey: .python)
         try c.encodeIfPresent(rust, forKey: .rust)
         try c.encodeIfPresent(go, forKey: .go)
+        try c.encodeIfPresent(elixir, forKey: .elixir)
     }
 
     public init(from decoder: Decoder) throws {
@@ -125,5 +129,6 @@ public struct FileIndexSnapshot: Hashable, Codable, Sendable {
         self.python = try c.decodeIfPresent(PythonFileFacts.self, forKey: .python)
         self.rust = try c.decodeIfPresent(RustFileFacts.self, forKey: .rust)
         self.go = try c.decodeIfPresent(GoFileFacts.self, forKey: .go)
+        self.elixir = try c.decodeIfPresent(ElixirFileFacts.self, forKey: .elixir)
     }
 }

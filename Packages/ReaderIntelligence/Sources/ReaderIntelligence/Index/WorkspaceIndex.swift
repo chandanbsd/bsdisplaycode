@@ -18,6 +18,9 @@ public actor WorkspaceIndex {
     private var goWorkspaceFiles: [GoWorkspaceFile] = []
     /// Built like `rustModules`.
     private var goPackages: GoPackageGraph?
+    private var mixProjects: [String] = []
+    /// Built like `rustModules`.
+    private var elixirModules: ElixirModuleGraph?
     private var frameworkResults = FrameworkResults.none
     private var workspaceFiles = WorkspaceFiles()
 
@@ -48,6 +51,7 @@ public actor WorkspaceIndex {
     private func forgetGraphs() {
         rustModules = nil
         goPackages = nil
+        elixirModules = nil
     }
 
     /// Forgets every file that is not in `paths`, and returns whether there were any.
@@ -74,6 +78,11 @@ public actor WorkspaceIndex {
         goModules = modules
         goWorkspaceFiles = workspaceFiles
         goPackages = nil
+    }
+
+    /// - Parameter folders: Where the workspace has a `mix.exs`.
+    func setMixProjects(_ folders: [String]) {
+        mixProjects = folders
     }
 
     /// Every file that the workspace shows, for names that are paths.
@@ -137,6 +146,7 @@ public actor WorkspaceIndex {
         case .python: pythonResolver
         case .rust: rustResolver
         case .go: goResolver
+        case .elixir, .elixirTemplate: elixirResolver
         case .yaml, .toml, .dockerfile, .unitFile: ConfigResolver(table: table, files: workspaceFiles)
         default: NameResolver(table: table)
         }
@@ -156,8 +166,14 @@ public actor WorkspaceIndex {
         return GoResolver(table: table, graph: packages, results: frameworkResults)
     }
 
+    var elixirResolver: ElixirResolver {
+        let modules = elixirModules ?? ElixirModuleGraph(table: table)
+        elixirModules = modules
+        return ElixirResolver(table: table, graph: modules, results: frameworkResults, projects: mixProjects)
+    }
+
     /// The resolvers of the languages that framework relations can read.
-    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver, goResolver] }
+    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver, goResolver, elixirResolver] }
 
     // MARK: - Saving
 

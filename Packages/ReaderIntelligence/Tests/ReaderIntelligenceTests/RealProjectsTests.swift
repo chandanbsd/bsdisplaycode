@@ -91,13 +91,17 @@ struct RealProjectsTests {
                 continue
             }
             let expected = "\(row[3]):\(row[4])"
+            // A compiler that names what is outside is taken at its word. Others say `0`.
+            let outside = resolution.external.map { $0.dotted.split(separator: "|").map(String.init) } ?? []
             let outcome: String
             switch resolution.outcome {
             case .resolved(let target): outcome = "\(target.filePath):\(target.line)" == expected ? "right" : "wrong"
             case .ambiguous(let targets, _):
                 outcome = targets.contains { "\($0.filePath):\($0.line)" == expected } ? "among candidates" : "not among candidates"
             case .unresolved:
-                outcome = resolution.external == nil ? "unresolved" : row[3] == "outside" ? "right, outside" : "wrongly outside"
+                outcome = resolution.external == nil ? "unresolved" : row[3] != "outside" ? "wrongly outside"
+                    : row[4] == "0" || outside == [row[4]] ? "right, outside"
+                    : outside.contains(row[4]) ? "outside, among candidates" : "wrong name outside"
             }
             // `Order { id }` names a field and a variable, `Self` a type and its `impl`, and an associated type is
             // declared by the trait and by the implementation. The compiler and the reader may each choose the other.
@@ -171,7 +175,7 @@ struct RealProjectsTests {
         let seconds = Date().timeIntervalSince(started.time)
         let work = processorTime - started.work
 
-        for language in [LanguageID.rust, .go] {
+        for language in [LanguageID.rust, .go, .elixir, .elixirTemplate, .lua] {
             let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
             guard !files.isEmpty else { continue }
             var counts: [String: Int] = [:]
