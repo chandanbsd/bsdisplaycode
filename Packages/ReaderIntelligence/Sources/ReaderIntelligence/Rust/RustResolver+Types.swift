@@ -36,6 +36,8 @@ extension RustResolver {
         var found: [Member] = []
         /// The full name of the member when its type is outside the workspace.
         var external: String?
+        /// Whether what was found is established, and not only possible.
+        var isCertain = true
     }
 
     struct Implementation {
@@ -73,6 +75,10 @@ extension RustResolver {
             if path.count == 1, let type = substitutions[path[0]] { return type }
             if path == ["Self"] { return selfType(at: site, depth: depth + 1) }
             let found = entities(at: path, .type, from: site, depth: depth + 1)
+            // With `use std::str`, the type `str` is still the primitive one and not the module.
+            if path.count == 1, RustStandardNames.primitives.contains(path[0]), found.allSatisfy({ $0.declaration == nil }) {
+                return .primitive(path[0])
+            }
             guard found.count == 1 else { return nil }
             switch found[0] {
             case .declaration(let declaration) where declaration.kind == .typeAlias:
@@ -157,7 +163,7 @@ extension RustResolver {
         }
     }
 
-    private func valueType(of entity: Entity, at site: Site, depth: Int) -> TypeValue? {
+    func valueType(of entity: Entity, at site: Site, depth: Int) -> TypeValue? {
         switch entity {
         case .local(let binding, _):
             let origin = site.at(binding.range.offset)
@@ -177,7 +183,7 @@ extension RustResolver {
     }
 
     /// What calling a function gives, or the type that a constructor makes.
-    private func resultType(of entity: Entity, path: [String], at site: Site, depth: Int) -> TypeValue? {
+    func resultType(of entity: Entity, path: [String], at site: Site, depth: Int) -> TypeValue? {
         switch entity {
         case .declaration(let declaration):
             switch declaration.kind {
@@ -189,6 +195,11 @@ extension RustResolver {
             default: return nil
             }
         case .external(let function):
+            // A constructor that a trait provides, such as a derived `default`, makes the type it is called on.
+            let name = path.last ?? ""
+            if path.count > 1, function == RustStandardNames.traitMethods[name], RustStandardNames.constructors.contains(name) {
+                return type(from: path.dropLast().joined(separator: "::"), at: site, depth: depth + 1)
+            }
             return externalResult(of: function)
         default:
             return nil
@@ -219,11 +230,12 @@ extension RustResolver {
         case .iterated: .unseen("\(value)*")
         case .unwrap: .unseen("\(value)?")
         case .failure: .unseen("\(value)!")
+        case .awaited: .unseen("\(value)^")
         case .payload: nil
         }
     }
 
-    private func type(after step: RustExpression.Step, on type: TypeValue, at site: Site, depth: Int) -> TypeValue? {
+    func type(after step: RustExpression.Step, on type: TypeValue, at site: Site, depth: Int) -> TypeValue? {
         if case .unseen(let value) = type { return self.type(after: step, onUnseen: value) }
         let value = pointee(of: type)
         switch step {
@@ -244,6 +256,16 @@ extension RustResolver {
             return isOptional(value) ? value.arguments.first ?? nil : type
         case .failure:
             return value.arguments.count > 1 ? value.arguments[1] : nil
+        case .awaited:
+            // An `async` function is written with the type it gives in the end. Other futures say it as `Output`.
+            guard case .declared(let declaration, let arguments) = value else { return type }
+            let future = implementations(of: declaration).first {
+                ["Future", "IntoFuture"].contains($0.facts.trait.map(SymbolTable.baseName))
+            }
+            guard let future else { return type }
+            return members(named: "Output", in: future, arguments, substitutions(for: declaration, arguments)).first.flatMap {
+                declaredType(of: $0.declaration, $0.substitutions, depth: depth)
+            }
         case .payload(let path, let index):
             guard case .declaration(let declaration)? = entities(at: path, .call, from: site, depth: depth).single else {
                 // `State(state): State<App>` takes the one value out of a wrapper this reader cannot see into.
@@ -262,8 +284,12 @@ extension RustResolver {
     }
 
     private func isOptional(_ type: TypeValue) -> Bool {
-        guard case .external(let path, _) = type else { return false }
-        return RustStandardNames.optionals.contains(SymbolTable.baseName(of: path))
+        switch type {
+        case .external(let path, _): RustStandardNames.optionals.contains(SymbolTable.baseName(of: path))
+        // In the standard library's own source, they are declared like any other type.
+        case .declared(let declaration, _): declaration.kind == .enum && RustStandardNames.optionals.contains(declaration.name)
+        default: false
+        }
     }
 
     private func payload(_ index: Int, of type: TypeValue, depth: Int) -> TypeValue? {
@@ -314,6 +340,8 @@ extension RustResolver {
         }
         guard members.found.isEmpty else { return nil }
         if let known = standardResult(name, on: type) { return known }
+        // What a container gives depends on what it holds, which its own source does not say.
+        guard members.isCertain, !type.arguments.contains(where: { $0 != nil }) else { return nil }
         return members.external.map(externalResult)
     }
 
@@ -363,7 +391,9 @@ extension RustResolver {
         case .tuple:
             return Members()
         case .unseen(let value):
-            return Members(external: "\(value).\(name)")
+            let extensions = extensionMethods(named: name) { _ in true }
+            return extensions.isEmpty ? Members(external: "\(value).\(name)")
+                : Members(found: extensions.map { Member(declaration: $0, substitutions: [:]) }, isCertain: false)
         case .external(let path, let arguments):
             let base = SymbolTable.baseName(of: path)
             if RustStandardNames.pointers.contains(base), let content = arguments.last ?? nil {
@@ -400,10 +430,17 @@ extension RustResolver {
             let members = members(named: name, of: target, isCall: isCall, depth: depth + 1)
             if !members.found.isEmpty || members.external != nil { return members }
         }
-        if let blanket = blanketMember(named: name) { return Members(found: [Member(declaration: blanket, substitutions: substitutions)]) }
+        let blanket = extensionMethods(named: name) { $0.blanket == .everyType }
+        if !blanket.isEmpty { return Members(found: blanket.map { Member(declaration: $0, substitutions: substitutions) }) }
         if let method = RustStandardNames.traitMethods[name] { return Members(external: method) }
+        let possible = extensionMethods(named: name) { $0.blanket == .withinBounds }
+        if !possible.isEmpty {
+            return Members(found: possible.map { Member(declaration: $0, substitutions: substitutions) }, isCertain: false)
+        }
+        // The one trait from outside may provide the method, or something this reader cannot see does.
         let outside = traits.compactMap { if case .external(let path, _) = $0 { path } else { nil } }.unique
-        return Members(external: outside.count == 1 ? "\(outside[0])::\(name)" : nil)
+            .filter { !RustStandardNames.closedTraits.contains(SymbolTable.baseName(of: $0)) }
+        return Members(external: outside.count == 1 ? "\(outside[0])::\(name)" : nil, isCertain: false)
     }
 
     private func substitutions(for owner: SymbolDeclaration, _ arguments: [TypeValue?]) -> Substitutions {
@@ -498,40 +535,37 @@ extension RustResolver {
         return declaredType(of: target.declaration, target.substitutions, depth: depth + 1)
     }
 
-    /// A method that a trait of the workspace adds to a type from outside it.
+    /// A method that a trait of the workspace adds to a type from outside it, or the type's own.
     private func extensionMembers(named name: String, of type: String, otherwise external: String) -> Members {
-        let found = table.declarations[name].filter { declaration in
-            guard declaration.language == .rust, let owner = declaration.enclosingSymbol else { return false }
-            return table.declarations.entries(named: SymbolTable.baseName(of: owner), in: declaration.filePath).contains {
-                $0.kind == .protocol && $0.qualifiedName == owner && extends(type, with: $0)
-            }
+        let certain = extensionMethods(named: name) { block in
+            block.blanket == .everyType || SymbolTable.baseName(of: block.target) == type || (type == "[]" && block.target.hasPrefix("["))
         }
-        return found.isEmpty
-            ? Members(external: external) : Members(found: found.map { Member(declaration: $0, substitutions: [:]) })
+        if !certain.isEmpty { return Members(found: certain.map { Member(declaration: $0, substitutions: [:]) }) }
+        // The type's own method outranks one that it may have through a trait.
+        return Members(external: external)
     }
 
-    private func extends(_ type: String, with trait: SymbolDeclaration) -> Bool {
-        table.subtypes[trait.name].contains { candidate in
-            guard candidate.kind == .extension, let block = block(around: candidate) else { return false }
-            return candidate.name == type || (type == "[]" && block.target.hasPrefix("["))
-                || block.typeParameters.contains(block.target)
-        }
-    }
-
-    /// A method of a trait that is implemented for every type.
-    private func blanketMember(named name: String) -> SymbolDeclaration? {
-        let found = table.declarations[name].filter { declaration in
+    /// Methods that traits of the workspace declare and that some implementation gives to a type from outside it.
+    private func extensionMethods(
+        named name: String, where fits: (RustFileFacts.Implementation) -> Bool
+    ) -> [SymbolDeclaration] {
+        table.declarations[name].filter { declaration in
             guard declaration.language == .rust, declaration.kind == .method, let owner = declaration.enclosingSymbol else {
                 return false
             }
             return table.declarations.entries(named: SymbolTable.baseName(of: owner), in: declaration.filePath).contains { trait in
-                trait.kind == .protocol && trait.qualifiedName == owner && table.subtypes[trait.name].contains {
-                    guard $0.kind == .extension, let block = block(around: $0) else { return false }
-                    return block.typeParameters.contains(block.target)
+                trait.kind == .protocol && trait.qualifiedName == owner && table.subtypes[trait.name].contains { candidate in
+                    guard candidate.kind == .extension, let block = block(around: candidate) else { return false }
+                    return fits(block) && (block.blanket != nil || !isDeclared(block, at: candidate))
                 }
             }
         }
-        return found.count == 1 ? found[0] : nil
+    }
+
+    /// Whether an `impl` block is for a type of the workspace.
+    private func isDeclared(_ block: RustFileFacts.Implementation, at declaration: SymbolDeclaration) -> Bool {
+        guard let site = site(of: declaration), case .path(let path, _)? = RustTypeText(block.target)?.shape else { return false }
+        return entities(at: path, .type, from: site, depth: 1).contains { $0.declaration != nil }
     }
 }
 

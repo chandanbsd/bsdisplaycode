@@ -33,6 +33,70 @@ public struct GoProjectSummary: Sendable {
 
     public var isEmpty: Bool { modules.isEmpty && workspaceFiles.isEmpty && entryPoints.isEmpty }
 
+    // MARK: - Versions
+
+    /// The module whose folder holds a file.
+    func module(forFile path: String) -> GoModule? {
+        WorkspacePath.ancestors(of: path).lazy.compactMap { folder in modules.first { $0.directory == folder } }.first
+    }
+
+    private func workspaceFile(of module: GoModule) -> GoWorkspaceFile? {
+        workspaceFiles.first { $0.folders.contains(module.directory) }
+    }
+
+    /// The release of Go that code in a file is built with.
+    func toolchain(forFile path: String) -> GoToolchain.Selection {
+        let module = module(forFile: path)
+        let workspace = module.flatMap(workspaceFile)
+        let stated = WorkspacePath.ancestors(of: path).lazy.compactMap { folder in
+            versionFiles.first { ($0.key as NSString).deletingLastPathComponent == folder }?.value
+        }.first
+        return GoToolchain.select(
+            exact: stated ?? workspace?.toolchain ?? module?.toolchain, oldest: workspace?.goVersion ?? module?.goVersion
+        )
+    }
+
+    /// The version of each module that a build of a file's module uses. A `go.work` builds several modules with the
+    /// highest version that any of them requires.
+    private func versions(for module: GoModule) -> [String: String] {
+        let workspace = workspaceFile(of: module)
+        let built = workspace.map { file in modules.filter { file.folders.contains($0.directory) } } ?? [module]
+        return built.flatMap(\.requirements).reduce(into: [:]) { versions, requirement in
+            let known = versions[requirement.path]
+            if known.map({ GoVersion.isLower($0, requirement.version) }) ?? true { versions[requirement.path] = requirement.version }
+        }
+    }
+
+    /// The version of a required module that a build uses, for display.
+    public func version(of requirement: GoRequirement, in module: GoModule) -> String {
+        versions(for: module)[requirement.path] ?? requirement.version
+    }
+
+    /// The modules that can provide a package, the most specific first.
+    func releases(providing path: String, forFile file: String) -> [GoRelease] {
+        guard let module = module(forFile: file) else { return [] }
+        let replacements = (workspaceFile(of: module)?.replacements ?? []) + module.replacements
+        let versions = versions(for: module)
+        return versions.keys.filter { WorkspacePath.contains(path, in: $0) }.sorted { $0.count > $1.count }.map { name in
+            let version = versions[name] ?? ""
+            let replacement = replacements.first { $0.path == name && ($0.version ?? version) == version }
+            let target = replacement?.target ?? name
+            let targetVersion = replacement?.targetVersion ?? version
+            return GoRelease(
+                importPath: name, path: target, version: targetVersion, checksum: checksum(of: target, targetVersion, near: module),
+                replacedBy: replacement?.isFolder == true ? target : nil
+            )
+        }
+    }
+
+    private func checksum(of path: String, _ version: String, near module: GoModule) -> String? {
+        let key = "\(path) \(version)"
+        return checksums["\(WorkspacePath.joining(module.directory, "go.sum"))"]?[key]
+            ?? checksums.sorted { $0.key < $1.key }.lazy.compactMap { $0.value[key] }.first
+    }
+
+    // MARK: - Programs
+
     mutating func readEntryPoints(from files: [FileIndexSnapshot]) {
         entryPoints = files.filter { $0.go?.package == "main" && !$0.filePath.hasPrefix("vendor/") }.flatMap(\.declarations)
             .filter { $0.name == "main" && $0.kind == .function }

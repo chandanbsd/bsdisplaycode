@@ -24,10 +24,37 @@ struct RealProjectsTests {
         func size(of path: String) -> Int? { directory.size(of: path) }
     }
 
+    /// Seconds of work on every core, which other programs on the same computer do not change much.
+    private var processorTime: Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
     private var peakMemory: Int {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         return Int(usage.ru_maxrss) / 1_048_576
+    }
+
+    @Test("Routes of real projects are found, with the views that serve them", arguments: RealProjectsTests.projects)
+    func routes(name: String) async throws {
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["REAL_PROJECTS"]!).appending(path: name)
+        let contents = Contents(
+            identity: WorkspaceIdentity(key: name, revision: "r"), directory: try WorkspaceDirectory(root: root)
+        )
+        let folder = try TemporaryDirectory()
+        let intelligence = WorkspaceIntelligence(contents: contents, transport: FakeTransport(), directory: folder.url)
+        let overview = try #require(await intelligence.prepare())
+        // One route per result, so the limit of a search is raised by asking for each method.
+        var routes: [SymbolDeclaration] = []
+        for method in ["GET", "POST", "PUT", "DELETE", "PATCH", "ROUTE"] {
+            routes += await intelligence.symbols(matching: "\(method) /").filter { $0.kind == .route }
+        }
+        let served = routes.filter { $0.signature != nil }
+        print("REAL \(name) frameworks: \(overview.frameworks.map(\.displayName).joined(separator: ", ")); "
+            + "\(routes.count) routes found, \(served.count) with a view, such as \(served.prefix(3).compactMap(\.signature))")
     }
 
     /// Compares every answer with a compiler's. `REAL_TRUTH` names a folder with a `<project>.tsv` for each checkout,
@@ -39,6 +66,7 @@ struct RealProjectsTests {
               let truth = try? String(contentsOfFile: "\(folder)/\(name).tsv", encoding: .utf8) else { return }
         let (index, directory) = try await load(name)
         var offsets: [String: [Int]] = [:]
+        var sources: [String: NSString] = [:]
         var counts: [String: Int] = [:]
         var wrong: [String] = []
         let isVerbose = ProcessInfo.processInfo.environment["REAL_MISSING"] != nil
@@ -55,6 +83,7 @@ struct RealProjectsTests {
                     table += Array(repeating: base, count: scalar.utf8.count - 1) + [base + scalar.utf16.count - 1]
                 }
                 offsets[row[0]] = [0] + table.map { $0 + 1 }
+                sources[row[0]] = text as NSString
             }
             guard let table = offsets[row[0]], table.indices.contains(offset),
                   let resolution = await index.resolveReference(at: table[offset] + 1, in: row[0]) else {
@@ -70,6 +99,12 @@ struct RealProjectsTests {
             case .unresolved:
                 outcome = resolution.external == nil ? "unresolved" : row[3] == "outside" ? "right, outside" : "wrongly outside"
             }
+            // `Order { id }` names a field and a variable, `Self` a type and its `impl`, and an associated type is
+            // declared by the trait and by the implementation. The compiler and the reader may each choose the other.
+            if outcome == "wrong", namesTwoThings(row[2], at: table[offset], in: sources[row[0]] ?? "") {
+                counts["the other of two", default: 0] += 1
+                continue
+            }
             counts[outcome, default: 0] += 1
             if outcome.contains("wrong") || (outcome == "not among candidates" && isVerbose) {
                 wrong.append("\(row[0]) \(row[2]) at \(offset): \(SourceFixture.describe(resolution)), expected \(expected)")
@@ -78,6 +113,14 @@ struct RealProjectsTests {
         print("REAL \(name) truth: \(counts.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))")
         for line in isVerbose ? wrong.shuffled().prefix(40) : [] { print("REAL   \(line)") }
         #expect(Double(counts["wrong", default: 0] + counts["wrongly outside", default: 0]) < 0.02 * Double(counts.values.reduce(0, +)))
+    }
+
+    private func namesTwoThings(_ name: String, at offset: Int, in text: NSString) -> Bool {
+        let line = text.substring(with: text.lineRange(for: NSRange(location: offset, length: 0)))
+        let end = offset + (name as NSString).length
+        let after = text.substring(with: NSRange(location: end, length: min(3, text.length - end)))
+        let isShorthand = after.range(of: #"^\s*[,}]"#, options: .regularExpression) != nil
+        return name == "Self" || isShorthand || line.contains("Self::\(name)") || line.contains("type \(name)")
     }
 
     private func load(_ name: String) async throws -> (index: WorkspaceIndex, directory: WorkspaceDirectory) {
@@ -97,9 +140,10 @@ struct RealProjectsTests {
 
     @Test("Real projects are indexed within bounds, and most of their names lead somewhere", arguments: RealProjectsTests.projects)
     func project(name: String) async throws {
-        let started = Date()
+        let started = (time: Date(), work: processorTime)
         let (index, _) = try await load(name)
-        let seconds = Date().timeIntervalSince(started)
+        let seconds = Date().timeIntervalSince(started.time)
+        let work = processorTime - started.work
 
         for language in [LanguageID.rust, .go] {
             let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
@@ -132,7 +176,7 @@ struct RealProjectsTests {
             let p95 = durations[Int(Double(durations.count - 1) * 0.95)] * 1000
             let summary = counts.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
             print("REAL \(name) \(language): \(files.count) files, \(files.reduce(0) { $0 + $1.declarations.count }) declarations, "
-                + "indexed in \(String(format: "%.2f", seconds)) s, peak \(peakMemory) MB; \(summary); "
+                + "indexed in \(String(format: "%.2f", seconds)) s (\(String(format: "%.2f", work)) s of work), peak \(peakMemory) MB; \(summary); "
                 + "p95 \(String(format: "%.1f", p95)) ms, slowest \(String(format: "%.0f", slowest.seconds * 1000)) ms (\(slowest.name))")
             if ProcessInfo.processInfo.environment["REAL_MISSING"] != nil {
                 for line in missing.keys.shuffled().prefix(60) { print("REAL   missing \(line)") }

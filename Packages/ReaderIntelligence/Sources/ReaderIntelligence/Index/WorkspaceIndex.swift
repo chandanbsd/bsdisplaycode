@@ -147,7 +147,7 @@ public actor WorkspaceIndex {
     }
 
     /// The resolvers of the languages that framework relations can read.
-    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver] }
+    var frameworkResolvers: [any FrameworkResolver] { [pythonResolver, rustResolver, goResolver] }
 
     // MARK: - Saving
 

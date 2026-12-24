@@ -394,6 +394,26 @@
       "name": "Python dependency source downloaded from PyPI",
       "policy": "never-bundle",
       "notes": "The reader downloads the exact release a project pins, checks it against the SHA-256 PyPI publishes, unpacks only Python files into an on-device cache and shows the package's declared license in the file header. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Rust standard library source",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the rust-src archive of the release a project states from static.rust-lang.org, checks it against the SHA-256 in that release's manifest, unpacks only the source of core, alloc, std, proc_macro and test into an on-device cache and shows it read-only. It is dual-licensed MIT OR Apache-2.0, and the file header names both. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Rust crates downloaded from crates.io",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the exact version a Cargo.lock or an '=' requirement fixes, checks it against the SHA-256 in the lock file or the crates.io index, unpacks only Rust files and Cargo.toml into an on-device cache and shows the crate's declared license in the file header. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Go standard library source",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the source archive of the release a project states from dl.google.com, checks it against the SHA-256 published beside it, unpacks only the Go files of the standard library into an on-device cache and shows them read-only. It is licensed BSD-3-Clause, which the file header names. Nothing is bundled, committed or executed."
+    },
+    {
+      "name": "Go modules downloaded from proxy.golang.org",
+      "policy": "never-bundle",
+      "notes": "The reader downloads the exact version a go.mod fixes, checks it against go.sum or the public checksum database at sum.golang.org, unpacks only Go files into an on-device cache and names the license found in the module's license file. Nothing is bundled, committed or executed."
     }
   ]
 }

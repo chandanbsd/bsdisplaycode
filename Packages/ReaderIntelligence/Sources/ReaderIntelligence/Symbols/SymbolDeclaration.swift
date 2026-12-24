@@ -104,6 +104,13 @@ public struct SymbolDeclaration: Identifiable, Hashable, Codable, Sendable {
 }
 
 extension SymbolDeclaration {
+    /// What tells the symbol from others in a list. Several methods can share a route's path, and a Rust type can have
+    /// many `impl` blocks, so those are shown whole: `GET /orders → list` and `impl Display for Order`.
+    public var listTitle: String {
+        let isShownWhole = kind == .route || (kind == .extension && language == .rust)
+        return isShownWhole ? signature ?? qualifiedName : name
+    }
+
     /// Marks a C-family prototype or forward declaration, which promises a definition that is elsewhere.
     static let forwardModifier = "forward"
 

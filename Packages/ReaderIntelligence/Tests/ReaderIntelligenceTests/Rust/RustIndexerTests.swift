@@ -66,6 +66,12 @@ struct RustIndexerTests {
         #expect(make.modifiers == ["#[inline]", "pub"])
     }
 
+    @Test("Lists each impl block by what it implements")
+    func listTitles() {
+        let titles = index("struct A; impl A {} impl<T> From<T> for A where T: Copy {} fn f() {}").declarations.map(\.listTitle)
+        #expect(titles == ["A", "impl A", "impl<T> From<T> for A where T: Copy", "f"])
+    }
+
     @Test("Items inside item macros and conditional blocks are declared")
     func macros() {
         #expect(outline("""

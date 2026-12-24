@@ -327,6 +327,7 @@ extension RustIndexer {
                 value = nil
                 index = close + 1
             } else if list.isAt(index, "."), list.isAt(index + 1, "await") {
+                value = value.map { $0 + "^" }
                 index += 2
             } else if list.isAt(index, "."), list.kind(index + 1) == .number {
                 value = value.map { "\($0).\(list.text(index + 1))" }

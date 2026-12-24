@@ -19,12 +19,16 @@ public struct LibrarySources: Sendable {
     public let python: PythonSourceStore
     public let swift: SwiftSourceStore
     public let rust: RustSourceStore
+    public let go: GoSourceStore
 
-    public init(java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore, rust: RustSourceStore) {
+    public init(
+        java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore, rust: RustSourceStore, go: GoSourceStore
+    ) {
         self.java = java
         self.python = python
         self.swift = swift
         self.rust = rust
+        self.go = go
     }
 }
 
@@ -203,6 +207,9 @@ public actor WorkspaceIntelligence {
         case .rust:
             guard let external else { return nil }
             return Destination(await libraries.rust.locate(external, fromFile: file.filePath, summary: overview.rust))
+        case .go:
+            guard let external else { return nil }
+            return Destination(await libraries.go.locate(external, fromFile: file.filePath, summary: overview.go))
         case .swift:
             guard let source = SwiftSourceCatalog.file(declaring: reference.name) else {
                 return AppleDocumentation.covers(file.imports)
@@ -229,6 +236,7 @@ public actor WorkspaceIntelligence {
         return switch language {
         case .python: await libraries.python.prefetchPinnedDependencies(summary: overview.python)
         case .rust: await libraries.rust.downloadDependencies(of: overview.rust)
+        case .go: await libraries.go.downloadDependencies(of: overview.go)
         default: [:]
         }
     }

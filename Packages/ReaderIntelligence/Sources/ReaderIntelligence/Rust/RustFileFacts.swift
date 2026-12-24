@@ -56,6 +56,14 @@ public struct RustFileFacts: Hashable, Codable, Sendable {
         public let start: Int
         public let end: Int
         public let typeParameters: [String]
+        /// Whether it is for every type there is, as `impl<T> Named for T`, or for those within bounds. `nil` when it
+        /// is for one type, which `&T` also is.
+        public let blanket: Blanket?
+
+        public enum Blanket: String, Hashable, Codable, Sendable {
+            case everyType
+            case withinBounds
+        }
 
         func contains(_ offset: Int) -> Bool { offset >= start && offset < end }
     }

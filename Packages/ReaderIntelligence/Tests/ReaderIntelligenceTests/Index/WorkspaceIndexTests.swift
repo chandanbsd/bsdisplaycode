@@ -198,4 +198,27 @@ struct WorkspaceIndexTests {
         #expect(await index.insert(FileIndexSnapshot(filePath: "File1.swift", language: .swift, contentHash: "new")))
         #expect(await index.symbols(matching: "Type1").isEmpty)
     }
+
+    @Test("A saved index that lost its end, or whose contents changed, is not used")
+    func damagedCache() async throws {
+        let folder = try TemporaryDirectory()
+        let url = folder.url.appending(path: "index")
+        let index = WorkspaceIndex()
+        for number in 0..<100 {
+            await index.insert(FileIndexSnapshot(filePath: "F\(number).swift", language: .swift, contentHash: "\(number)"))
+        }
+        try await index.save(to: url, workspaceKey: "w", revision: "r")
+        let whole = try Data(contentsOf: url)
+        #expect(await WorkspaceIndex().load(from: url, workspaceKey: "w", revision: "r"))
+        for length in [0, 3, 40, whole.count / 2, whole.count - 1] {
+            try whole.prefix(length).write(to: url)
+            #expect(await WorkspaceIndex().load(from: url, workspaceKey: "w", revision: "r") == false, "\(length) bytes")
+        }
+        // Cut exactly between two chunks, where every chunk that is left is still whole.
+        let first = Int(whole[0]) | Int(whole[1]) << 8 | Int(whole[2]) << 16
+        let second = whole.dropFirst(4 + first).prefix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
+        try whole.prefix(4 + first + 4 + second).write(to: url)
+        #expect(await WorkspaceIndex().load(from: url, workspaceKey: "w", revision: "r") == false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path) == ["index"])
+    }
 }

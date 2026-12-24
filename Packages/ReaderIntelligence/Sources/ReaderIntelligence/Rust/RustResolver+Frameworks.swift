@@ -7,6 +7,11 @@ extension RustResolver: FrameworkResolver {
 
     func stringConstants(in file: FileIndexSnapshot) -> [StringConstant] { [] }
 
+    func declarations(fullNamed name: String) -> [SymbolDeclaration] {
+        let path = name.components(separatedBy: "::")
+        return entities(inLibrary: path, crate: path.first).compactMap(\.declaration)
+    }
+
     /// A path in a string, such as `#[serde(with = "crate::timestamps")]`, is looked up like one in code.
     func declarations(
         named name: String, kinds: [SymbolKind], at call: CallSite, in file: FileIndexSnapshot

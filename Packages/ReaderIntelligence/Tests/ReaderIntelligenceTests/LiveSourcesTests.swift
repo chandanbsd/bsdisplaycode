@@ -18,6 +18,37 @@ struct LiveSourcesTests {
         }
     }
 
+    @Test("Go's standard library and modules")
+    func go() async throws {
+        let folder = try TemporaryDirectory()
+        let store = GoSourceStore(directory: folder.url, transport: HTTPSSourceTransport())
+        // Without a go.sum, the checksums come from Go's public database.
+        let summary = GoProjectSummary(manifests: ["go.mod": """
+        module app
+        go 1.22.3
+        require (
+        \tgithub.com/gin-gonic/gin v1.10.0
+        \tgithub.com/BurntSushi/toml v1.3.2
+        \tgopkg.in/yaml.v3 v3.0.1
+        \tgorm.io/gorm v1.25.10
+        \tgithub.com/labstack/echo/v4 v4.12.0
+        )
+        """])
+        for name in [
+            "fmt.Println", "net/http.Server.ListenAndServe", "net/http.ResponseWriter.Header().Set", "net/http.Get()#0.Body.Close",
+            "builtin.len", "builtin.error.Error", "context", "os.Open()#0.Read", "strings.Builder.WriteString", "time.Now().Add",
+            "encoding/json.NewDecoder().Decode",
+            "github.com/gin-gonic/gin.Default", "github.com/gin-gonic/gin.Engine.GET", "github.com/gin-gonic/gin.Context.JSON",
+            "github.com/BurntSushi/toml.Decode", "gopkg.in/yaml.v3.Unmarshal", "gorm.io/gorm.DB.Preload", "gorm.io/gorm.DB.Where().Find", "gorm.io/gorm.DB.DB()#0.Close",
+            "gorm.io/gorm.DB.Callback().Create().Before",
+            "github.com/labstack/echo/v4.New().GET",
+        ] {
+            let started = Date()
+            let lookup = await store.locate(ExternalSymbolReference(language: .go, dotted: name), fromFile: "main.go", summary: summary)
+            #expect(Self.show(lookup, name, Date().timeIntervalSince(started)) != nil, "\(name)")
+        }
+    }
+
     @Test("Rust's standard library and crates")
     func rust() async throws {
         let folder = try TemporaryDirectory()
@@ -39,6 +70,7 @@ struct LiveSourcesTests {
             "std::println", "std::vec", "std::clone::Clone::clone", "std::sync::Arc::new", "std::io::Read", "std::fmt::Display",
             "std::iter::Iterator::map", "std::fs::read_to_string", "std::result::Result::Ok", "std::sync::Mutex::lock",
             "serde::Serialize", "serde::de::Deserialize", "axum::Router::route", "axum::routing::get", "axum::Json", "axum::extract::State",
+            "std::env::args().next", "std::fs::read_to_string()?.trim", "tokio::net::TcpListener::bind()^?.accept",
             "tokio::main", "tokio::spawn", "tokio::sync::mpsc::channel", "tokio::net::TcpListener::bind", "tokio::select",
         ] {
             let started = Date()
@@ -46,4 +78,43 @@ struct LiveSourcesTests {
             #expect(Self.show(lookup, name, Date().timeIntervalSince(started)) != nil, "\(name)")
         }
     }
+
+    /// Reads sources that the app or an earlier run saved. Run it where the system refuses connections, to see what a
+    /// reader without a network sees:
+    ///
+    ///     sandbox-exec -p '(version 1)(allow default)(deny network*)' swift test --disable-sandbox --skip-build ...
+    ///
+    /// `LIVE_SAVED` names a folder with the app's `RustSources` and `GoSources`, which must hold axum 0.3.4 and gin 1.10.0.
+    @Test("Saved sources open without a network, and others say what to do", .enabled(if: saved != nil))
+    func withoutNetwork() async throws {
+        let folder = URL(fileURLWithPath: try #require(Self.saved))
+        await #expect(throws: (any Error).self) {
+            _ = try await HTTPSSourceTransport().get(URL(string: "https://static.crates.io/crates/log/log-0.4.20.crate")!, maxBytes: 1 << 20)
+        }
+        let rust = RustSourceStore(directory: folder.appending(path: "RustSources"), transport: HTTPSSourceTransport())
+        let crates = RustProjectSummary(manifests: [
+            "Cargo.toml": "[package]\nname = \"app\"\n[dependencies]\naxum = \"0.3\"\nlog = \"0.4\"\n",
+            "Cargo.lock": ["axum 0.3.4", "log 0.4.20"].map { $0.split(separator: " ") }.map {
+                "[[package]]\nname = \"\($0[0])\"\nversion = \"\($0[1])\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"00\"\n"
+            }.joined(),
+        ])
+        let go = GoSourceStore(directory: folder.appending(path: "GoSources"), transport: HTTPSSourceTransport())
+        let modules = GoProjectSummary(manifests: [
+            "go.mod": "module app\ngo 1.21\nrequire github.com/gin-gonic/gin v1.10.0\nrequire github.com/BurntSushi/toml v1.3.2\n",
+        ])
+        func rustLine(_ name: String) async -> String? {
+            Self.show(await rust.locate(ExternalSymbolReference(language: .rust, dotted: name), fromFile: "src/main.rs", summary: crates), name, 0)
+        }
+        func goLine(_ name: String) async -> String? {
+            Self.show(await go.locate(ExternalSymbolReference(language: .go, dotted: name), fromFile: "main.go", summary: modules), name, 0)
+        }
+        #expect(await rustLine("axum::Router::route") != nil)
+        #expect(await goLine("github.com/gin-gonic/gin.Default") != nil)
+        #expect(await goLine("database/sql.DB.Close") != nil)
+        // What was never downloaded is refused with a way forward, and is not looked for elsewhere.
+        #expect(await rustLine("log::info") == nil)
+        #expect(await goLine("github.com/BurntSushi/toml.Decode") == nil)
+    }
+
+    private static let saved = ProcessInfo.processInfo.environment["LIVE_SAVED"]
 }
