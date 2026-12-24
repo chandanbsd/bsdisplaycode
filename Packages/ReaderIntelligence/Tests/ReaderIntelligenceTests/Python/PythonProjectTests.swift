@@ -304,7 +304,7 @@ struct PythonProjectTests {
         let registry = LanguageRegistry.builtIn
         #expect(registry.descriptor(forPath: "pyproject.toml")?.id == .toml)
         #expect(registry.descriptor(forPath: "uv.lock")?.id == .lockfile)
-        #expect(registry.descriptor(forPath: "requirements.txt")?.id == .text)
+        #expect(registry.descriptor(forPath: "requirements.txt")?.id == .requirements)
         #expect(registry.descriptor(forPath: ".python-version")?.id == .pythonVersion)
         #expect(registry.descriptor(forPath: "setup.cfg")?.id == .ini)
     }
@@ -324,7 +324,7 @@ struct PythonProjectTests {
         #expect(role("3") == [.number])
         #expect(role("true") == [.keyword])
 
-        let requirements = ConfigHighlighter.highlight("# c\n-r base.txt\nrequests==2.0\n", as: .text)
+        let requirements = ConfigHighlighter.highlight("# c\n-r base.txt\nrequests==2.0\n", as: .requirements)
         #expect(requirements.map(\.role) == [.comment, .directive, .identifier])
         let ini = ConfigHighlighter.highlight("; c\n[metadata]\nname = x\n", as: .ini)
         #expect(ini.map(\.role) == [.comment, .directive, .identifier])

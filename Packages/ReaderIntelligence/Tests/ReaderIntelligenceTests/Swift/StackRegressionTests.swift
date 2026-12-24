@@ -15,14 +15,14 @@ struct StackRegressionTests {
     @Test func gitAndFilesUseOneFormatPolicy() {
         let registry = LanguageRegistry.builtIn
         for path in ["Package.swift", "App.xcodeproj/project.pbxproj", "views/dashboard.html", "Source.cs", "Localizable.stringsdict"] {
-            #expect(registry.isReadable(path: path))
-            #expect(registry.shouldExport(path: path))
+            #expect(registry.visibility(ofPath: path) == .shown)
+            #expect(registry.exportVisibility(ofPath: path) == .shown)
         }
         for path in ["lib.dll", "A.xcassets/Logo.imageset/icon.PNG"] {
-            #expect(registry.shouldExport(path: path))
-            #expect(!registry.isReadable(path: path))
+            #expect(registry.exportVisibility(ofPath: path) == .shown)
+            #expect(registry.visibility(ofPath: path) == .hidden)
         }
-        #expect(!registry.shouldExport(path: "other/icon.png"))
+        #expect(registry.exportVisibility(ofPath: "other/icon.png") == .hidden)
     }
 
     @Test func fullCacheRoundTrip() async throws {

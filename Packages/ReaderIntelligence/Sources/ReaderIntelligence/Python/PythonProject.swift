@@ -164,8 +164,7 @@ public struct PythonProjectSummary: Hashable, Codable, Sendable {
         return switch language {
         case .toml: name == "pyproject.toml"
         case .lockfile: name == "uv.lock" || name == "poetry.lock"
-        case .text: PythonProjectParsers.isRequirementsFile(path: path)
-        case .pythonVersion: true
+        case .requirements, .pythonVersion: true
         default: false
         }
     }
@@ -176,7 +175,7 @@ public struct PythonProjectSummary: Hashable, Codable, Sendable {
         switch language {
         case .toml: projects.append(PythonProjectParsers.parsePyproject(text, filePath: path))
         case .lockfile: lockedPackages += PythonProjectParsers.parseLockFile(text, filePath: path)
-        case .text: requirementsFiles.append(PythonProjectParsers.parseRequirements(text, filePath: path))
+        case .requirements: requirementsFiles.append(PythonProjectParsers.parseRequirements(text, filePath: path))
         case .pythonVersion: pythonVersionFiles[path] = PythonProjectParsers.parsePythonVersionFile(text)
         default: break
         }

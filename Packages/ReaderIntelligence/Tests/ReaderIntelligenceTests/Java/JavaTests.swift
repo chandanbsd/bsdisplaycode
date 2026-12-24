@@ -19,7 +19,7 @@ struct JavaTests {
         }
         """
         let file = snapshot(source)
-        #expect(LanguageRegistry.builtIn.shouldExport(path: "src/App.JAVA"))
+        #expect(LanguageRegistry.builtIn.exportVisibility(ofPath: "src/App.JAVA") == .shown)
         #expect(file.declarations.map(\.name) == ["Order", "name", "description", "Tag"])
         #expect(file.declarations.first?.documentation == "Details")
         let span = try #require(provider.highlight(source).first { $0.role == .method })

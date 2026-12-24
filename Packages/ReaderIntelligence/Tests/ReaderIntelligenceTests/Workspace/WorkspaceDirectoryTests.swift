@@ -14,19 +14,26 @@ struct WorkspaceDirectoryTests {
         try data.write(to: url)
     }
 
-    @Test("Lists readable files in name order, without hidden, generated or linked ones")
+    @Test("Lists the files with text in name order, without those of hidden, generated or linked folders")
     func listing() throws {
         for path in ["B10.swift", "B9.swift", "App.xcodeproj/project.pbxproj", "service/.python-version", "image.png",
                      ".git/config.json", "node_modules/x/index.json", "Tool.app/Info.plist"] {
             try write(Data("x".utf8), to: path)
         }
+        try write(Data([0, 1, 2]), to: "data.unknown")
+        try write(Data([0, 5, 22, 7]), to: "._B9.swift")
+        try write(Data("name,total\n".utf8), to: "orders.csv")
+        try write(Data("#!/bin/sh\n".utf8), to: "run")
+        try write(Data("* text=auto\n".utf8), to: ".gitattributes")
+        try write(Data(repeating: 0x61, count: PlainText.maxFileSize + 1), to: "huge.log")
         try write(Data(), to: "outside/secret.swift")
         try FileManager.default.createSymbolicLink(
             at: folder.url.appending(path: "link"), withDestinationURL: folder.url.appending(path: "outside")
         )
         let directory = try WorkspaceDirectory(root: folder.url)
         #expect(directory.paths == [
-            "App.xcodeproj/project.pbxproj", "B9.swift", "B10.swift", "outside/secret.swift", "service/.python-version",
+            ".gitattributes", "App.xcodeproj/project.pbxproj", "B9.swift", "B10.swift", "orders.csv", "outside/secret.swift", "run",
+            "service/.python-version",
         ])
     }
 

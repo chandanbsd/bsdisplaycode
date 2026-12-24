@@ -1,6 +1,8 @@
 #ifndef READER_BRIDGE_H
 #define READER_BRIDGE_H
 
+#include <stddef.h>
+
 // The C functions the app calls. Paths and text are UTF-8.
 
 // Native/Git: libgit2 and cmark-gfm.
@@ -17,10 +19,14 @@ char *reader_revision(const char *repository, const char *branch, char **revisio
 // Stores the branch the remote opens by default, or leaves it NULL when there is none.
 char *reader_default_branch(const char *repository, char **branch);
 
-// Says whether to export a file. `folder` is empty or ends in a slash.
+enum { READER_SKIP_FILE = 0, READER_KEEP_FILE = 1, READER_KEEP_IF_TEXT = 2 };
+// Says whether to export a file, by its path. `folder` is empty or ends in a slash.
 typedef int (*reader_include_file)(const char *folder, const char *name);
+// Says whether a file is text, by its contents. It is asked only about files that are kept if they are.
+typedef int (*reader_is_text)(const void *contents, size_t size);
 // Writes the files of a commit into an existing directory. Links and submodules are left out.
-char *reader_export(const char *repository, const char *revision, const char *destination, reader_include_file include);
+char *reader_export(const char *repository, const char *revision, const char *destination,
+    reader_include_file include, reader_is_text is_text);
 
 // Returns HTML without the document's own raw HTML, or NULL when memory runs out.
 char *reader_markdown(const char *source);
