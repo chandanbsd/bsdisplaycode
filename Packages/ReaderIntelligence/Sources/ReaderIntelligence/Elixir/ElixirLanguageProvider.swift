@@ -19,8 +19,10 @@ public struct ElixirLanguageProvider: LanguageProvider {
         let file = index(source: source, path: "", contentHash: "")
         // What the index has a reference for can be followed, and so can what a rule may read.
         let links = Set(file.references.map(\.range.offset)).union(Self.literals(in: file.elixir?.callSites ?? []))
+        // A call without parentheses looks like a variable, and the index tells them apart.
+        let calls = Set(file.references.filter { $0.kind == .call }.map(\.range.offset))
         let code = tokens.filter { $0.kind != .comment && $0.kind != .lineEnd }
-        let spans = code.indices.compactMap { index in Self.span(at: index, in: code, links: links) }
+        let spans = code.indices.compactMap { index in Self.span(at: index, in: code, links: links, calls: calls) }
         let comments = tokens.filter { $0.kind == .comment }.map { HighlightSpan($0.range, role: .comment) }
         return (spans + comments).sorted { $0.offset < $1.offset }
     }
@@ -41,12 +43,14 @@ public struct ElixirLanguageProvider: LanguageProvider {
         FrameworkRuleEngine.builtInPacks.flatMap(\.relations).filter { $0.language == .elixir }.flatMap(\.callees).map(SymbolTable.baseName)
     )
 
-    private static func span(at index: Int, in tokens: [ElixirToken], links: Set<Int>) -> HighlightSpan? {
+    private static func span(at index: Int, in tokens: [ElixirToken], links: Set<Int>, calls: Set<Int>) -> HighlightSpan? {
         let token = tokens[index]
         let role: SyntaxRole
         switch token.kind {
         case .keyword: role = ElixirNames.controlWords.contains(token.text) ? .controlKeyword : .keyword
-        case .identifier: role = self.role(ofName: index, in: tokens)
+        case .identifier:
+            let found = self.role(ofName: index, in: tokens)
+            role = found == .identifier && calls.contains(token.range.offset) ? .method : found
         case .alias: role = .type
         case .atom: role = .keyword
         case .key, .tagAttribute: role = .identifier

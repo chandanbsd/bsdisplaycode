@@ -33,14 +33,14 @@ struct ElixirFrameworkTests {
             "lib/web/router.ex": """
             defmodule Web.Router do
               use Web, :router
-
+              import Web.Auth
               pipeline :browser do
                 plug :accepts, ["html"]
                 plug :locale
               end
 
               scope "/", Web do
-                pipe_through [:browser]
+                pipe_through [:browser, :signed_in]
                 get "/", PageController, :home
                 live "/orders/live", OrderLive.Index, :index
                 resources "/orders", OrderController, only: [:index, :show] do
@@ -77,6 +77,7 @@ struct ElixirFrameworkTests {
             end
             """,
             "lib/web/api/user_controller.ex": "defmodule Web.API.UserController do\n  def index(conn, _), do: conn\n  def create(conn, _), do: conn\nend\n",
+            "lib/web/auth.ex": "defmodule Web.Auth do\n  def signed_in(conn, _), do: conn\nend\n",
             "lib/web/live/order_live/index.ex": "defmodule Web.OrderLive.Index do\n  use Phoenix.LiveView\nend\n",
         ])
         let (router, page, order) = ("lib/web/router.ex", "lib/web/controllers/page_controller.ex", "lib/web/controllers/order_controller.ex")
@@ -86,7 +87,7 @@ struct ElixirFrameworkTests {
             ("\"/orders/live\"", router, "lib/web/live/order_live/index.ex:1"), ("OrderLive.Index", router, "lib/web/live/order_live/index.ex:1"),
             ("\"/orders\"", router, "candidates \(order):2 \(order):3"), (":show]", router, "\(order):3"), ("\"/pay\"", router, "\(order):4"),
             ("\"/users\"", router, "candidates \(users):2 \(users):3"), ("UserController", router, "\(users):1"),
-            (":browser]", router, "\(router):4"), (":locale", router, "\(router):25"), (":guard", page, "\(page):6"),
+            (":browser,", router, "\(router):4"), (":signed_in", router, "lib/web/auth.ex:2"), (":locale", router, "\(router):25"), (":guard", page, "\(page):6"),
             (":home)", page, "lib/web/controllers/page_html/home.html.heex:1"), ("\"old.html\"", page, "lib/web/templates/page/old.html.eex:1"),
         ])
         #expect(try await workspace.follow(":api\n", router).hasPrefix("none: Nothing in the workspace is declared for 'api'"))
@@ -96,6 +97,9 @@ struct ElixirFrameworkTests {
             "GET /api/v1/users/:id → UserController.show", "POST /api/v1/users → UserController.create",
             "PATCH /api/v1/users/:id → UserController.update",
         ])
+        // In a list a route is shown whole, and never with an arity like a function.
+        let titles = await workspace.intelligence.symbols(matching: "/orders").map(\.listTitle)
+        #expect(titles.contains("GET /orders/:id → OrderController.show") && titles.contains("ROUTE /orders/live → OrderLive.Index"))
         #expect(workspace.overview.frameworks.map(\.displayName) == ["Phoenix", "Phoenix LiveView"])
     }
 

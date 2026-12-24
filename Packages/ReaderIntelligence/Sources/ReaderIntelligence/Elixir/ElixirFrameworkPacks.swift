@@ -78,9 +78,10 @@ enum ElixirFrameworkPacks {
                 argument: FrameworkArgumentSelector(index: 0), handlerArgument: FrameworkArgumentSelector(index: 1)
             ),
             label("phoenix.pipeline", "Phoenix pipeline", names(router, ["pipe_through"]), at: 0, in: names(router, ["pipeline"])),
+            // A router also pipes through functions that it imports.
             FrameworkRelationRule(
                 id: "phoenix.plug", description: "Function plug", kind: .symbol, language: .elixir,
-                callees: ["Phoenix.Controller.Pipeline.plug", "Phoenix.Router.plug", "Plug.Builder.plug"],
+                callees: ["Phoenix.Controller.Pipeline.plug", "Phoenix.Router.pipe_through", "Phoenix.Router.plug", "Plug.Builder.plug"],
                 argument: FrameworkArgumentSelector(index: 0), symbolKinds: [.function]
             ),
         ] + ["Phoenix.Controller.render", "Phoenix.Controller.render!"].map { (callee: String) in
