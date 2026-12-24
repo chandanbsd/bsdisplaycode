@@ -156,13 +156,18 @@ public actor RustSourceStore {
             reason: "'\(package)' is in a folder outside this workspace. Open the folder that holds both to read it here."
         )
         guard dependency.directory == nil else { throw isLocal }
+        func elsewhere(_ source: String) -> LibraryUnavailable {
+            LibraryUnavailable(reason: "'\(package)' comes from \(source). This reader downloads crates from crates.io only.")
+        }
+        if let source = dependency.otherSource { throw elsewhere(source) }
         if let lock = origin.lock {
             let versions = lock.crates.filter { $0.name == package }
             // Of several versions, the entry of the crate that uses it names the right one.
             let stated = origin.locked?.dependencies.map { $0.split(separator: " ").map(String.init) }
                 .first { $0.first == package && $0.count > 1 }.map { $0[1] }
-            let chosen = versions.count == 1 ? versions[0] : versions.first { $0.version == stated }
-            guard let chosen else {
+            // Two registries can have the same version, and then the version names neither.
+            let candidates = versions.count == 1 ? versions : versions.filter { $0.version == stated }
+            guard candidates.count == 1, let chosen = candidates.first else {
                 throw LibraryUnavailable(reason: versions.isEmpty
                     ? "'\(package)' is not in \(lock.path), so its version is not known. Update the lock file to read it here."
                     : "\(lock.path) has several versions of '\(package)' and does not say which one this code uses.")
@@ -170,11 +175,10 @@ public actor RustSourceStore {
             switch chosen.source {
             case .cratesIO: return chosen
             case .local: throw isLocal
-            case .other(let source):
-                throw LibraryUnavailable(reason: "'\(package)' comes from \(source). This reader downloads crates from crates.io only.")
+            case .other(let source): throw elsewhere(source)
             }
         }
-        guard let version = dependency.exactVersion, dependency.git == nil else {
+        guard let version = dependency.exactVersion else {
             throw LibraryUnavailable(
                 reason: "'\(package)' is declared but not fixed to one version, so no source is opened. Add a Cargo.lock to read it here."
             )

@@ -193,6 +193,54 @@ struct RustSourceStoreTests {
         #expect(!transport.requests.contains { "\($0)".contains("crates.io") })
     }
 
+    @Test("A crate from Git or another registry is never looked up on crates.io, with or without a lock file", arguments: [
+        ("web = { version = \"=1.2.0\", registry = \"corp\" }", "", "the registry 'corp'"),
+        ("web = { version = \"=1.2.0\", registry-index = \"https://corp.example/index\" }", "", "https://corp.example/index"),
+        ("web = { version = \"=1.2.0\", git = \"https://corp.example/web\" }", "", "https://corp.example/web"),
+        ("web = \"=1.2.0\"", "[patch.crates-io]\nweb = { git = \"https://corp.example/web\" }", "https://corp.example/web"),
+        ("web = \"=1.2.0\"", "[patch.crates-io]\nours = { package = \"web\", registry = \"corp\" }", "the registry 'corp'"),
+        ("web = \"=1.2.0\"", "[patch.\"https://github.com/rust-lang/crates.io-index\"]\nweb = { path = \"../web\" }", "folder outside"),
+        ("web = \"=1.2.0\"", "[patch.crates-io]\nweb = { path = \"../web\" }", "folder outside"),
+    ], [false, true])
+    func otherSources(_ crate: (dependency: String, rest: String, reason: String), isLocked: Bool) async throws {
+        var manifests = ["Cargo.toml": "[package]\nname = \"app\"\n[dependencies]\n\(crate.dependency)\n\(crate.rest)\n"]
+        // The lock file is older than the manifest, or lists the crate because another one uses it.
+        if isLocked {
+            manifests["Cargo.lock"] = """
+            [[package]]
+            name = "web"
+            version = "1.2.0"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+            """
+        }
+        let summary = RustProjectSummary(manifests: manifests)
+        let transport = transport()
+        let store = RustSourceStore(directory: try TemporaryDirectory().url, transport: transport)
+        #expect(try await follow("web::Router", store, summary).contains(crate.reason))
+        #expect(await store.downloadDependencies(of: summary)["web"]?.contains(crate.reason) != false)
+        #expect(!transport.requests.contains { "\($0)".contains("crates.io") })
+    }
+
+    @Test("Two registries can publish the same version, and then the lock file's first one is not taken for the right one")
+    func sameVersionTwice() async throws {
+        let entry = "[[package]]\nname = \"web\"\nversion = \"1.2.0\"\nsource = "
+        let transport = transport()
+        let store = RustSourceStore(directory: try TemporaryDirectory().url, transport: transport)
+        let summary = RustProjectSummary(manifests: [
+            "Cargo.toml": "[package]\nname = \"app\"\n[dependencies]\nweb = \"1\"\n",
+            "Cargo.lock": """
+            [[package]]
+            name = "app"
+            version = "0.1.0"
+            dependencies = ["web 1.2.0 (registry+https://corp.example/index)"]
+            \(entry)"registry+https://github.com/rust-lang/crates.io-index"
+            \(entry)"registry+https://corp.example/index"
+            """,
+        ])
+        #expect(try await follow("web::Router", store, summary).contains("does not say which one"))
+        #expect(transport.requests.isEmpty)
+    }
+
     @Test("An exact requirement is enough without a lock file, with the checksum from the crates.io index")
     func exactRequirement() async throws {
         let transport = transport()
@@ -202,6 +250,16 @@ struct RustSourceStoreTests {
         """)
         let store = RustSourceStore(directory: try TemporaryDirectory().url, transport: transport)
         #expect(try await follow("web::Router", store, summary(lock: false, requirement: "=1.2.0")).hasPrefix("web 1.2.0"))
+        // Naming crates.io, or patching another crate, changes nothing.
+        let named = RustProjectSummary(manifests: ["Cargo.toml": """
+        [package]
+        name = "app"
+        [dependencies]
+        web = { version = "=1.2.0", registry = "crates-io" }
+        [patch.crates-io]
+        other = { git = "https://corp.example/other" }
+        """])
+        #expect(try await follow("web::Router", store, named).hasPrefix("web 1.2.0"))
     }
 
     @Test("Refuses an archive that is not the one that was published")

@@ -7,32 +7,62 @@ enum CargoParser {
         let directory: String
         let package: TOMLValue?
         let dependencies: TOMLValue?
-        /// Folders that `[patch.crates-io]` puts in place of published crates, by crate.
-        let patches: [String: String]
     }
+
+    /// Where a manifest says that a crate comes from, when that is not crates.io.
+    private struct Source {
+        let directory: String?
+        let other: String?
+
+        /// - Parameter folder: Where the manifest is, which a `path` starts from.
+        init?(_ value: TOMLValue, in folder: String) {
+            let registry = value["registry"]?.stringValue.flatMap { $0 == "crates-io" ? nil : "the registry '\($0)'" }
+            directory = value["path"]?.stringValue.map { WorkspacePath.joining(folder, $0) }
+            other = value["git"]?.stringValue ?? value["registry-index"]?.stringValue ?? registry
+            if directory == nil, other == nil { return nil }
+        }
+    }
+
+    /// The names that `[patch]` has for crates.io.
+    private static let cratesIO = ["crates-io", "https://github.com/rust-lang/crates.io-index"]
 
     /// - Parameter manifests: The text of each `Cargo.toml`, by path.
     static func packages(in manifests: [String: String]) -> [CargoPackage] {
         let documents = manifests.mapValues { TOMLValue.table(TOMLDocument.parse($0)) }
         let workspaces = documents.compactMap { path, document in
             document["workspace"].map {
-                let directory = (path as NSString).deletingLastPathComponent
-                let patches = document[path: "patch", "crates-io"]?.tableValue ?? [:]
-                return Workspace(
-                    directory: directory, package: $0["package"], dependencies: $0["dependencies"],
-                    patches: patches.compactMapValues { $0["path"]?.stringValue.map { WorkspacePath.joining(directory, $0) } }
+                Workspace(
+                    directory: (path as NSString).deletingLastPathComponent, package: $0["package"],
+                    dependencies: $0["dependencies"]
                 )
             }
+        }
+        let patches = documents.map { path, document in
+            let directory = (path as NSString).deletingLastPathComponent
+            return (directory: directory, sources: self.patches(in: document, directory: directory))
         }
         return documents.sorted { $0.key < $1.key }.compactMap { path, document in
             let directory = (path as NSString).deletingLastPathComponent
             let workspace = workspaces.filter { WorkspacePath.contains(directory, in: $0.directory) }
                 .max { $0.directory.count < $1.directory.count }
-            return package(document, at: path, in: workspace)
+            let patched = patches.filter { WorkspacePath.contains(directory, in: $0.directory) }
+                .sorted { $0.directory.count < $1.directory.count }
+                .reduce(into: [:]) { $0.merge($1.sources) { outer, _ in outer } }
+            return package(document, at: path, in: workspace, patches: patched)
         }
     }
 
-    private static func package(_ document: TOMLValue, at path: String, in workspace: Workspace?) -> CargoPackage? {
+    /// What `[patch]` puts in place of crates from crates.io, by the crate's name there.
+    private static func patches(in document: TOMLValue, directory: String) -> [String: Source] {
+        let tables = cratesIO.compactMap { document[path: "patch", $0]?.tableValue }
+        return tables.flatMap { $0 }.reduce(into: [:]) { patches, entry in
+            patches[entry.value["package"]?.stringValue ?? entry.key] = Source(entry.value, in: directory)
+        }
+    }
+
+    private static func package(
+        _ document: TOMLValue, at path: String, in workspace: Workspace?, patches: [String: Source]
+    ) -> CargoPackage? {
         guard let package = document["package"] ?? document["project"], let name = package["name"]?.stringValue else {
             return nil
         }
@@ -46,7 +76,7 @@ enum CargoParser {
         return CargoPackage(
             id: path, name: name, version: field("version"), edition: field("edition"),
             rustVersion: field("rust-version"), license: field("license"),
-            dependencies: dependencies(in: document, directory: directory, workspace: workspace),
+            dependencies: dependencies(in: document, directory: directory, workspace: workspace, patches: patches),
             features: features.mapValues { ($0.arrayValue ?? []).compactMap(\.stringValue) },
             declaredTargets: targets(in: document, package: name, directory: directory),
             libraryName: library?["name"]?.stringValue
@@ -73,7 +103,7 @@ enum CargoParser {
     // MARK: - Dependencies
 
     private static func dependencies(
-        in document: TOMLValue, directory: String, workspace: Workspace?
+        in document: TOMLValue, directory: String, workspace: Workspace?, patches: [String: Source]
     ) -> [CargoDependency] {
         let kinds: [(CargoDependency.Kind, [String])] = [
             (.normal, ["dependencies"]), (.development, ["dev-dependencies", "dev_dependencies"]),
@@ -82,7 +112,10 @@ enum CargoParser {
         func read(_ table: TOMLValue, target: String?) -> [CargoDependency] {
             kinds.flatMap { kind, keys in
                 keys.compactMap { table[$0]?.tableValue }.flatMap { $0 }.sorted { $0.key < $1.key }.map { name, value in
-                    dependency(name, value, kind: kind, target: target, directory: directory, workspace: workspace)
+                    dependency(
+                        name, value, kind: kind, target: target, directory: directory, workspace: workspace,
+                        patches: patches
+                    )
                 }
             }
         }
@@ -92,19 +125,19 @@ enum CargoParser {
 
     private static func dependency(
         _ name: String, _ value: TOMLValue, kind: CargoDependency.Kind, target: String?, directory: String,
-        workspace: Workspace?
+        workspace: Workspace?, patches: [String: Source]
     ) -> CargoDependency {
         // An inherited dependency is written in the workspace's manifest, and its path starts from there.
         let isInherited = value["workspace"] != nil
-        let source = isInherited ? workspace?.dependencies?[name] ?? value : value
+        let declared = isInherited ? workspace?.dependencies?[name] ?? value : value
         let base = isInherited ? workspace?.directory ?? directory : directory
         let isOptional = value["optional"] == .bool(true)
-        let package = source["package"]?.stringValue ?? name
+        let package = declared["package"]?.stringValue ?? name
+        let source = Source(declared, in: base) ?? patches[package]
         return CargoDependency(
             name: CargoPackage.crateName(of: name), package: package,
-            requirement: source.stringValue ?? source["version"]?.stringValue, kind: kind, target: target,
-            directory: source["path"]?.stringValue.map { WorkspacePath.joining(base, $0) } ?? workspace?.patches[package],
-            git: source["git"]?.stringValue, isOptional: isOptional
+            requirement: declared.stringValue ?? declared["version"]?.stringValue, kind: kind, target: target,
+            directory: source?.directory, otherSource: source?.other, isOptional: isOptional
         )
     }
 

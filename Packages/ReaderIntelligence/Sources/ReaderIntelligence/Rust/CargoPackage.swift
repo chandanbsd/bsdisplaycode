@@ -18,9 +18,10 @@ public struct CargoDependency: Hashable, Sendable, Identifiable {
     public let kind: Kind
     /// The platform or `cfg` it is limited to.
     public let target: String?
-    /// The folder of a crate in the same workspace.
+    /// The crate's folder, which can be outside the workspace.
     public let directory: String?
-    public let git: String?
+    /// The Git repository or the registry it comes from, when that is not crates.io.
+    public let otherSource: String?
     public let isOptional: Bool
 
     /// The version, when the requirement allows only one (`=1.2.3`).
