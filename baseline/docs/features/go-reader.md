@@ -43,8 +43,7 @@ flowchart LR
 | **The type of the value before … is not known here** | The names listed are possibilities. Pick the one that fits. |
 | **This name comes from C code through cgo** | There is no Go source to open. |
 | **… is not downloaded yet and could not be fetched** | Connect once. The source stays readable afterwards. |
-| **… does not match its checksum in go.sum** | The download was changed, or `go.sum` is wrong. It was thrown away. |
-| No Go files in a repository you saved earlier | It was saved by an older version of the app. Tap **Pull**. If that finds nothing new, remove the repository and clone it again. |
+| **… does not match its published checksum** | The download was changed, or `go.sum` is wrong. It was thrown away. |
 
 ## Limits today
 

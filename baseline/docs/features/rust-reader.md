@@ -37,6 +37,7 @@ flowchart LR
 | What you see | What it means and what to do |
 | --- | --- |
 | **… is declared but not fixed to one version** | Add a `Cargo.lock` to the project. |
+| **… is in a folder outside this workspace** | The project uses a crate that is not in the opened folder. Open the folder that holds both. |
 | **The project states no Rust version** | Add a `rust-toolchain.toml`, or `rust-version` in `Cargo.toml`. |
 | **The project uses Rust's 'stable' channel, which names no fixed release** | The same goes for `beta` and `nightly`. Name a release, such as `1.75.0`. |
 | **This reader downloads crates from crates.io only** | The crate comes from Git or another registry, and its source cannot be opened. |
@@ -44,8 +45,7 @@ flowchart LR
 | **A macro in that module may generate it** | The name is not written in the source, so there is no place to open. |
 | **… is not downloaded yet and could not be fetched** | Connect once. The source stays readable afterwards. |
 | **… does not match its published SHA-256** | The download was damaged or changed, and was thrown away. Try again. |
-| No Rust files in a repository you saved earlier | It was saved by an older version of the app. Tap **Pull**. If that finds nothing new, remove the repository and clone it again. |
 
 ## Limits today
 
-Macros that take arguments are not expanded. Code for every platform and feature is offered. A crate that lies in a folder outside the opened project can be mistaken for a crate of the same name on crates.io, so open the folder that holds both. **Symbols** lists at most 20 routes for a search. Names in downloaded files cannot be tapped, and downloads cannot be removed in the app. [Navigate a Rust project](../course/13-navigate-a-rust-project.md)
+Macros that take arguments are not expanded. Code for every platform and feature is offered. Without a `Cargo.lock`, a crate from another registry can be mistaken for a crate of the same name on crates.io, so add the lock file. **Symbols** lists at most 20 routes for a search. Names in downloaded files cannot be tapped, and downloads cannot be removed in the app. [Navigate a Rust project](../course/13-navigate-a-rust-project.md)
