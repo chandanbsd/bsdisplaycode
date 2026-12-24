@@ -6,12 +6,16 @@ struct RustIndexer {
     /// `SymbolReference.qualifier` for a member whose receiver has no expression the resolver can follow.
     static let unknownReceiver = "?."
 
-    static func index(source: String, path: String, contentHash: String) -> FileIndexSnapshot {
-        var indexer = RustIndexer(source: source, path: path)
+    /// - Parameter readsBodies: Whether to read what is inside functions. A library is only asked for what others can
+    ///   name, and leaving bodies out makes that much faster.
+    static func index(
+        source: String, path: String, contentHash: String, readsBodies: Bool = true
+    ) -> FileIndexSnapshot {
+        var indexer = RustIndexer(source: source, path: path, readsBodies: readsBodies)
         indexer.readItems(indexer.list.indices)
         return FileIndexSnapshot(
             filePath: path, language: .rust, contentHash: contentHash, declarations: indexer.declarations,
-            references: indexer.references, imports: indexer.imports, rust: indexer.facts
+            references: readsBodies ? indexer.references : [], imports: indexer.imports, rust: indexer.facts
         )
     }
 
@@ -49,6 +53,7 @@ struct RustIndexer {
 
     let list: TokenList
     let path: String
+    let readsBodies: Bool
     /// Every reader that can call itself checks this first.
     let stack = StackSpace()
     private let units: [UInt16]
@@ -65,8 +70,9 @@ struct RustIndexer {
     /// What the parameter of a closure that is about to be read stands for, by its position.
     var closureValues: [Int: String] = [:]
 
-    private init(source: String, path: String) {
+    private init(source: String, path: String, readsBodies: Bool) {
         self.path = path
+        self.readsBodies = readsBodies
         units = Array(source.utf16)
         let (code, documentation) = CodeToken.separateDocumentation(
             RustLexer.tokenize(source), cleaned: Self.cleanedDocumentation

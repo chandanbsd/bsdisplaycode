@@ -21,7 +21,9 @@ struct PythonProjectSection: View {
                         SidebarLabel(dependency.displayName, detail: version(of: dependency, in: project), systemImage: "cube")
                     }
                 }
-                if summary.projects.contains(where: { !$0.dependencies.isEmpty }) { downloadButton }
+                if summary.projects.contains(where: { !$0.dependencies.isEmpty }) {
+                    DependencyDownloadButton(session: session, language: .python)
+                }
                 ForEach(summary.requirementsFiles) { file in
                     ManifestButton(
                         path: file.filePath, detail: "\(file.requirements.count) requirements", systemImage: "list.bullet"
@@ -52,23 +54,6 @@ struct PythonProjectSection: View {
             }
             .buttonStyle(.plain)
             .disabled(!model.isIdle)
-        }
-    }
-
-    private var downloadButton: some View {
-        Button { session.downloadPythonDependencies() } label: {
-            SidebarLabel("Download Dependency Sources", detail: downloadStatus, systemImage: "arrow.down.circle")
-        }
-        .buttonStyle(.plain)
-        .disabled(session.pythonDownload == .running)
-    }
-
-    private var downloadStatus: String {
-        switch session.pythonDownload {
-        case .idle: "Pinned versions, for offline reading"
-        case .running: "Downloading…"
-        case .finished(let failures) where failures.isEmpty: "Downloaded"
-        case .finished(let failures): "Could not download: \(failures.keys.sorted().joined(separator: ", "))"
         }
     }
 }

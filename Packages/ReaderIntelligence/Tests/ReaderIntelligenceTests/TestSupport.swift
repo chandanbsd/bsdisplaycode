@@ -75,3 +75,83 @@ final class TemporaryDirectory {
 
     deinit { try? FileManager.default.removeItem(at: url) }
 }
+
+/// A workspace held in memory, whose files can be edited between two indexing runs.
+final class FakeWorkspace: WorkspaceContents, @unchecked Sendable {
+    let identity: WorkspaceIdentity
+    private let lock = NSLock()
+    private var files: [String: String]
+    private var read: [String] = []
+
+    init(_ files: [String: String], revision: String? = nil) {
+        self.files = files
+        identity = WorkspaceIdentity(key: "test", revision: revision)
+    }
+
+    var paths: [String] { lock.withLock { files.keys.sorted() } }
+    var readPaths: [String] { lock.withLock { read } }
+
+    func set(_ text: String?, at path: String) { lock.withLock { files[path] = text } }
+
+    func text(at path: String) throws -> String {
+        try lock.withLock {
+            read.append(path)
+            guard let text = files[path] else { throw CocoaError(.fileReadNoSuchFile) }
+            return text
+        }
+    }
+
+    func size(of path: String) -> Int? { lock.withLock { files[path]?.utf8.count } }
+}
+
+extension WorkspaceIntelligence {
+    /// Keeps everything it saves in one folder of a test.
+    init(contents: any WorkspaceContents, rules: FrameworkRuleStore? = nil, transport: any SourceTransport, directory: URL) {
+        func folder(_ name: String) -> URL { directory.appending(path: name) }
+        self.init(
+            contents: contents, rules: rules ?? FrameworkRuleStore(directory: folder("Rules")),
+            libraries: LibrarySources(
+                java: JavaSourceStore(directory: folder("Java"), transport: transport),
+                python: PythonSourceStore(directory: folder("Python"), transport: transport),
+                swift: SwiftSourceStore(directory: folder("Swift"), transport: transport),
+                rust: RustSourceStore(directory: folder("Rust"), transport: transport)
+            ),
+            indexDirectory: folder("Indexes")
+        )
+    }
+}
+
+/// An indexed workspace as the app opens it, and short forms for following what is in it.
+struct OpenWorkspace {
+    let contents: FakeWorkspace
+    let intelligence: WorkspaceIntelligence
+    let overview: ProjectOverview
+    let transport = FakeTransport()
+    private let directory: TemporaryDirectory
+
+    init(_ files: [String: String]) async throws {
+        contents = FakeWorkspace(files)
+        directory = try TemporaryDirectory()
+        intelligence = WorkspaceIntelligence(contents: contents, transport: transport, directory: directory.url)
+        overview = await intelligence.prepare() ?? ProjectOverview()
+    }
+
+    /// Where the first `text` in a file leads, in one line, such as `src/lib.rs:3` or `none: …`.
+    func follow(_ text: String, _ path: String) async throws -> String {
+        let source = try contents.text(at: path) as NSString
+        let place = source.range(of: text)
+        precondition(place.location != NSNotFound, "'\(text)' is not in \(path)")
+        // A string is followed from inside its quotes.
+        return switch await intelligence.destination(at: place.location + 1, in: path) {
+        case .source(let target): "\(target.filePath):\(target.line)"
+        case .candidates(let targets, _): "candidates " + targets.map { "\($0.filePath):\($0.line)" }.joined(separator: " ")
+        case .library(let location): "library \(location.packageName) \(location.version)"
+        case .documentation(let fallback): "documentation \(fallback.symbolName)"
+        case .unavailable(let reason): "none: \(reason)"
+        }
+    }
+
+    func routes(matching query: String = "/") async -> [String] {
+        await intelligence.symbols(matching: query).filter { $0.kind == .route }.compactMap(\.signature)
+    }
+}

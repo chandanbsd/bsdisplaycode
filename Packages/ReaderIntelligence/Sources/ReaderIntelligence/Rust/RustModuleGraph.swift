@@ -25,6 +25,8 @@ struct RustModuleGraph: Sendable {
         /// The qualified name of an inline module in its file, and empty for the file itself.
         let scope: String
         let name: String
+        /// Whether code outside its parent can name it.
+        let isPublic: Bool
         let parent: Int?
         /// A name can have several files when `#[cfg]` chooses between them.
         fileprivate(set) var children: [String: [Int]] = [:]
@@ -45,7 +47,7 @@ struct RustModuleGraph: Sendable {
     private var modulesByFile: [String: [String: Int]] = [:]
     private var libraryByPackage: [Int: Int] = [:]
     /// The macros seen so far in the crate that is being added.
-    private var macroBodies: [String: Place] = [:]
+    private var macroBodies: [String: [Place]] = [:]
     private var libraryByName: [String: Int] = [:]
     private var packageByDirectory: [String: Int] = [:]
     /// The packages that `cargo vendor` copied into the repository, by name. Several versions of one stay apart.
@@ -102,56 +104,68 @@ struct RustModuleGraph: Sendable {
             libraryByName[name] = libraryByName[name] ?? crate
         }
         var visited: Set<String> = []
-        addFile(file, named: name, parent: nil, crate: crate, isRoot: true, table, visited: &visited)
-        // A crate starts with the macros it declares, so the files that hold them are known by now.
         macroBodies = [:]
+        addFile(file, named: name, isPublic: true, parent: nil, crate: crate, table, visited: &visited)
     }
 
     private mutating func addFile(
-        _ file: String, named name: String, parent: Int?, crate: Int, isRoot: Bool, _ table: SymbolTable,
+        _ file: String, named name: String, isPublic: Bool, parent: Int?, crate: Int, _ table: SymbolTable,
         visited: inout Set<String>
     ) {
         // A module that declares itself would never end.
         guard let facts = table.files[file]?.rust, visited.insert(file).inserted else { return }
-        let index = append(Module(crate: crate, file: file, scope: "", name: name, parent: parent))
+        let index = append(Module(crate: crate, file: file, scope: "", name: name, isPublic: isPublic, parent: parent))
         let folder = (file as NSString).deletingLastPathComponent
         let stem = ((file as NSString).lastPathComponent as NSString).deletingPathExtension
         // `orders.rs` keeps its modules in `orders/`. A crate's first file and `mod.rs` keep them beside them.
-        let base = isRoot || stem == "mod" ? folder : WorkspacePath.joining(folder, stem)
-        addModules(of: facts, in: file, root: index, prefix: "", base: base, table, visited: &visited)
+        let base = parent == nil || stem == "mod" ? folder : WorkspacePath.joining(folder, stem)
+        addModules(of: facts, in: file, root: index, prefix: "", folder: folder, base: base, table, visited: &visited)
+        // Macros are visible by their order in the source, so the files read by now hold those that are called here.
         for declaration in table.files[file]?.declarations ?? [] where declaration.kind == .macro {
-            macroBodies[declaration.name] = macroBodies[declaration.name]
-                ?? Place(file: file, scope: "\(declaration.qualifiedName)!")
+            macroBodies[declaration.name, default: []].append(Place(file: file, scope: "\(declaration.qualifiedName)!"))
         }
         for call in facts.itemMacros where !call.hasArguments {
-            guard let body = macroBodies[call.name], let owner = modulesByFile[file]?[call.scope],
-                  modules[owner].crate == crate, let source = table.files[body.file]?.rust else { continue }
-            modules[owner].expansions.append(body)
-            if modulesByFile[body.file]?[body.scope] == nil { modulesByFile[body.file, default: [:]][body.scope] = owner }
-            addModules(of: source, in: body.file, root: owner, prefix: body.scope, base: base, table, visited: &visited)
+            for body in macroBodies[call.name] ?? [] {
+                guard let owner = modulesByFile[file]?[call.scope], modules[owner].crate == crate,
+                      let source = table.files[body.file]?.rust else { continue }
+                modules[owner].expansions.append(body)
+                if modulesByFile[body.file]?[body.scope] == nil { modulesByFile[body.file, default: [:]][body.scope] = owner }
+                addModules(
+                    of: source, in: body.file, root: owner, prefix: body.scope, folder: folder, base: base, table,
+                    visited: &visited
+                )
+            }
         }
     }
 
     /// Adds the modules that a file declares inside the scope `prefix`, which stands for the module `root`.
+    ///
+    /// - Parameters:
+    ///   - folder: Where the paths in `#[path]` attributes start.
+    ///   - base: Where the files of the modules are otherwise.
     private mutating func addModules(
-        of facts: RustFileFacts, in file: String, root: Int, prefix: String, base: String, _ table: SymbolTable,
-        visited: inout Set<String>
+        of facts: RustFileFacts, in file: String, root: Int, prefix: String, folder: String, base: String,
+        _ table: SymbolTable, visited: inout Set<String>
     ) {
         let crate = modules[root].crate
-        let folder = (file as NSString).deletingLastPathComponent
         var byScope = [prefix: root]
         for declared in facts.modules {
             guard let owner = byScope[declared.scope] else { continue }
             let inline = declared.scope.dropFirst(prefix.count).replacingOccurrences(of: "::", with: "/")
             if declared.isInline {
                 let scope = declared.scope.isEmpty ? declared.name : "\(declared.scope)::\(declared.name)"
-                byScope[scope] = append(Module(crate: crate, file: file, scope: scope, name: declared.name, parent: owner))
+                byScope[scope] = append(Module(
+                    crate: crate, file: file, scope: scope, name: declared.name, isPublic: declared.isPublic, parent: owner
+                ))
             } else {
                 let directory = WorkspacePath.joining(base, inline)
                 let candidates = declared.path.map { [WorkspacePath.joining(inline.isEmpty ? folder : directory, $0)] }
                     ?? [WorkspacePath.joining(directory, "\(declared.name).rs"), WorkspacePath.joining(directory, "\(declared.name)/mod.rs")]
                 guard let found = candidates.first(where: { table.files[$0] != nil }) else { continue }
-                addFile(found, named: declared.name, parent: owner, crate: crate, isRoot: false, table, visited: &visited)
+                addFile(
+                    found, named: declared.name, isPublic: declared.isPublic, parent: owner, crate: crate, table,
+                    visited: &visited
+                )
             }
         }
     }

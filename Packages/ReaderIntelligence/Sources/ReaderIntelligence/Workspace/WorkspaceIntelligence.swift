@@ -18,11 +18,13 @@ public struct LibrarySources: Sendable {
     public let java: JavaSourceStore
     public let python: PythonSourceStore
     public let swift: SwiftSourceStore
+    public let rust: RustSourceStore
 
-    public init(java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore) {
+    public init(java: JavaSourceStore, python: PythonSourceStore, swift: SwiftSourceStore, rust: RustSourceStore) {
         self.java = java
         self.python = python
         self.swift = swift
+        self.rust = rust
     }
 }
 
@@ -72,6 +74,8 @@ public actor WorkspaceIntelligence {
         )
         guard let result = await builder.build() else { return nil }
         let engine = await rules.engine
+        guard !Task.isCancelled else { return nil }
+        await result.index.setFrameworkResults(engine.results)
         guard !Task.isCancelled else { return nil }
         index = result.index
         imports = result.imports
@@ -136,7 +140,9 @@ public actor WorkspaceIntelligence {
     /// The framework packs that apply, after a reader imported or removed one.
     public func frameworks() async -> [FrameworkRulePack] {
         await waitUntilPrepared()
-        return await rules.engine.detectFrameworks(workspaceFiles: contents.paths, imports: imports)
+        let engine = await rules.engine
+        await index.setFrameworkResults(engine.results)
+        return engine.detectFrameworks(workspaceFiles: contents.paths, imports: imports)
     }
 
     // MARK: - Following names
@@ -194,6 +200,9 @@ public actor WorkspaceIntelligence {
             case .found(let location): return .library(location)
             case .unavailable(let unavailable): return .unavailable(reason: unavailable.reason)
             }
+        case .rust:
+            guard let external else { return nil }
+            return Destination(await libraries.rust.locate(external, fromFile: file.filePath, summary: overview.rust))
         case .swift:
             guard let source = SwiftSourceCatalog.file(declaring: reference.name) else {
                 return AppleDocumentation.covers(file.imports)
@@ -213,10 +222,15 @@ public actor WorkspaceIntelligence {
 
     // MARK: - Library downloads
 
-    /// Downloads every exactly pinned Python dependency for offline reading. Returns failures by package name.
-    public func downloadPythonDependencies() async -> [String: String] {
+    /// Downloads what the projects of a language depend on at exact versions, for offline reading. Returns the
+    /// failures by name.
+    public func downloadDependencies(of language: LanguageID) async -> [String: String] {
         await waitUntilPrepared()
-        return await libraries.python.prefetchPinnedDependencies(summary: overview.python)
+        return switch language {
+        case .python: await libraries.python.prefetchPinnedDependencies(summary: overview.python)
+        case .rust: await libraries.rust.downloadDependencies(of: overview.rust)
+        default: [:]
+        }
     }
 
     /// Downloads a Java library's sources and indexes them with the workspace.
@@ -227,6 +241,13 @@ public actor WorkspaceIntelligence {
 }
 
 private extension Destination {
+    init(_ lookup: LibraryLookup) {
+        switch lookup {
+        case .found(let location): self = .library(location)
+        case .unavailable(let reason): self = .unavailable(reason: reason)
+        }
+    }
+
     init(_ outcome: NavigationOutcome) {
         switch outcome {
         case .resolved(let target): self = .source(target)

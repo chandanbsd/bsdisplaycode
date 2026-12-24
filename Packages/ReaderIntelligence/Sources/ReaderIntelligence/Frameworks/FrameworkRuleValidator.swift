@@ -45,7 +45,7 @@ enum FrameworkRuleValidator {
         }
         if isBlank(pack.id) { issues.append("Rule pack 'id' must not be empty.") }
         if isBlank(pack.displayName) { issues.append("Rule pack 'displayName' must not be empty.") }
-        if pack.rules.isEmpty, pack.relations.isEmpty {
+        if pack.rules.isEmpty, pack.relations.isEmpty, pack.results.isEmpty {
             issues.append("Rule pack '\(pack.id)' must define at least one rule.")
         }
         if pack.relations.count > maxRelations {

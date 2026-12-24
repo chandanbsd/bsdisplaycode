@@ -11,6 +11,7 @@ public struct RustFileFacts: Hashable, Codable, Sendable {
         public let name: String
         public let scope: String
         public let isInline: Bool
+        public let isPublic: Bool
         /// The file that a `#[path = "..."]` attribute names.
         public let path: String?
     }
@@ -33,9 +34,16 @@ public struct RustFileFacts: Hashable, Codable, Sendable {
     /// A macro without parameters stands for the text of its body. The items in that body are declared in a scope
     /// named like the call, `crate_root!`, and belong to every module that calls it.
     public struct ItemMacro: Hashable, Codable, Sendable {
+        public struct Argument: Hashable, Codable, Sendable {
+            public let name: String
+            public let range: SourceRange
+        }
+
         public let name: String
         public let scope: String
         public let hasArguments: Bool
+        /// The names it is given. `handler!(get, GET)` probably makes something called `get`.
+        public let arguments: [Argument]
     }
 
     /// An `impl` block. Its declaration and those of its members say where it is.

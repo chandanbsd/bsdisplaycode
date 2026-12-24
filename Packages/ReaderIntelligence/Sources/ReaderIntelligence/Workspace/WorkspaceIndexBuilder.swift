@@ -48,9 +48,11 @@ struct WorkspaceIndexBuilder: Sendable {
         if changed { try? await index.save(to: cacheURL, workspaceKey: identity.key, revision: revision) }
 
         let snapshots = await Array(index.table.files.values)
-        let imports = snapshots.reduce(into: Set<String>()) { $0.formUnion($1.imports) }
+        var imports = snapshots.reduce(into: Set<String>()) { $0.formUnion($1.imports) }
         readJavaSources(snapshots, imports: imports, into: &overview.java)
         overview.rust.readTargets(from: snapshots)
+        // Rust code can use a dependency by its full path, without importing it.
+        imports.formUnion(overview.rust.packages.flatMap(\.dependencies).map { CargoPackage.crateName(of: $0.package) })
         return Task.isCancelled ? nil : Result(index: index, overview: overview, imports: imports)
     }
 

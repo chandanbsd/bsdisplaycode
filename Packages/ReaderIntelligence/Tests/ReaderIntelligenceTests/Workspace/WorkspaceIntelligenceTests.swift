@@ -2,34 +2,6 @@ import Foundation
 import Testing
 @testable import ReaderIntelligence
 
-/// A workspace held in memory, whose files can be edited between two indexing runs.
-private final class FakeWorkspace: WorkspaceContents, @unchecked Sendable {
-    let identity: WorkspaceIdentity
-    private let lock = NSLock()
-    private var files: [String: String]
-    private var read: [String] = []
-
-    init(_ files: [String: String], revision: String? = nil) {
-        self.files = files
-        identity = WorkspaceIdentity(key: "test", revision: revision)
-    }
-
-    var paths: [String] { lock.withLock { files.keys.sorted() } }
-    var readPaths: [String] { lock.withLock { read } }
-
-    func set(_ text: String?, at path: String) { lock.withLock { files[path] = text } }
-
-    func text(at path: String) throws -> String {
-        try lock.withLock {
-            read.append(path)
-            guard let text = files[path] else { throw CocoaError(.fileReadNoSuchFile) }
-            return text
-        }
-    }
-
-    func size(of path: String) -> Int? { lock.withLock { files[path]?.utf8.count } }
-}
-
 @Suite("WorkspaceIntelligence")
 struct WorkspaceIntelligenceTests {
     private let directory: TemporaryDirectory
@@ -42,16 +14,7 @@ struct WorkspaceIntelligenceTests {
     }
 
     private func intelligence(_ contents: any WorkspaceContents) -> WorkspaceIntelligence {
-        func folder(_ name: String) -> URL { directory.url.appending(path: name) }
-        return WorkspaceIntelligence(
-            contents: contents, rules: rules,
-            libraries: LibrarySources(
-                java: JavaSourceStore(directory: folder("Java"), transport: transport),
-                python: PythonSourceStore(directory: folder("Python"), transport: transport),
-                swift: SwiftSourceStore(directory: folder("Swift"), transport: transport)
-            ),
-            indexDirectory: folder("Indexes")
-        )
+        WorkspaceIntelligence(contents: contents, rules: rules, transport: transport, directory: directory.url)
     }
 
     private func offset(of text: String, in source: String) -> Int {

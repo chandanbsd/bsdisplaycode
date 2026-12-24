@@ -14,7 +14,8 @@ final class WorkspaceSession {
         case incomplete([CSharpAnalyzer.DownloadFailure])
     }
 
-    enum PythonDownload: Equatable {
+    /// A download of what the projects of one language depend on.
+    enum DependencyDownload: Equatable {
         case idle
         case running
         case finished(failures: [String: String])
@@ -27,7 +28,7 @@ final class WorkspaceSession {
 
     private(set) var overview = ProjectOverview()
     private(set) var packages = PackageStatus.ready
-    private(set) var pythonDownload = PythonDownload.idle
+    private(set) var dependencyDownloads: [LanguageID: DependencyDownload] = [:]
     var branches: [String] = []
     /// What the last pull did, such as `Up to date`.
     var pullResult: String?
@@ -86,13 +87,13 @@ final class WorkspaceSession {
         packages = .downloading(finished: finished, total: total)
     }
 
-    /// Downloads every exactly pinned Python dependency, so its source can be read offline.
-    func downloadPythonDependencies() {
-        guard pythonDownload != .running else { return }
-        pythonDownload = .running
+    /// Downloads every dependency that a language's projects fix to a version, so its source can be read offline.
+    func downloadDependencies(of language: LanguageID) {
+        guard dependencyDownloads[language] != .running else { return }
+        dependencyDownloads[language] = .running
         background.append(Task { [weak self, intelligence] in
-            let failures = await intelligence.downloadPythonDependencies()
-            self?.pythonDownload = .finished(failures: failures)
+            let failures = await intelligence.downloadDependencies(of: language)
+            self?.dependencyDownloads[language] = .finished(failures: failures)
         })
     }
 
