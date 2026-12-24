@@ -44,12 +44,12 @@ struct LanguageRegistryTests {
     func scopesBundleOnlyFiles() {
         #expect(registry.descriptor(forPath: "App/Assets.xcassets/Logo.imageset/Contents.json")?.id == .assetCatalog)
         #expect(registry.descriptor(forPath: "misc/Contents.json")?.id == .json)
-        #expect(registry.isReadable(path: "App/Assets.xcassets/Logo.imageset/Contents.json"))
-        #expect(registry.isReadable(path: "misc/Contents.json"))
+        #expect(registry.visibility(ofPath: "App/Assets.xcassets/Logo.imageset/Contents.json") == .shown)
+        #expect(registry.visibility(ofPath: "misc/Contents.json") == .shown)
         #expect(registry.descriptor(forPath: "App/Model.xcdatamodeld/Model.xcdatamodel/contents")?.id == .coreDataModel)
         #expect(registry.descriptor(forPath: "notes/contents") == nil)
-        #expect(registry.isReadable(path: "App/Model.xcdatamodeld/Model.xcdatamodel/contents"))
-        #expect(!registry.isReadable(path: "notes/contents"))
+        #expect(registry.visibility(ofPath: "App/Model.xcdatamodeld/Model.xcdatamodel/contents") == .shown)
+        #expect(registry.visibility(ofPath: "notes/contents") == .shownIfText)
     }
 
     @Test("Identifies Apple package directories that must be traversed")
@@ -62,7 +62,7 @@ struct LanguageRegistryTests {
         }
     }
 
-    @Test("Skips hidden folders and build output, and lists a hidden file only when its name is known")
+    @Test("Skips hidden folders, build output and files that are no text")
     func skipsHiddenAndGeneratedFiles() {
         #expect(LanguageRegistry.shouldEnterDirectory(at: "Sources", isPackage: false))
         for name in [".git", ".venv", "node_modules", "bin", "obj", "__pycache__"] {
@@ -70,9 +70,42 @@ struct LanguageRegistryTests {
             #expect(!LanguageRegistry.shouldEnterDirectory(at: "app/\(name)", isPackage: false))
         }
         #expect(LanguageRegistry.shouldEnterDirectory(at: "crates/cli/src/bin", isPackage: false))
-        #expect(registry.isReadable(path: "service/.python-version"))
-        #expect(!registry.isReadable(path: ".eslintrc.json"))
-        #expect(!registry.shouldExport(path: ".eslintrc.json"))
+        for path in ["app/photo.PNG", "manual.pdf", "lib/tool.jar", ".DS_Store", "submodule/.git"] {
+            #expect(registry.visibility(ofPath: path) == .hidden && registry.exportVisibility(ofPath: path) == .hidden, "\(path)")
+        }
+    }
+
+    @Test("Files of no known format are looked into, and so are hidden ones whose exact name is not known")
+    func plainTextFiles() {
+        #expect(registry.visibility(ofPath: "service/.python-version") == .shown)
+        for path in ["LICENSE", "notes.log", "query.graphql", ".eslintrc.json", "Sources/._App.swift", "schema.unknown"] {
+            #expect(registry.visibility(ofPath: path) == .shownIfText && registry.exportVisibility(ofPath: path) == .shownIfText, "\(path)")
+        }
+        #expect(registry.descriptor(forPath: "schema.unknown") == nil)
+        #expect(registry.descriptor(forPath: "CMakeLists.txt")?.id == .text)
+        #expect(registry.descriptor(forPath: "deploy/requirements/base.txt")?.id == .requirements)
+        #expect(registry.highlight("- not an option\nword", as: .text).isEmpty)
+    }
+
+    @Test("A Git snapshot keeps what the app needs, and no text from folders that the reader skips")
+    func snapshotFiles() {
+        #expect(registry.exportVisibility(ofPath: "libs/Json.dll") == .shown && registry.visibility(ofPath: "libs/Json.dll") == .hidden)
+        let icon = "App/Assets.xcassets/Logo.imageset/logo.svg"
+        #expect(registry.exportVisibility(ofPath: icon) == .shown && registry.visibility(ofPath: icon) == .hidden)
+        #expect(registry.visibility(ofPath: "logo.svg") == .shown)
+        #expect(registry.exportVisibility(ofPath: "node_modules/left-pad/LICENSE") == .hidden)
+        #expect(registry.exportVisibility(ofPath: "docs/.cache/page") == .hidden)
+    }
+
+    @Test("Text is told from data by its first bytes and its size")
+    func textContents() {
+        func accepts(_ bytes: [UInt8], size: Int? = nil) -> Bool { PlainText.accepts(start: bytes, fileSize: size ?? bytes.count) }
+        #expect(accepts([]) && accepts(Array("héllo\n".utf8)) && accepts([0xE9, 0x0A]))
+        #expect(!accepts([0x89, 0x50, 0x00]) && !accepts([0x00, 0x05, 0x16, 0x07]))
+        #expect(accepts([0xFF, 0xFE, 0x68, 0x00]) && accepts([0x00, 0x00, 0xFE, 0xFF, 0, 0, 0, 0x68]))
+        #expect(!accepts(Array("log".utf8), size: PlainText.maxFileSize + 1))
+        // Only the start of a file is looked at.
+        #expect(accepts(Array(repeating: 0x61, count: PlainText.sampleSize) + [0]))
     }
 
     @Test("The first descriptor to claim a name or extension wins")

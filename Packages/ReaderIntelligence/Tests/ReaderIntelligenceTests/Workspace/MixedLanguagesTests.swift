@@ -92,7 +92,7 @@ struct MixedLanguagesTests {
             (".go-version", .goVersion), ("web/index.tmpl", .template), ("templates/index.html.tera", .template),
         ] {
             #expect(registry.descriptor(forPath: path)?.id == id, "\(path)")
-            #expect(registry.isReadable(path: path) && registry.shouldExport(path: path), "\(path)")
+            #expect(registry.visibility(ofPath: path) == .shown && registry.exportVisibility(ofPath: path) == .shown, "\(path)")
         }
     }
 }

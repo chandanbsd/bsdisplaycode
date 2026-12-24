@@ -132,6 +132,7 @@ struct export_state {
     git_repository *repository;
     const char *destination;
     reader_include_file include;
+    reader_is_text is_text;
     char *error;
 };
 
@@ -145,9 +146,8 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
     if (mode != GIT_FILEMODE_TREE && mode != GIT_FILEMODE_BLOB && mode != GIT_FILEMODE_BLOB_EXECUTABLE)
         return 0;
 
-    if (mode != GIT_FILEMODE_TREE && !state->include(prefix, name)) {
-        return 0;
-    }
+    int decision = mode == GIT_FILEMODE_TREE ? READER_KEEP_FILE : state->include(prefix, name);
+    if (decision == READER_SKIP_FILE) return 0;
 
     char *path = NULL;
     if (asprintf(&path, "%s/%s%s", state->destination, prefix, name) < 0) {
@@ -163,7 +163,8 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
         int result = git_blob_lookup(&blob, state->repository, git_tree_entry_id(entry));
         if (result != 0) {
             state->error = git_failure(result);
-        } else {
+        } else if (decision == READER_KEEP_FILE ||
+                   state->is_text(git_blob_rawcontent(blob), (size_t)git_blob_rawsize(blob))) {
             FILE *file = fopen(path, "wbx");
             if (file == NULL) {
                 state->error = strdup(strerror(errno));
@@ -179,7 +180,8 @@ static int export_entry(const char *prefix, const git_tree_entry *entry, void *c
     return state->error == NULL ? 0 : -1;
 }
 
-char *reader_export(const char *path, const char *revision, const char *destination, reader_include_file include) {
+char *reader_export(const char *path, const char *revision, const char *destination,
+    reader_include_file include, reader_is_text is_text) {
     git_repository *repository = NULL;
     git_commit *commit = NULL;
     git_tree *tree = NULL;
@@ -190,7 +192,7 @@ char *reader_export(const char *path, const char *revision, const char *destinat
     if (result == 0) result = git_oid_fromstr(&oid, revision);
     if (result == 0) result = git_commit_lookup(&commit, repository, &oid);
     if (result == 0) result = git_commit_tree(&tree, commit);
-    struct export_state state = {repository, destination, include, NULL};
+    struct export_state state = {repository, destination, include, is_text, NULL};
     if (result == 0) result = git_tree_walk(tree, GIT_TREEWALK_PRE, export_entry, &state);
 
     char *error = state.error != NULL ? state.error : git_failure(result);

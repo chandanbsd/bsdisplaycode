@@ -47,9 +47,10 @@ struct SourceWorkspace: Sendable {
         return nil
     }
 
-    /// The README at the top, or else the first file.
+    /// The README at the top, or else the first file in a format the reader knows.
     var firstFile: SourceFile? {
-        files.first { $0.path.lowercased() == "readme.md" } ?? files.first
+        files.first { $0.path.lowercased() == "readme.md" } ?? files.first { $0.path.lowercased().hasPrefix("readme") }
+            ?? files.first { $0.language != nil && !$0.path.hasPrefix(".") } ?? files.first
     }
 
     func file(at path: String) -> SourceFile? { filesByPath[path] }

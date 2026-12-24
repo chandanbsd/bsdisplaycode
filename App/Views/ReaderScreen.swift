@@ -65,8 +65,8 @@ struct ReaderScreen: View {
                 ReadingArea()
             } else if model.session != nil {
                 ContentUnavailableView(
-                    "No Source Files", systemImage: "doc.text.magnifyingglass",
-                    description: Text("This location contains no supported source, project, or Markdown documents.")
+                    "No Files to Read", systemImage: "doc.text.magnifyingglass",
+                    description: Text("This location contains no text files.")
                 )
             } else {
                 welcome

@@ -59,14 +59,15 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 | 2 | Python with pyproject.toml, pip, Poetry and uv | Django, Flask, FastAPI and SQLAlchemy. Connect routes to views, models and templates. |
 | 3 | Rust with Cargo workspaces, crates, targets, features and locked dependencies | Axum, Actix, Rocket, Tokio and Serde. Follow modules, traits, implementations, handlers and statically visible attributes. |
 | 4 | Go with modules and workspaces | Standard library, Gin, Echo and GORM. Follow package imports, interface implementations, handlers and model mappings. |
-| 5 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
-| 6 | Java with Maven and Gradle | Spring Boot, Jakarta EE and Hibernate. Follow annotated endpoints, injection candidates and entity mappings. |
-| 7 | PHP with Composer | Laravel, Symfony and WordPress. Follow routes, controller actions, service bindings, middleware, hooks, models and migrations. Resolve Laravel's `view('users.show')` to the corresponding Blade template and follow its layouts and components. |
-| 8 | Elixir with Mix, umbrella projects and Hex | Phoenix, LiveView, Ecto and OTP. Follow scoped resource routes through pipelines to controller actions, LiveViews, HEEx components, schemas, associations, migrations and supervision trees. |
+| 5 | Elixir with Mix, umbrella projects and Hex | Phoenix, LiveView, Ecto and OTP. Follow scoped resource routes through pipelines to controller actions, LiveViews, HEEx components, schemas, associations, migrations and supervision trees. |
+| 6 | Lua with LuaRocks | Lapis and LÖVE. Follow `require` paths, modules built as tables, metatables, inheritance and the types written in annotations. |
+| 7 | JavaScript, TypeScript, JSX and TSX with npm, Yarn, pnpm and Bun | React, Next.js, Vue, Angular, Express and Svelte. Follow component uses, imports, routes and templates across packages. |
+| 8 | Java with Maven and Gradle | Spring Boot, Jakarta EE and Hibernate. Follow annotated endpoints, injection candidates and entity mappings. |
+| 9 | PHP with Composer | Laravel, Symfony and WordPress. Follow routes, controller actions, service bindings, middleware, hooks, models and migrations. Resolve Laravel's `view('users.show')` to the corresponding Blade template and follow its layouts and components. |
 
 ### Review and merge order
 
-- [ ] Each milestone has its own stack of pull requests, except Rust and Go, which share one (see D7). The first PR targets `main`. Each subsequent PR targets the branch immediately below it. Descriptions link neighboring PRs as they open. When a lower PR changes, update the dependent branches so reviewers see only the changes for each step.
+- [ ] Each milestone has its own stack of pull requests, except Rust and Go, and Elixir and Lua, which share one per pair (see D7). The first PR targets `main`. Each subsequent PR targets the branch immediately below it. Descriptions link neighboring PRs as they open. When a lower PR changes, update the dependent branches so reviewers see only the changes for each step.
 - [ ] Open each implementation PR when its changes and tests are ready for independent review. The Swift stack starts with this specification, then Apache 2.0 licensing, language providers, shared indexing and navigation, and framework extensions.
 - [ ] Continue the Swift stack with parsing and highlighting, symbol navigation, Xcode projects, SwiftPM and dependencies, Apple framework support, resources, then integration and performance verification. Documentation PRs follow acceptance of the code.
 - [ ] Merge approved PRs from the bottom of the stack up. Start the next language from the updated `main` only after the entire preceding stack has merged.
@@ -79,6 +80,12 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 - [ ] Readers can explore SwiftUI, UIKit, AppKit, Foundation, SwiftData and Core Data relationships. Where lawful source or interfaces are unavailable, the reader offers available documentation or explains the gap.
 - [ ] Tapping a literal SwiftUI image or color name opens the relevant asset preview. Localization references lead to translations. Readers can inspect string catalogs, property lists, entitlements, capabilities, privacy manifests, build configuration files, storyboards, XIBs, Core Data models and Metal source.
 
+### Configuration files and plain text
+
+- [ ] Readers can open every text file of a project. A file in a format the reader does not know is shown as plain, read-only text. Binary files, and such text files over 2 MB, are left out.
+- [ ] Dockerfiles and Containerfiles, Compose files, Podman's Quadlet units, YAML, TOML, INI, `.env` and other common configuration formats are highlighted in every theme, also in hidden files and in hidden folders that hold configuration, such as `.github`.
+- [ ] Readers can scan an outline of Docker, YAML, TOML and unit files, and follow the names in them: a build stage, a build argument, a service, volume or network, a YAML alias, a job that another needs, and a path to a file of the project.
+
 ### Licensing and verification
 
 - [ ] The project's own code carries the Apache License 2.0. Third-party components retain their licenses and required notices. Every bundled dependency, transitive dependency, grammar and distributed framework definition has a recorded version, verified integrity and a license review for source and App Store distribution. Prefer permissive licenses and review exceptions individually.
@@ -88,7 +95,7 @@ Complete the shared checklist and the ecosystem coverage for each row before sta
 
 ### Later enhancement
 
-- [ ] Readers can optionally import compiler-generated symbol and reference data for a matching revision and build context. Stale or incompatible data is identified and ignored. Removing the index leaves on-device navigation intact. This enhancement is outside the eight milestone completion criteria.
+- [ ] Readers can optionally import compiler-generated symbol and reference data for a matching revision and build context. Stale or incompatible data is identified and ignored. Removing the index leaves on-device navigation intact. This enhancement is outside the milestone completion criteria.
 
 ## Arrival decisions
 
@@ -132,6 +139,8 @@ Swift establishes the shared capabilities against real Apple projects. Each subs
 
 **Amended 2026-12-24.** Rust and Go are now delivered third and fourth, ahead of JavaScript/TypeScript, because the engineer asked for them next. The earlier order was Swift, Python, JavaScript/TypeScript, Rust, Go, then the rest.
 
+**Amended 2026-12-24, again.** Elixir is now delivered fifth, ahead of JavaScript/TypeScript, because the engineer asked for it next. Lua was not one of the eight languages and joins as the sixth. Configuration files and plain text were asked for with them. The earlier order was Swift, Python, Rust, Go, JavaScript/TypeScript, Java, PHP, then Elixir.
+
 ### D7. Keep each language in its own PR stack
 
 Reviewers can assess a change and its tests against the work it depends on. Finishing the stack gives the next language a stable starting point.
@@ -139,6 +148,8 @@ Reviewers can assess a change and its tests against the work it depends on. Fini
 **Not taken.** One stack across eight languages would make changes to early work ripple through every later milestone. A single PR per language would combine too many independent review decisions.
 
 **Amended 2026-12-24.** Rust and Go share one stack, with Go on top of Rust. They were requested together, and Go uses parts that arrived with Rust, such as the store for downloaded source archives. The other languages keep a stack each. The earlier rule would have made Go wait until the whole Rust stack had merged.
+
+**Amended 2026-12-24, again.** Elixir and Lua share a stack with configuration files and plain text, which were requested together.
 
 ## Settles
 

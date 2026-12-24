@@ -36,7 +36,7 @@ struct WorkspaceSidebar: View {
         if let file = node.file {
             let isOpen = model.isOpen(file)
             Button { Task { await model.open(file) } } label: {
-                Label(file.name, systemImage: file.language?.symbolImageName ?? "doc.text").lineLimit(1)
+                Label(file.name, systemImage: file.language?.symbolImageName ?? "doc.plaintext").lineLimit(1)
             }
             .buttonStyle(.plain)
             .listRowBackground(isOpen ? Color.accentColor.opacity(0.14) : Color.clear)

@@ -1,8 +1,8 @@
 import Foundation
 
 extension LanguageRegistry {
-    /// Every format the reader shows. A folder from Files and a Git snapshot use this one list, so both
-    /// expose the same files.
+    /// Every format the reader knows. A folder from Files and a Git snapshot use this one list, so both expose the
+    /// same files. Any other text is shown without colors.
     public static let builtIn = LanguageRegistry(descriptors: [
         // C# and Markdown, read by Roslyn and cmark-gfm.
         LanguageDescriptor(id: .csharp, fileExtensions: ["cs"]),
@@ -110,7 +110,8 @@ extension LanguageRegistry {
         LanguageDescriptor(id: .python, fileExtensions: ["py", "pyi", "pyw"], capabilities: [.fileOutline]),
         LanguageDescriptor(id: .toml, fileExtensions: ["toml"], symbolImageName: "gearshape"),
         LanguageDescriptor(id: .lockfile, fileExtensions: ["lock"], symbolImageName: "lock"),
-        LanguageDescriptor(id: .text, fileExtensions: ["txt"], symbolImageName: "doc.plaintext"),
+        // Recognised by `isRequirementsFile`.
+        LanguageDescriptor(id: .requirements, symbolImageName: "shippingbox"),
         LanguageDescriptor(id: .ini, fileExtensions: ["cfg", "ini"], symbolImageName: "gearshape"),
         LanguageDescriptor(id: .pythonVersion, exactFileNames: [".python-version"], symbolImageName: "gearshape"),
 
@@ -129,7 +130,8 @@ extension LanguageRegistry {
 
         // Formats any project can use.
         LanguageDescriptor(id: .json, fileExtensions: ["json"], symbolImageName: "curlybraces"),
-        LanguageDescriptor(id: .xml, fileExtensions: ["xml"]),
+        LanguageDescriptor(id: .xml, fileExtensions: ["xml", "svg"]),
         LanguageDescriptor(id: .html, fileExtensions: ["html", "htm"], symbolImageName: "doc.text"),
+        LanguageDescriptor(id: .text, fileExtensions: ["txt"], symbolImageName: "doc.plaintext"),
     ])
 }

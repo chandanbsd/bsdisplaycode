@@ -33,11 +33,18 @@ struct GitRepository {
 
     /// Writes the files of a commit that a workspace shows or needs for analysis.
     func export(_ revision: String, to directory: URL) throws {
-        try Self.check(reader_export(url.path, revision, directory.path) { folder, name in
+        try Self.check(reader_export(url.path, revision, directory.path, { folder, name in
             guard let folder, let name, let folder = String(validatingCString: folder),
-                  let name = String(validatingCString: name) else { return 0 }
-            return LanguageRegistry.builtIn.shouldExport(path: folder + name) ? 1 : 0
-        })
+                  let name = String(validatingCString: name) else { return Int32(READER_SKIP_FILE) }
+            return switch LanguageRegistry.builtIn.exportVisibility(ofPath: folder + name) {
+            case .shown: Int32(READER_KEEP_FILE)
+            case .shownIfText: Int32(READER_KEEP_IF_TEXT)
+            case .hidden: Int32(READER_SKIP_FILE)
+            }
+        }, { contents, size in
+            let start = UnsafeRawBufferPointer(start: contents, count: min(size, PlainText.sampleSize))
+            return PlainText.accepts(start: start, fileSize: size) ? 1 : 0
+        }))
     }
 
     /// Bridge functions return an error message, or null when they succeed.

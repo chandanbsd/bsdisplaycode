@@ -16,7 +16,7 @@ struct PythonHighlightingTests {
         let registry = LanguageRegistry.builtIn
         #expect(registry.descriptor(forPath: "app/main.py")?.id == .python)
         #expect(registry.descriptor(forPath: "stubs/os.pyi")?.id == .python)
-        #expect(registry.shouldExport(path: "pkg/__init__.py"))
+        #expect(registry.exportVisibility(ofPath: "pkg/__init__.py") == .shown)
         #expect(registry.provider(for: .python) != nil)
     }
 

@@ -1,18 +1,20 @@
 import Foundation
 
-/// The readable files under a folder, and their text. Files are only ever read.
+/// The files under a folder that hold text, and what is in them. Files are only ever read.
 public struct WorkspaceDirectory: Sendable {
     public struct Unreadable: LocalizedError {
         public var errorDescription: String? { "This folder could not be opened." }
     }
 
     public let root: URL
-    /// Paths of the readable files relative to `root`, in the order people sort file names.
+    /// Paths of the files relative to `root`, in the order people sort file names.
     public let paths: [String]
 
     /// Lists the folder. Symbolic links are not followed, because they can lead outside the folder the reader opened.
     public init(root: URL) throws {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey,
+        ]
         // Relative URLs keep the paths free of the root, which the system may spell differently (`/private/var`).
         guard let items = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: Array(keys), options: .producesRelativePathURLs
@@ -27,8 +29,14 @@ public struct WorkspaceDirectory: Sendable {
                     at: item.relativePath, isPackage: values.isPackage == true
                 )
                 if !isEntered || Self.isCache(root.appending(path: item.relativePath)) { items.skipDescendants() }
-            } else if values.isRegularFile == true, LanguageRegistry.builtIn.isReadable(path: item.relativePath) {
-                paths.append(item.relativePath)
+            } else if values.isRegularFile == true {
+                let isShown = switch LanguageRegistry.builtIn.visibility(ofPath: item.relativePath) {
+                case .shown: true
+                case .shownIfText:
+                    PlainText.accepts(contentsOf: root.appending(path: item.relativePath), fileSize: values.fileSize ?? 0)
+                case .hidden: false
+                }
+                if isShown { paths.append(item.relativePath) }
             }
         }
         self.root = root
@@ -48,12 +56,6 @@ public struct WorkspaceDirectory: Sendable {
         try? url(of: path).resourceValues(forKeys: [.fileSizeKey]).fileSize
     }
 
-    /// Longer marks come first, because the UTF-32 one starts with the UTF-16 one.
-    private static let byteOrderMarks: [(bytes: [UInt8], encoding: String.Encoding)] = [
-        ([0xFF, 0xFE, 0x00, 0x00], .utf32LittleEndian), ([0x00, 0x00, 0xFE, 0xFF], .utf32BigEndian),
-        ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian), ([0xEF, 0xBB, 0xBF], .utf8),
-    ]
-
     /// Decodes a file by its byte order mark, or as UTF-8. A binary property list is shown as XML.
     public static func text(of url: URL) throws -> String {
         let data = try Data(contentsOf: url)
@@ -61,7 +63,7 @@ public struct WorkspaceDirectory: Sendable {
            let xml = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
             return String(decoding: xml, as: UTF8.self)
         }
-        guard let mark = byteOrderMarks.first(where: { data.starts(with: $0.bytes) }) else {
+        guard let mark = PlainText.byteOrderMarks.first(where: { data.starts(with: $0.bytes) }) else {
             return String(decoding: data, as: UTF8.self)
         }
         let contents = data.dropFirst(mark.bytes.count)

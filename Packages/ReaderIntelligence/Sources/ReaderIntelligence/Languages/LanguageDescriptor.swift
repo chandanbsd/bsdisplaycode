@@ -26,6 +26,7 @@ public struct LanguageID: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let toml = LanguageID("toml")
     public static let lockfile = LanguageID("lockfile")
     public static let text = LanguageID("text")
+    public static let requirements = LanguageID("requirements")
     public static let ini = LanguageID("ini")
     public static let pythonVersion = LanguageID("python-version")
     public static let rust = LanguageID("rust")
