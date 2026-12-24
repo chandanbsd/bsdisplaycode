@@ -256,11 +256,11 @@ struct LuaResolver: SymbolResolver {
             case .member(let name):
                 let found = members(named: name, of: shapes, depth: depth + 1, search)
                 // A table inside another can get fields under its full name: `function Shop.orders.add() end`.
-                let inner = shapes.compactMap { inner(name, of: $0) }
+                let nested = shapes.compactMap { inner(name, of: $0) }
                 let outside = shapes.compactMap { shape -> Shape? in
                     if case .external(let path) = shape { .external("\(path).\(name)") } else { nil }
                 }
-                shapes = found.isEmpty && inner.isEmpty ? outside : inner + found.flatMap { self.shapes(of: $0, depth: depth + 1, search) }
+                shapes = found.isEmpty && nested.isEmpty ? outside : nested + found.flatMap { self.shapes(of: $0, depth: depth + 1, search) }
             case .call:
                 shapes = shapes.flatMap { result(of: $0, depth: depth + 1, search) }
             }

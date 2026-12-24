@@ -8,14 +8,14 @@ public struct ElixirLanguageProvider: LanguageProvider {
         descriptor = LanguageRegistry.builtIn.descriptor(for: languageID)!
     }
 
-    private var isTemplate: Bool { descriptor.id == .elixirTemplate }
+    private var isTemplate: Bool { descriptor.id != .elixir }
 
     public func index(source: String, path: String, contentHash: String) -> FileIndexSnapshot {
         ElixirIndexer.index(source: source, path: path, language: descriptor.id, contentHash: contentHash)
     }
 
     public func highlight(_ source: String) -> [HighlightSpan] {
-        let tokens = ElixirLexer.tokenize(source, isTemplate: isTemplate)
+        let tokens = ElixirLexer.tokenize(source, isTemplate: isTemplate, readsBraces: descriptor.id != .eex)
         let file = index(source: source, path: "", contentHash: "")
         // What the index has a reference for can be followed, and so can what a rule may read.
         let links = Set(file.references.map(\.range.offset)).union(Self.literals(in: file.elixir?.callSites ?? []))

@@ -157,7 +157,7 @@ public actor WorkspaceIndex {
         case .python: pythonResolver
         case .rust: rustResolver
         case .go: goResolver
-        case .elixir, .elixirTemplate: elixirResolver
+        case .elixir, .elixirTemplate, .eex: elixirResolver
         case .lua: luaResolver
         case .yaml, .toml, .dockerfile, .unitFile: ConfigResolver(table: table, files: workspaceFiles)
         default: NameResolver(table: table)

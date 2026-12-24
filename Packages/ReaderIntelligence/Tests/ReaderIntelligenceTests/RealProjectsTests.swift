@@ -197,7 +197,7 @@ struct RealProjectsTests {
         let seconds = Date().timeIntervalSince(started.time)
         let work = processorTime - started.work
 
-        for language in [LanguageID.rust, .go, .elixir, .elixirTemplate, .lua] {
+        for language in [LanguageID.rust, .go, .elixir, .elixirTemplate, .eex, .lua] {
             let files = await index.table.files(in: language).sorted { $0.filePath < $1.filePath }
             guard !files.isEmpty else { continue }
             var counts: [String: Int] = [:]

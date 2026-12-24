@@ -386,7 +386,7 @@ extension ElixirIndexer {
 
     /// Whether `@name` at an index is a value given to a template, and not an attribute of the module.
     private func isInTemplate(_ index: Int) -> Bool {
-        language == .elixirTemplate || list.templates.contains { $0.contains(index) }
+        language != .elixir || list.templates.contains { $0.contains(index) }
     }
 
     /// `:for={order <- @orders}` and `:let={form}` bind names for the rest of the template.
