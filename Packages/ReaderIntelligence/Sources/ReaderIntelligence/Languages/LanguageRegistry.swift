@@ -47,9 +47,13 @@ extension LanguageRegistry {
 
     static let assetImageExtensions: Set<String> = ["png", "jpg", "jpeg", "pdf", "svg"]
 
-    /// Whether to look inside a directory. `isPackage` is what the file system says about it.
-    public static func shouldEnterDirectory(named name: String, isPackage: Bool) -> Bool {
-        guard !name.hasPrefix("."), !skippedDirectoryNames.contains(name) else { return false }
+    /// Whether to look inside a directory, by its path in the workspace. `isPackage` is what the file system says
+    /// about it.
+    public static func shouldEnterDirectory(at path: String, isPackage: Bool) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        // Cargo keeps the source of a package's programs in `src/bin`.
+        let isRustPrograms = path == "src/bin" || path.hasSuffix("/src/bin")
+        guard !name.hasPrefix("."), isRustPrograms || !skippedDirectoryNames.contains(name) else { return false }
         return !isPackage || readablePackageExtensions.contains((name as NSString).pathExtension.lowercased())
     }
 

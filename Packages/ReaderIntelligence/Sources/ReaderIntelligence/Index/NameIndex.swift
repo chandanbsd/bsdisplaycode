@@ -14,6 +14,11 @@ struct NameIndex<Element: Sendable>: Sendable {
         return files.count == 1 ? files.values.first ?? [] : files.sorted { $0.key < $1.key }.flatMap(\.value)
     }
 
+    /// Everything one file has under `name`, without looking at the others.
+    func entries(named name: String, in file: String) -> [Element] {
+        buckets[name]?[file] ?? []
+    }
+
     mutating func insert(_ element: Element, name: String, file: String) {
         buckets[name, default: [:]][file, default: []].append(element)
     }

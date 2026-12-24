@@ -6,6 +6,7 @@ public struct ProjectOverview: Sendable {
     public internal(set) var apple = AppleProjectSummary()
     public internal(set) var java = JavaProjectSummary()
     public internal(set) var python = PythonProjectSummary()
+    public internal(set) var rust = RustProjectSummary()
     /// The framework rule packs that apply here.
     public internal(set) var frameworks: [FrameworkRulePack] = []
     /// Files left out of symbol search and navigation because the index was full.

@@ -17,6 +17,7 @@ extension LanguageRegistry {
         case .swift: SwiftLanguageProvider()
         case .java: JavaLanguageProvider()
         case .python: PythonLanguageProvider()
+        case .rust: RustLanguageProvider()
         case .objectiveC, .objectiveCpp, .c, .cpp, .metal: CFamilyLanguageProvider(languageID: id)
         default: nil
         }

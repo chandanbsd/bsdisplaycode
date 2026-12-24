@@ -23,16 +23,21 @@ public struct WorkspaceDirectory: Sendable {
             // The enumerator never enters a link. Skipping its descendants would skip the rest of its folder instead.
             if values.isSymbolicLink == true { continue }
             if values.isDirectory == true {
-                let isPackage = values.isPackage == true
-                if !LanguageRegistry.shouldEnterDirectory(named: item.lastPathComponent, isPackage: isPackage) {
-                    items.skipDescendants()
-                }
+                let isEntered = LanguageRegistry.shouldEnterDirectory(
+                    at: item.relativePath, isPackage: values.isPackage == true
+                )
+                if !isEntered || Self.isCache(root.appending(path: item.relativePath)) { items.skipDescendants() }
             } else if values.isRegularFile == true, LanguageRegistry.builtIn.isReadable(path: item.relativePath) {
                 paths.append(item.relativePath)
             }
         }
         self.root = root
         self.paths = paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Tools mark folders they can make again with this file, as Cargo does with `target`.
+    private static func isCache(_ directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appending(path: "CACHEDIR.TAG").path)
     }
 
     public func url(of path: String) -> URL { root.appending(path: path) }

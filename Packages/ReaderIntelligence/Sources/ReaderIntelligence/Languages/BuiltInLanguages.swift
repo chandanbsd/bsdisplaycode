@@ -114,6 +114,10 @@ extension LanguageRegistry {
         LanguageDescriptor(id: .ini, fileExtensions: ["cfg", "ini"], symbolImageName: "gearshape"),
         LanguageDescriptor(id: .pythonVersion, exactFileNames: [".python-version"], symbolImageName: "gearshape"),
 
+        // Rust. `Cargo.toml` and `Cargo.lock` are TOML like any other.
+        LanguageDescriptor(id: .rust, fileExtensions: ["rs"], capabilities: [.fileOutline]),
+        LanguageDescriptor(id: .rustToolchain, exactFileNames: ["rust-toolchain"], symbolImageName: "gearshape"),
+
         // Formats any project can use.
         LanguageDescriptor(id: .json, fileExtensions: ["json"], symbolImageName: "curlybraces"),
         LanguageDescriptor(id: .xml, fileExtensions: ["xml"]),

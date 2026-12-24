@@ -55,19 +55,21 @@ struct LanguageRegistryTests {
     @Test("Identifies Apple package directories that must be traversed")
     func readablePackages() {
         for name in ["BSDisplayCode.xcodeproj", "Workspace.xcworkspace", "Assets.xcassets", "Model.xcdatamodeld"] {
-            #expect(LanguageRegistry.shouldEnterDirectory(named: name, isPackage: true))
+            #expect(LanguageRegistry.shouldEnterDirectory(at: name, isPackage: true))
         }
         for name in ["Preview.playground", "BSDisplayCode.app"] {
-            #expect(!LanguageRegistry.shouldEnterDirectory(named: name, isPackage: true))
+            #expect(!LanguageRegistry.shouldEnterDirectory(at: name, isPackage: true))
         }
     }
 
     @Test("Skips hidden folders and build output, and lists a hidden file only when its name is known")
     func skipsHiddenAndGeneratedFiles() {
-        #expect(LanguageRegistry.shouldEnterDirectory(named: "Sources", isPackage: false))
+        #expect(LanguageRegistry.shouldEnterDirectory(at: "Sources", isPackage: false))
         for name in [".git", ".venv", "node_modules", "bin", "obj", "__pycache__"] {
-            #expect(!LanguageRegistry.shouldEnterDirectory(named: name, isPackage: false))
+            #expect(!LanguageRegistry.shouldEnterDirectory(at: name, isPackage: false))
+            #expect(!LanguageRegistry.shouldEnterDirectory(at: "app/\(name)", isPackage: false))
         }
+        #expect(LanguageRegistry.shouldEnterDirectory(at: "crates/cli/src/bin", isPackage: false))
         #expect(registry.isReadable(path: "service/.python-version"))
         #expect(!registry.isReadable(path: ".eslintrc.json"))
         #expect(!registry.shouldExport(path: ".eslintrc.json"))
