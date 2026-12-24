@@ -312,7 +312,7 @@ struct PythonProjectTests {
     @Test("Highlights TOML, requirements and INI files")
     func highlighting() {
         let toml = "# c\n[tool.poetry]\nname = \"x\"\ncount = 3\nflag = true\n"
-        let spans = ConfigHighlighter.highlight(toml, as: .toml)
+        let spans = LanguageRegistry.builtIn.highlight(toml, as: .toml)
         func role(_ snippet: String) -> [SyntaxRole] {
             let range = (toml as NSString).range(of: snippet)
             return spans.filter { $0.offset == range.location && $0.length == range.length }.map(\.role)

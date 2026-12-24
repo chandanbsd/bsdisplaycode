@@ -54,6 +54,60 @@ enum LineHighlighter {
         }
     }
 
+    /// `.env`: comments, `export`, and `KEY=value` with the variables in the value.
+    static func environment(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            if line.trimmed.hasPrefix("#") { return [line.whole(.comment)] }
+            guard let equals = line.text.firstIndex(of: "=") else { return [] }
+            let start = line.text.range(of: #"^\s*export\s+"#, options: .regularExpression)
+            let value = line.span(from: line.text.index(after: equals), .string)
+            return (start.map { [line.span(to: $0.upperBound, .keyword)] } ?? [])
+                + [line.span(from: start?.upperBound, to: equals, .identifier), value] + line.variables(from: equals)
+        }
+    }
+
+    /// `.properties`: comments, and keys up to the first `=`, `:` or blank.
+    static func properties(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            if line.trimmed.hasPrefix("#") || line.trimmed.hasPrefix("!") { return [line.whole(.comment)] }
+            guard let start = line.text.firstIndex(where: { !$0.isWhitespace }),
+                  let end = line.text[start...].firstIndex(where: { "=: \t".contains($0) }) else { return [] }
+            return [line.span(from: start, to: end, .identifier), line.span(from: line.text.index(after: end), .string)]
+        }
+    }
+
+    /// `.gitignore` and its like: comments, and the `!` that takes a pattern back.
+    static func ignoreList(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            if line.text.hasPrefix("#") { return [line.whole(.comment)] }
+            return line.text.hasPrefix("!") ? [line.whole(.directive)] : []
+        }
+    }
+
+    /// `.tool-versions`: a tool and its versions on each line.
+    static func toolVersions(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            let end = line.text.firstIndex(of: "#") ?? line.text.endIndex
+            let words = line.text[..<end].split(whereSeparator: \.isWhitespace)
+            return words.enumerated().map { line.span(from: $1.startIndex, to: $1.endIndex, $0 == 0 ? .identifier : .number) }
+                + [line.span(from: end, .comment)]
+        }
+    }
+
+    /// nginx, Apache, Caddy, SSH and other servers: comments, the directive that starts a line, strings and variables.
+    static func serverConfig(_ source: String) -> [HighlightSpan] {
+        highlightLines(of: source) { line in
+            guard let start = line.text.firstIndex(where: { !$0.isWhitespace }) else { return [] }
+            if "#;".contains(line.text[start]) { return [line.whole(.comment)] }
+            if line.text[start] == "[" || line.text[start] == "<" { return [line.whole(.directive)] }
+            guard line.text[start].isLetter || line.text[start] == "_" else { return [] }
+            let end = line.text[start...].firstIndex { $0.isWhitespace || "=;{".contains($0) } ?? line.text.endIndex
+            let comment = line.text[end...].range(of: " #").map { line.span(from: $0.lowerBound, .comment) }
+            return [line.span(from: start, to: end, .identifier)] + line.strings(from: end) + line.variables(from: end)
+                + (comment.map { [$0] } ?? [])
+        }
+    }
+
     private static let goDirectives: Set<String> = [
         "exclude", "go", "godebug", "ignore", "module", "replace", "require", "retract", "tool", "toolchain", "use",
     ]
@@ -64,12 +118,25 @@ enum LineHighlighter {
 
     // MARK: - Lines
 
+    private static let variable = TextPattern(#"\$\{[^}]*\}|\$[A-Za-z_]\w*"#)
+    private static let quoted = TextPattern(#""(?:\\.|[^"\\])*"|'[^']*'"#)
+
     private struct Line {
         let text: String
         /// UTF-16 offset of the line in the file.
         let offset: Int
 
         var trimmed: String { text.trimmingCharacters(in: .whitespaces) }
+
+        /// The parts after `start` that match a pattern.
+        private func spans(of pattern: TextPattern, from start: String.Index, _ role: SyntaxRole) -> [HighlightSpan] {
+            let first = NSRange(..<start, in: text).length
+            return pattern.matches(in: text).map(\.range).filter { $0.location >= first }
+                .map { HighlightSpan(offset: offset + $0.location, length: $0.length, role: role) }
+        }
+
+        func variables(from start: String.Index) -> [HighlightSpan] { spans(of: LineHighlighter.variable, from: start, .identifier) }
+        func strings(from start: String.Index) -> [HighlightSpan] { spans(of: LineHighlighter.quoted, from: start, .string) }
 
         func whole(_ role: SyntaxRole) -> HighlightSpan {
             span(from: text.startIndex, to: text.endIndex, role)

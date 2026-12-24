@@ -19,6 +19,7 @@ public actor WorkspaceIndex {
     /// Built like `rustModules`.
     private var goPackages: GoPackageGraph?
     private var frameworkResults = FrameworkResults.none
+    private var workspaceFiles = WorkspaceFiles()
 
     public init(capacity: Int = 5_000) {
         self.capacity = max(1, capacity)
@@ -75,6 +76,11 @@ public actor WorkspaceIndex {
         goPackages = nil
     }
 
+    /// Every file that the workspace shows, for names that are paths.
+    func setWorkspaceFiles(_ files: WorkspaceFiles) {
+        workspaceFiles = files
+    }
+
     /// Tells the resolvers what the functions of frameworks return.
     func setFrameworkResults(_ results: FrameworkResults) {
         frameworkResults = results
@@ -82,16 +88,19 @@ public actor WorkspaceIndex {
 
     // MARK: - Symbols
 
-    /// Declarations whose name contains `query`: exact names first, then names that start with it.
+    /// Declarations whose name contains `query`: exact names first, then names that start with it. The keys of
+    /// configuration files come after everything that code declares, since every project has many called `name`.
     public func symbols(matching query: String, limit: Int = 50) -> [SymbolDeclaration] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return [] }
-        var ranked: [[SymbolDeclaration]] = [[], [], []]
+        var ranked = [[SymbolDeclaration]](repeating: [], count: 6)
         for name in table.declarations.names {
             let candidate = name.lowercased()
             guard candidate.contains(query) else { continue }
             let rank = candidate == query ? 0 : candidate.hasPrefix(query) ? 1 : 2
-            ranked[rank] += table.declarations[name]
+            for declaration in table.declarations[name] {
+                ranked[ConfigLanguageProvider.languages.contains(declaration.language) ? rank + 3 : rank].append(declaration)
+            }
         }
         return Array(ranked.lazy.flatMap { $0.sorted(by: SymbolDeclaration.isOrderedBefore) }.prefix(limit))
     }
@@ -128,6 +137,7 @@ public actor WorkspaceIndex {
         case .python: pythonResolver
         case .rust: rustResolver
         case .go: goResolver
+        case .yaml, .toml, .dockerfile, .unitFile: ConfigResolver(table: table, files: workspaceFiles)
         default: NameResolver(table: table)
         }
     }

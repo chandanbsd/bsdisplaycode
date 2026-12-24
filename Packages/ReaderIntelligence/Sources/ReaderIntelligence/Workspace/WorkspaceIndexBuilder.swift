@@ -39,8 +39,12 @@ struct WorkspaceIndexBuilder: Sendable {
         await index.setCargoPackages(overview.rust.packages)
         await index.setGoModules(overview.go.modules, workspaceFiles: overview.go.workspaceFiles)
 
-        // Library files come last, so a full index leaves them out before the reader's own files.
-        let files = (contents.paths + library.files.keys.sorted()).filter { Self.provider(for: $0) != nil }
+        await index.setWorkspaceFiles(WorkspaceFiles(contents.paths))
+
+        // A full index leaves out what comes last: library files, and before those the configuration.
+        let own = contents.paths.filter { Self.provider(for: $0) != nil }
+        let files = own.filter { !Self.isConfiguration($0) } + own.filter(Self.isConfiguration)
+            + library.files.keys.sorted().filter { Self.provider(for: $0) != nil }
         let indexed = files.prefix(index.capacity)
         overview.unindexedFileCount = files.count - indexed.count
         var changed = await index.keepOnly(Set(indexed))
@@ -61,6 +65,10 @@ struct WorkspaceIndexBuilder: Sendable {
     private static func provider(for path: String) -> (any LanguageProvider)? {
         let registry = LanguageRegistry.builtIn
         return registry.descriptor(forPath: path).flatMap { registry.provider(for: $0.id) }
+    }
+
+    private static func isConfiguration(_ path: String) -> Bool {
+        LanguageRegistry.builtIn.descriptor(forPath: path).map { ConfigLanguageProvider.languages.contains($0.id) } ?? false
     }
 
     // MARK: - Manifests

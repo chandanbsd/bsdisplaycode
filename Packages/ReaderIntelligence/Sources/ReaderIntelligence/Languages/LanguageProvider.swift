@@ -19,6 +19,7 @@ extension LanguageRegistry {
         case .python: PythonLanguageProvider()
         case .rust: RustLanguageProvider()
         case .go: GoLanguageProvider()
+        case .yaml, .toml, .dockerfile, .unitFile: ConfigLanguageProvider(languageID: id)
         case .objectiveC, .objectiveCpp, .c, .cpp, .metal: CFamilyLanguageProvider(languageID: id)
         default: nil
         }
