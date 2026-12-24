@@ -150,6 +150,12 @@ public actor RustSourceStore {
             )
         }
         let package = dependency.package
+        // Only the project knows this crate. One with its name on crates.io is someone else's, and asking for it would
+        // tell the name to others.
+        let isLocal = LibraryUnavailable(
+            reason: "'\(package)' is in a folder outside this workspace. Open the folder that holds both to read it here."
+        )
+        guard dependency.directory == nil else { throw isLocal }
         if let lock = origin.lock {
             let versions = lock.crates.filter { $0.name == package }
             // Of several versions, the entry of the crate that uses it names the right one.
@@ -161,10 +167,12 @@ public actor RustSourceStore {
                     ? "'\(package)' is not in \(lock.path), so its version is not known. Update the lock file to read it here."
                     : "\(lock.path) has several versions of '\(package)' and does not say which one this code uses.")
             }
-            if case .other(let source) = chosen.source {
+            switch chosen.source {
+            case .cratesIO: return chosen
+            case .local: throw isLocal
+            case .other(let source):
                 throw LibraryUnavailable(reason: "'\(package)' comes from \(source). This reader downloads crates from crates.io only.")
             }
-            return chosen
         }
         guard let version = dependency.exactVersion, dependency.git == nil else {
             throw LibraryUnavailable(

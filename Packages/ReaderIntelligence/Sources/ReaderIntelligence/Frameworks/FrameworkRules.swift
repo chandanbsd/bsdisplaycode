@@ -17,6 +17,8 @@ public enum ValueTransform: String, Hashable, Codable, Sendable {
     case snakeCase
     /// `order_item` to `order_items`, by the regular English endings. Needs schema version 3.
     case plural
+
+    var needsVersion3: Bool { self == .snakeCase || self == .plural }
 }
 
 /// Declarative mapping from a source call/attribute pattern to workspace resource or source paths.
@@ -104,7 +106,8 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
     public let language: LanguageID
     /// Names the call must resolve to, spelled as the language spells them: `flask.Flask.route`,
     /// `axum::Router::route` or `github.com/gin-gonic/gin.RouterGroup.GET`. In Go, `tag:gorm` is the field tag
-    /// `gorm`. A call that resolves into the workspace never matches, so a project's own `render` is left alone.
+    /// `gorm`. A project's own `render` is left alone. Only a framework that is copied into the workspace, as Go's `vendor`
+    /// does, keeps its full names there.
     public let callees: [String]
     /// The argument holding the literal.
     public let argument: FrameworkArgumentSelector
@@ -184,7 +187,7 @@ public struct FrameworkRelationRule: Identifiable, Hashable, Codable, Sendable {
         language != .python || kind == .field || !handlerWrappers.isEmpty || !handlerCalls.isEmpty
             || tableNameMember != Self.pythonTableNameMember
             || [argument, handlerArgument].contains { ($0?.index ?? 0) < 0 }
-            || transforms.contains { $0 == .snakeCase || $0 == .plural }
+            || transforms.contains(where: \.needsVersion3)
     }
 }
 
