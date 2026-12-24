@@ -53,7 +53,7 @@ Colors come from syntax alone and are ready with the page. The projects are comp
 
 ## Alternatives and why this one
 
-- A search by name would need no compilation. **Inferred** reason for binding: types and arguments tell apart declarations that share a name, as the test `ResolvesTheOverloadThatIsCalled` checks.
+- A search by name would need no compilation. The engineer **confirmed on 2026-12-24** the reason for binding: types and arguments tell apart declarations that share a name, as the test `ResolvesTheOverloadThatIsCalled` checks.
 - The real MSBuild could evaluate projects. The code evaluates them as data because targets and tasks must never run, as the comment on `SourceProject` says.
 
 ## Pitfalls and failure modes

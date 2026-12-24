@@ -66,7 +66,7 @@ Notice that the first page is read before the session exists. A folder that cann
 
 ## Alternatives and why this one
 
-- The folder could be copied into the app and stay in the library. **Inferred** reason for reading it in place: it avoids a second copy of a folder that Files already has.
+- The folder could be copied into the app and stay in the library. The engineer **confirmed on 2026-12-24** the reason for reading it in place: it avoids a second copy of a folder that Files already has.
 - One model could hold the state of whatever workspace is open. The session has a stated reason: work reports to the session it was started for, so a late result can never show up in the wrong one. [Session](../../../App/Model/WorkspaceSession.swift)
 
 ## Pitfalls and failure modes

@@ -63,7 +63,7 @@ The source is read as tokens. No compiler runs, and no manifest is executed. [In
 
 ## Alternatives and why this one
 
-- SourceKit or libclang would know every type. **Inferred** reason for reading tokens: the app stays self-contained and works offline on a folder that was never built.
+- SourceKit or libclang would know every type. The engineer **confirmed on 2026-12-24** the reason for reading tokens: the app stays self-contained and works on a folder that was never built.
 - The first match could simply open. A resolver never picks one by guessing, as the comment on `SymbolResolver` says, so several matches are a choice for the reader.
 - Apple's headers could ship with the app. They cannot be bundled, as the comment on `AppleDocumentation` says, so names from Apple's frameworks lead to its website.
 

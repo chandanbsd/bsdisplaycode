@@ -66,8 +66,8 @@ Reading does not wait for this. Later lookups use what is on disk and never cont
 
 ## Alternatives and why this one
 
-- Packages could be fetched when a lookup needs them. **Inferred** reason for fetching at the start: a project opened online can then be explored offline.
-- The .NET SDK could resolve packages. **Inferred** reason for the app's own resolver: the bundle has a compiled library and reference assemblies, and no SDK.
+- Packages could be fetched when a lookup needs them. The engineer **confirmed on 2026-12-24** the reason for fetching at the start: a project opened online can then be explored offline.
+- The .NET SDK could resolve packages. The engineer **confirmed on 2026-12-24** the reason for the app's own resolver: the bundle has a compiled library and reference assemblies, and no SDK.
 - The packs could be the ones for iOS. The code takes `osx-arm64`, because any platform's copy reads the same and nuget.org has no ASP.NET Core pack for iOS, as a comment in [PackageStore](../../../Native/Semantics/PackageStore.cs) says.
 - The cache could sit in Caches. It is in Application Support, so it stays readable offline, as [StorageDirectory](../../../App/Services/StorageDirectory.swift) says.
 

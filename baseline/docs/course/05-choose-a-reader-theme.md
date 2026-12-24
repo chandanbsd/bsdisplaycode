@@ -55,7 +55,7 @@ One choice drives two things: the appearance of the app and the colors of code. 
 ## Alternatives and why this one
 
 - SwiftUI's `preferredColorScheme` could set the appearance. The override on the windows also reaches sheets and popovers, and lets **System** take over again, as the comment on `applyToWindows` says.
-- C# colors could use the semantic model that definition lookup uses. **Inferred** reason for syntax alone: a page then needs only its own file, with no project to compile.
+- C# colors could use the semantic model that definition lookup uses. The engineer **confirmed on 2026-12-24** the reason for syntax alone: a page then needs only its own file, with no project to compile.
 
 ## Pitfalls and failure modes
 

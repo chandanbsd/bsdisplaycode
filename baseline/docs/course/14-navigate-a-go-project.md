@@ -79,11 +79,11 @@ Go names a package by its folder, so the module files are what connects an impor
 
     Without a `go.sum`, the checksum comes from Go's public database. The license in the header is recognized by the text of the license file. [Source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift), [license text](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/LicenseText.swift)
 11. The library is indexed one package at a time, when a name first leads into it. A member that comes from another package, such as `Body.Close` of an HTTP response, is followed there. One lookup reads at most twelve packages.
-12. The **Go** section of the sidebar lists `main` functions, modules with the versions they require, and `go.work` files. **Download Dependency Sources** fetches the standard library and every direct requirement. [Sidebar section](../../../App/Views/Sidebar/GoProjectSection.swift)
+12. The **Go** section of the sidebar lists `main` functions outside `vendor` folders, modules with the versions they require, and `go.work` files. **Download Dependency Sources** fetches the standard library and every direct requirement. [Sidebar section](../../../App/Views/Sidebar/GoProjectSection.swift)
 
 ## Alternatives and why this one
 
-- Go's own tools would know every type and find every implementation. **Inferred** reason for reading tokens: they are programs that iPadOS cannot run beside the app, and the project need not build.
+- Go's own tools would know every type and find every implementation. The engineer **confirmed on 2026-12-24** the reason for reading tokens: they are programs that iPadOS cannot run beside the app, and the project need not build.
 - Files for other platforms could be left out. Files for every platform are read alike, as the comment on `GoIndexer` says, so a function written twice gives two candidates.
 - Large files of a module could be skipped while unpacking. Every file counts toward the module's checksum, as the comment on `GoSourceStore.limits` says, so all of them are read and only the Go files are kept.
 
@@ -96,7 +96,6 @@ Go names a package by its folder, so the module files are what connects an impor
 - An interface that embeds one from outside the workspace has unknown methods, so no type is listed as implementing it.
 - Names that come from C through `cgo` have no Go source.
 - Test files are visible only from test files.
-- A repository that an earlier build saved has no `.go` files until its snapshot is made again. [Why](02-read-a-saved-repository.md#pitfalls-and-failure-modes)
 - Names in downloaded files cannot be tapped.
 
 ## Practice

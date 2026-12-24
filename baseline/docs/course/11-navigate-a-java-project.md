@@ -57,7 +57,7 @@ Nothing is built. The manifests say which modules and libraries a file can see, 
 - Gradle could evaluate its scripts. The parser reports what it could not follow instead, because evaluating a script would mean running it, as its comment says.
 - An injection could open the one component that fits. The container decides when the program runs, so possible destinations are listed as candidates, as the comment on `JavaRelationship` says.
 - A version range could take the newest release. It has no release at all, so a source archive is never guessed, as the comment on `JavaRelease` says.
-- Sources could download by themselves, as C# packages do. **Inferred** reason for a button: an archive is needed only for the libraries someone wants to read, and each download indexes the workspace again.
+- Sources could download by themselves, as C# packages do. The engineer **confirmed on 2026-12-24** the reason for a button: an archive is needed only for the libraries someone wants to read, and each download indexes the workspace again.
 
 ## Pitfalls and failure modes
 
