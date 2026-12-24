@@ -38,6 +38,9 @@ struct RustFrameworkTests {
             "GET /health → health", "GET /orders → orders::list", "POST /orders → orders::create", "ROUTE /admin → orders::admin",
             "DELETE /late → health",
         ])
+        #expect(await workspace.intelligence.symbols(matching: "/orders").map(\.listTitle) == [
+            "GET /orders → orders::list", "POST /orders → orders::create",
+        ])
         #expect(workspace.overview.frameworks.map(\.displayName).contains("Axum"))
         #expect(workspace.overview.rust.entryPoints.map(\.line) == [4])
     }

@@ -229,10 +229,10 @@ public actor RustSourceStore {
         }
         let path = "toolchains/\(release.name)"
         let library = try await archives.library(at: path) { downloader in
-            let title = "The Rust \(release.name) release manifest"
+            let title = "The Rust \(release.name) standard library"
             let manifest = try await downloader.data(from: release.manifest, maxBytes: Self.maxManifestBytes, name: title)
             guard let source = RustToolchain.source(in: String(decoding: manifest, as: UTF8.self)) else {
-                throw LibraryUnavailable(reason: "\(title) lists no source of the standard library.")
+                throw LibraryUnavailable(reason: "\(title) is not in its release's list of files.")
             }
             let name = "The Rust \(source.version) standard library"
             let archive = try await downloader.data(from: source.url, maxBytes: Self.maxStandardLibraryBytes, name: name)
