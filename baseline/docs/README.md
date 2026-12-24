@@ -3,13 +3,13 @@ covers: the whole repository, what Code Reader does on iPad, how to build and ru
 
 ## What this is
 
-Code Reader, installed as **BS Display Code**, is an iPad app for reading source code. Open a folder from Files or clone a public Git repository and keep it offline. Tap a name to go to its definition in C#, Swift, Objective-C, C, C++, Java or Python, also when it lives in a library. Read Markdown as a formatted page, preview Apple resources, and keep two files side by side. The app only reads. It never builds or runs what it opens. It is licensed under Apache 2.0.
+Code Reader, installed as **BS Display Code**, is an iPad app for reading source code. Open a folder from Files or clone a public Git repository and keep it offline. Tap a name to go to its definition in C#, Swift, Objective-C, C, C++, Java, Python, Rust or Go, also when it lives in a library. Read Markdown as a formatted page, preview Apple resources, and keep two files side by side. The app only reads. It never builds or runs what it opens. It is licensed under Apache 2.0.
 
 ```mermaid
 flowchart LR
     Files[Files folder] --> App[Code Reader on iPad]
     Git[Public Git repository] -->|HTTPS| App
-    Libraries[nuget.org, symbol servers, Maven Central, PyPI, GitHub] -->|Library source and packages| App
+    Libraries[nuget.org, symbol servers, Maven Central, PyPI, crates.io, Rust and Go servers, GitHub] -->|Library source and packages| App
     App --> Code[Code with definitions, outlines and search]
     App --> Docs[Markdown and resource previews]
     App --> Storage[(Repositories, downloads and indexes on the iPad)]
@@ -46,7 +46,7 @@ The first build needs a network for the C sources and NuGet packages.
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `2eb2680`: 180 tests in 24 suites passed; 35 tests passed.
+   Ran on `5f35326`: 279 tests in 39 suites passed; 35 tests passed.
 3. Build the app for a simulator.
 
    ```sh
@@ -55,7 +55,7 @@ The first build needs a network for the C sources and NuGet packages.
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `2eb2680`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
+   Ran on `5f35326`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
 4. Start an iPad simulator, then install and open the app.
 
    ```sh
@@ -66,7 +66,7 @@ The first build needs a network for the C sources and NuGet packages.
    Not run. You can also open `BSDisplayCode.xcodeproj` in Xcode and choose **Run**.
 5. Tap **Open Folder** or **Clone Repository**. The [feature pages](features/README.md) show what to try next.
 
-Before a pull request, also run `python3 Scripts/check-licenses.py` (ran on `2eb2680`: `0 errors`), and `python3 baseline/check.py` if you changed `baseline/`.
+Before a pull request, also run `python3 Scripts/check-licenses.py` (ran on `5f35326`: `0 errors`), and `python3 baseline/check.py` if you changed `baseline/`.
 
 ## Repo map
 
@@ -106,6 +106,8 @@ BuildSettings.xcconfig        Build settings and version
 | `IPHONEOS_DEPLOYMENT_TARGET` | Oldest iPadOS | `18.0` | `BuildSettings.xcconfig` | No |
 | `PYTHON_LIVE_TESTS` | `1` runs Python tests against the real PyPI and GitHub | Skipped | Test environment | No |
 | `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` | Folders of real projects to index in tests | Skipped | Test environment | No |
+| `LIVE_TESTS`, `LIVE_SAVED` | `1` runs Rust and Go tests against the real servers, and a folder with saved `RustSources` and `GoSources` to read without a network | Skipped | Test environment | No |
+| `REAL_PROJECTS`, `REAL_ONLY`, `REAL_TRUTH`, `REAL_MISSING` | Folder of Rust and Go checkouts to index in tests, which of them, a folder with a compiler's answers to compare with, and whether to list what was not found | Skipped | Test environment | No |
 | **Theme** | Code colors and appearance | System | In the app | No |
 | **Decompiling** | Whether libraries may be decompiled | On, asks once for each project | In the app | No |
 
@@ -122,3 +124,4 @@ The [deployment guide](deploy/README.md#configuration-and-secrets) lists every b
 | **No Source Files** in the app | Whether the folder has files the app shows | Open the project's own folder. |
 | **Enter a public HTTPS Git clone URL.** | User name, query or `git@` in the address | Use the plain HTTPS clone address. |
 | **N downloads failed** | Tap it to see the reasons | Connect and tap **Try Again**. Private packages are not supported. |
+| No Rust or Go files in a repository that was saved earlier | Whether **Pull** says **Up to date** | Remove the repository in the app and clone it again. |
