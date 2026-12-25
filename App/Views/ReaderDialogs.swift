@@ -21,7 +21,7 @@ private struct ReaderDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Code Reader", item: $model.errorMessage) { _ in
+            .alert("BS Display Code", item: $model.errorMessage) { _ in
                 Button("OK", role: .cancel) {}
             } message: { Text($0) }
             .alert("Decompile Libraries?", item: $model.waiver) { waiver in

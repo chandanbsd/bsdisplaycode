@@ -23,7 +23,13 @@ static void initialize(void) {
 static char *git_failure(int code) {
     if (code >= 0) return NULL;
     const git_error *error = git_error_last();
-    return strdup(error != NULL ? error->message : "Git could not complete the operation.");
+    const char *message = error != NULL ? error->message : "Git could not complete the operation.";
+    // GitHub and GitLab ask for a sign-in when a repository does not exist. Other hosts answer with 404.
+    if (code == GIT_EAUTH || strstr(message, "http status code: 404") != NULL)
+        message = "No public repository was found at this address. It may be misspelled, private or removed.";
+    else if (strstr(message, "failed to resolve address") != NULL)
+        message = "The server was not found. Check the address and your internet connection.";
+    return strdup(message);
 }
 
 char *reader_clone(const char *url, const char *path) {
