@@ -74,7 +74,7 @@ struct ReaderScreen: View {
         }
         .safeAreaInset(edge: .bottom) { StatusBar() }
         .background(Color(uiColor: .systemBackground))
-        .navigationTitle(model.workspace?.name ?? "Code Reader")
+        .navigationTitle(model.workspace?.name ?? "BS Display Code")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ReaderToolbar(model: model, panel: $panel, themeChoice: $themeChoice) }
     }
