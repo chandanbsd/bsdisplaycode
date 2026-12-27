@@ -174,4 +174,4 @@ Not taken: requirements now and code after 1.0, because the feature could not be
 
 ## Settles
 
-None.
+- ADR: source code leaves the iPad only when the person asks a question and has agreed to who receives it.
