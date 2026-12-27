@@ -25,11 +25,54 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
         #expect(excerpt.lines.count > 15)
     }
 
+    @Test func readsFromALineOn() {
+        let excerpt = CodeExcerpt(of: source, from: 150, characterLimit: 300)
+        #expect(excerpt.lines.lowerBound == 150 && excerpt.lines.upperBound < 170)
+        #expect(CodeExcerpt(of: source, from: 199, characterLimit: 300).lines == 199...200)
+        #expect(CodeExcerpt(of: source, from: 999, characterLimit: 300).lines == 200...200)
+    }
+
     @Test(arguments: ["", "\n", String(repeating: "x", count: 100_000)])
     func survivesOddFiles(text: String) {
         let excerpt = CodeExcerpt(of: text, around: 5...9, characterLimit: 100)
         #expect(excerpt.lines == 1...1)
         #expect(excerpt.text.count < 120)
+    }
+}
+
+@Suite struct NumberedSourceTests {
+    /// Shown as `1  ab\n2  c😀d\n3  `.
+    private let numbered = NumberedSource("ab\r\nc😀d\n")
+
+    @Test func knowsItsLines() {
+        #expect(numbered.lineStarts == [0, 4, 9])
+        #expect(numbered.gutterWidth == 3)
+        #expect([0, 3, 4, 8, 9, 50].map(numbered.line(at:)) == [1, 1, 2, 2, 3, 3])
+        #expect([1, 2, 3].map(numbered.shownStart(ofLine:)) == [0, 7, 15])
+    }
+
+    @Test func tellsTheGutterFromTheCode() {
+        #expect([0, 2, 3, 6, 7, 9, 10, 15, 18].map(numbered.gutterLine(atShown:)) == [1, 1, nil, nil, 2, 2, nil, 3, nil])
+        #expect(NumberedSource("a\nb", hasGutter: false).gutterLine(atShown: 0) == nil)
+    }
+
+    @Test func leavesTheGutterOutOfASelection() {
+        // From `b` through the second line's number to its first letter.
+        #expect(numbered.sourceRange(ofShown: NSRange(location: 4, length: 7)) == NSRange(location: 1, length: 4))
+        // Only a line number.
+        #expect(numbered.sourceRange(ofShown: NSRange(location: 7, length: 2)) == NSRange(location: 4, length: 0))
+        #expect(numbered.sourceRange(ofShown: NSRange(location: 0, length: 99)) == NSRange(location: 0, length: 9))
+        #expect(NumberedSource("a\nb", hasGutter: false).sourceRange(ofShown: NSRange(location: 1, length: 2)) == NSRange(location: 1, length: 2))
+    }
+}
+
+@Suite struct SourceNamesTests {
+    @Test(arguments: [("IsTrivia", "IsTrivia"), ("Lexer.IsTrivia(c)", "IsTrivia"), ("std::vector<int>", "vector"), ("a?.b", "b"), ("()", "")])
+    func takesTheLastPart(name: String, expected: String) { #expect(SourceNames.simple(name) == expected) }
+
+    @Test func findsWholeWords() {
+        #expect(SourceNames.offsets(of: "run", in: "😀run rerun run_ run()", limit: 9) == [2, 17])
+        #expect(SourceNames.offsets(of: "", in: "a", limit: 9).isEmpty)
     }
 }
 
@@ -143,6 +186,15 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
         let model = FakeModel(contextTokens: 1024, FakeModel.text("Short."))
         _ = await run(model, on: conversation)
         #expect(model.requests[0].allowsLookups == false)
+    }
+
+    @Test func refusesWhatCannotFit() async {
+        var conversation = conversation()
+        conversation.exchanges[0] = Exchange(question: "?", prompt: .user(String(repeating: "x", count: 9000)), model: "m", wasSent: true)
+        let model = FakeModel(contextTokens: 1024, FakeModel.text("Short."))
+        let exchange = await run(model, on: conversation)
+        #expect(exchange.failure == ModelError.tooLong.localizedDescription)
+        #expect(model.requests.isEmpty)
     }
 
     @Test(arguments: [#"{"path":"config/.env"}"#, #"{"path":".env.production"}"#])

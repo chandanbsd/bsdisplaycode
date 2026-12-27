@@ -113,6 +113,7 @@ struct SettingsView: View {
         Task {
             do {
                 try await services.conversations.deleteAll()
+                model.session?.assistant.forgetAll()
                 hasHistory = false
             } catch {
                 model.errorMessage = error.localizedDescription

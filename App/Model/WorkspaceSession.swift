@@ -24,6 +24,7 @@ final class WorkspaceSession {
     let workspace: SourceWorkspace
     let fileTree: [FileNode]
     let intelligence: WorkspaceIntelligence
+    let assistant: AssistantSession
     private let csharp: CSharpAnalyzer
 
     private(set) var overview = ProjectOverview()
@@ -46,12 +47,14 @@ final class WorkspaceSession {
         fileTree = FileNode.tree(of: workspace.files)
         intelligence = services.intelligence(for: workspace)
         csharp = services.csharp
+        assistant = AssistantSession(workspace: workspace, intelligence: intelligence, services: services)
         allowsDecompiling = DecompilingPermission.answer(for: workspace.identity)
     }
 
     /// Starts indexing, and downloading what C# projects refer to. The workspace can be read meanwhile.
     func start() {
         downloadPackages()
+        background.append(Task { [assistant] in await assistant.load() })
         background.append(Task { [weak self, intelligence] in
             if let overview = await intelligence.prepare() { self?.overview = overview }
         })
@@ -59,6 +62,7 @@ final class WorkspaceSession {
 
     /// Stops background work whose result nobody will see.
     func close() {
+        assistant.stop()
         background.forEach { $0.cancel() }
         background.removeAll()
     }

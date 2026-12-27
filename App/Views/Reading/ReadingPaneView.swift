@@ -8,6 +8,8 @@ struct ReadingPaneView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
+    @State private var isChoosingLine = false
+    @State private var chosenLine = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,6 +17,23 @@ struct ReadingPaneView: View {
             Divider()
             content
         }
+        .alert("Ask About a Line", isPresented: $isChoosingLine) {
+            TextField("Line Number", text: $chosenLine).keyboardType(.numberPad)
+            Button("Cancel", role: .cancel) {}
+            Button("Ask") { if let line = Int(chosenLine), line > 0 { model.ask(about: line...line, in: pane) } }
+        }
+    }
+
+    private var conversations: CodeTextView.Conversations {
+        guard let assistant = model.session?.assistant, assistant.isAvailable else { return .init() }
+        return .init(
+            markers: Set(assistant.markers(in: pane.page).keys), question: assistant.linesInQuestion(in: pane.page),
+            ask: { lines, selection in model.ask(about: lines, selection: selection, in: pane) },
+            chooseLine: {
+                chosenLine = ""
+                isChoosingLine = true
+            }
+        )
     }
 
     @ViewBuilder
@@ -24,7 +43,9 @@ struct ReadingPaneView: View {
         } else if pane.file.hasPreview, !pane.position.showsSource, let workspace = model.workspace {
             ResourcePreviewView(file: pane.file, source: pane.page.source, workspace: workspace)
         } else {
-            CodeTextView(pane: pane, theme: themeChoice.codeTheme(for: colorScheme)) { offset in
+            CodeTextView(
+                pane: pane, theme: themeChoice.codeTheme(for: colorScheme), conversations: conversations
+            ) { offset in
                 Task { await model.followName(at: offset, from: pane) }
             }
         }
@@ -51,12 +72,14 @@ private struct ReadingPaneHeader: View {
                 title
                 Spacer(minLength: 0)
                 viewPicker
+                askButton
                 if isSecond { secondPaneControls }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     title
                     Spacer(minLength: 0)
+                    askButton
                     if isSecond { secondPaneControls }
                 }
                 viewPicker
@@ -101,6 +124,15 @@ private struct ReadingPaneHeader: View {
             }
             .pickerStyle(.segmented)
             .frame(idealWidth: 166, maxWidth: 200)
+        }
+    }
+
+    @ViewBuilder
+    private var askButton: some View {
+        if model.session?.assistant.isAvailable == true {
+            Button("Ask", systemImage: "text.bubble") { model.ask(in: pane) }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Ask about \(pane.file.name)")
         }
     }
 

@@ -68,6 +68,12 @@ final class AssistantSettings {
         set { savedChoice = newValue }
     }
 
+    func title(of choice: ModelChoice) -> String {
+        switch choice {
+        case .provider(let id, let model): "\(model) · \(provider(id)?.name ?? "")"
+        }
+    }
+
     func provider(_ id: UUID) -> ModelProvider? { providers.first { $0.id == id } }
 
     // MARK: - Providers

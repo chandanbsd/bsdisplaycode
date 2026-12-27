@@ -45,6 +45,7 @@ struct ReaderScreen: View {
         }
         // After the sheets, so that they get the model too.
         .environment(model)
+        .environment(services.assistant)
         .task { await model.loadLibrary() }
         // In a narrow window only one column shows, so whatever opens has to come to the front.
         .onChange(of: [model.mainPane?.id, model.secondPane?.id]) {

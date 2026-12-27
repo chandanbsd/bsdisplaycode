@@ -30,6 +30,8 @@ public struct QuestionRunner: Sendable {
             while true {
                 let fitted = budget.fit(earlier + exchange.replies)
                 if !fitted.isWhole { exchange.add(.earlierMessagesLeftOut) }
+                // A local server would drop the start of it, which is the code, and answer all the same.
+                guard ContextBudget.size(of: fitted.messages) <= budget.characters else { throw ModelError.tooLong }
                 var request = ModelRequest(system: QuestionPrompt.system, messages: fitted.messages)
                 request.tools = tools
                 let hasRoom = ContextBudget.size(of: fitted.messages) + budget.lookup <= budget.request
