@@ -14,35 +14,38 @@ struct ReadingArea: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let size = geometry.size
-            if let chat = model.chat {
-                if model.isSplit, sizeClass != .compact {
-                    panes(in: size, chat: chat)
-                } else if !model.isSplit, size.width >= Self.sideBySideWidth {
-                    let chatWidth = min(max(size.width * 0.38, 320), 480)
-                    HStack(spacing: 0) {
-                        panes(in: CGSize(width: size.width - chatWidth, height: size.height))
-                        ChatPanel(assistant: chat)
-                            .frame(width: chatWidth)
-                            .overlay(alignment: .leading) { line(isVertical: true) }
-                    }
-                } else {
-                    let chatHeight = size.height * chatShare
-                    ZStack(alignment: .bottom) {
-                        // Two files keep their places behind the chat. One moves up, so that its code stays in view.
-                        panes(in: CGSize(width: size.width, height: model.isSplit ? size.height : size.height - chatHeight))
-                            .frame(maxHeight: .infinity, alignment: .top)
-                        VStack(spacing: 0) {
-                            ChatHandle(share: $chatShare, height: size.height)
-                            ChatPanel(assistant: chat)
-                        }
-                        .frame(height: chatHeight)
-                    }
-                    .coordinateSpace(.named(ChatHandle.space))
+            let places = places(in: geometry.size)
+            // The views stay the same while the chat comes and goes, and only their places change, so that nothing is
+            // laid out from scratch or loses what was typed.
+            ZStack(alignment: .topLeading) {
+                ForEach([model.mainPane, model.secondPane].compactMap { $0 }) { pane in
+                    let isSecond = pane.id == model.secondPane?.id
+                    let isCovered = places.covers == (isSecond ? .second : .main)
+                    ReadingPaneView(pane: pane, isSecond: isSecond)
+                        .placed(in: isSecond ? places.second : places.main)
+                        .allowsHitTesting(!isCovered)
+                        .accessibilityHidden(isCovered)
                 }
-            } else {
-                panes(in: size)
+                if model.isSplit, model.secondPane == nil {
+                    Label("Open a file or follow a link", systemImage: "doc.text.magnifyingglass")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .placed(in: places.second)
+                        .accessibilityHidden(places.covers == .second)
+                }
+                if model.isSplit { line(isVertical: places.isLandscape).placed(in: places.divider) }
+                if let chat = model.chat {
+                    VStack(spacing: 0) {
+                        if places.isBelow { ChatHandle(share: $chatShare, height: geometry.size.height) }
+                        ChatPanel(assistant: chat)
+                    }
+                    .overlay(alignment: .leading) {
+                        if !places.isBelow, places.chat.minX > 0 { line(isVertical: true) }
+                    }
+                    .placed(in: places.chat)
+                }
             }
+            .coordinateSpace(.named(ChatHandle.space))
         }
         .background {
             InterfaceOrientationReader { orientation = $0 }
@@ -51,36 +54,52 @@ struct ReadingArea: View {
         }
     }
 
-    /// The panes, with the chat in the place of one of them when it is given.
-    private func panes(in area: CGSize, chat: AssistantSession? = nil) -> some View {
-        let isLandscape = orientation == .unknown ? area.width > area.height : orientation.isLandscape
-        let paneCount: CGFloat = model.isSplit ? 2 : 1
-        let size = CGSize(
-            width: area.width / (isLandscape ? paneCount : 1), height: area.height / (isLandscape ? 1 : paneCount)
+    // MARK: - Places
+
+    private enum Pane {
+        case main
+        case second
+    }
+
+    /// Where everything goes.
+    private struct Places {
+        var isLandscape: Bool
+        var main: CGRect
+        var second: CGRect
+        /// The line between the panes.
+        var divider: CGRect {
+            isLandscape ? CGRect(x: second.minX, y: 0, width: 1, height: second.height)
+                : CGRect(x: 0, y: second.minY, width: second.width, height: 1)
+        }
+        var chat = CGRect.zero
+        /// The pane that the chat hides.
+        var covers: Pane?
+        /// Whether the chat is under the code, with a handle to change its height.
+        var isBelow = false
+    }
+
+    private func places(in size: CGSize) -> Places {
+        let isLandscape = orientation == .unknown ? size.width > size.height : orientation.isLandscape
+        let whole = CGRect(origin: .zero, size: size)
+        let halves = isLandscape ? whole.divided(atDistance: size.width / 2, from: .minXEdge)
+            : whole.divided(atDistance: size.height / 2, from: .minYEdge)
+        var places = Places(
+            isLandscape: isLandscape, main: model.isSplit ? halves.slice : whole, second: model.isSplit ? halves.remainder : .zero
         )
-        let layout = isLandscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        let coversSecond = chat.map { !$0.isFromSecondPane }
-        return layout {
-            if let chat, coversSecond == false { ChatPanel(assistant: chat).frame(width: size.width, height: size.height) }
-            // One list keeps each pane's view when the panes swap places.
-            ForEach([
-                coversSecond == false ? nil : model.mainPane, coversSecond == true ? nil : model.secondPane,
-            ].compactMap { $0 }) { pane in
-                ReadingPaneView(pane: pane, isSecond: pane.id == model.secondPane?.id)
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-            }
-            if let chat, coversSecond == true { ChatPanel(assistant: chat).frame(width: size.width, height: size.height) }
-            if chat == nil, model.isSplit, model.secondPane == nil {
-                Label("Open a file or follow a link", systemImage: "doc.text.magnifyingglass")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: size.width, height: size.height)
-            }
+        guard let chat = model.chat else { return places }
+        if model.isSplit, sizeClass != .compact {
+            places.covers = chat.isFromSecondPane ? .main : .second
+            places.chat = chat.isFromSecondPane ? places.main : places.second
+        } else if !model.isSplit, size.width >= Self.sideBySideWidth {
+            (places.chat, places.main) = whole.divided(atDistance: min(max(size.width * 0.38, 320), 480), from: .maxXEdge)
+        } else {
+            places.isBelow = true
+            let (below, above) = whole.divided(atDistance: size.height * chatShare, from: .maxYEdge)
+            places.chat = below
+            // Two files keep their places behind the chat. One moves up, so that its code stays in view.
+            if !model.isSplit { places.main = above }
         }
-        .overlay {
-            if model.isSplit { line(isVertical: isLandscape) }
-        }
+        return places
     }
 
     private func line(isVertical: Bool) -> some View {
@@ -89,6 +108,12 @@ struct ReadingArea: View {
             .frame(width: isVertical ? 1 : nil, height: isVertical ? nil : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    func placed(in place: CGRect) -> some View {
+        frame(width: place.width, height: place.height).clipped().offset(x: place.minX, y: place.minY)
     }
 }
 

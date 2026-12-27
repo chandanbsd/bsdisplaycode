@@ -147,7 +147,14 @@ struct CodeTextView: UIViewRepresentable {
             let character = textView.layoutManager.characterIndex(
                 for: inContainer, in: textView.textContainer, fractionOfDistanceBetweenInsertionPoints: nil
             )
-            return numbered.gutterLine(atShown: character)
+            guard let line = numbered.gutterLine(atShown: character) else { return nil }
+            // On an empty line the number is the nearest character to everything beside it.
+            let gutter = textView.layoutManager.glyphRange(
+                forCharacterRange: NSRange(location: numbered.shownStart(ofLine: line), length: numbered.gutterWidth),
+                actualCharacterRange: nil
+            )
+            let place = textView.layoutManager.boundingRect(forGlyphRange: gutter, in: textView.textContainer)
+            return inContainer.x <= place.maxX ? line : nil
         }
 
         func textView(
@@ -189,11 +196,12 @@ final class PositionedTextView: UITextView {
     private var initialFocus: Int?
     /// The character that the open chat is about.
     private var pinned: Int?
+    private var checksPin = false
 
     /// Keeps a character in view when something else takes part of the space, such as the chat or the keyboard.
     func keepInView(_ character: Int?) {
         pinned = character
-        pendingLayout = true
+        checksPin = true
         setNeedsLayout()
     }
 
@@ -201,6 +209,8 @@ final class PositionedTextView: UITextView {
         pendingLayout = true
         self.position = position
         initialFocus = focus
+        // UIKit makes this kind of text view without the initial values above, and an empty optional is then a zero.
+        pinned = nil
         attributedText = text
         setNeedsLayout()
     }
@@ -210,7 +220,12 @@ final class PositionedTextView: UITextView {
         applyingPosition = restore
         super.layoutSubviews()
         defer { applyingPosition = false }
-        guard restore, !bounds.isEmpty else { return }
+        guard !bounds.isEmpty else { return }
+        if restore { restorePosition() }
+        if restore || checksPin { showPinned() }
+    }
+
+    private func restorePosition() {
         viewportSize = bounds.size
         pendingLayout = false
         layoutManager.ensureLayout(for: textContainer)
@@ -226,14 +241,16 @@ final class PositionedTextView: UITextView {
             scroll(to: 0)
         }
         initialFocus = nil
-        if let pinned, let character = self.position(from: beginningOfDocument, offset: pinned) {
-            let line = caretRect(for: character)
-            let visible = bounds.inset(by: adjustedContentInset)
-            if line.minY < visible.minY || line.maxY > visible.maxY {
-                scroll(to: line.minY - visible.height / 3)
-                saveAnchor()
-            }
-        }
+    }
+
+    private func showPinned() {
+        checksPin = false
+        guard let pinned, let character = self.position(from: beginningOfDocument, offset: pinned) else { return }
+        let line = caretRect(for: character)
+        let visible = bounds.inset(by: adjustedContentInset)
+        guard line.minY < visible.minY || line.maxY > visible.maxY else { return }
+        scroll(to: line.minY - visible.height / 3)
+        saveAnchor()
     }
 
     private func scroll(to top: CGFloat) {
