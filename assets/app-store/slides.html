@@ -1,9 +1,10 @@
 <!doctype html>
-<!-- The App Store screenshots of the iPad app. render.mjs turns every section into one PNG.
-     All numbers are pixels of the 2752 × 2064 canvas; marks on a screen use the iPad's own 1366 × 1024 points. -->
+<!-- The App Store screenshots and banners of the iPad app. render.mjs turns every section into one PNG.
+     All numbers are pixels of the canvas, 2752 × 2064 unless a data-size says otherwise; marks on a screen use the
+     iPad's own 1366 × 1024 points. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>App Store screenshots</title>
+<title>App Store screenshots and banners</title>
 <style>
   @font-face { font-family: Recursive; src: url(fonts/Recursive.ttf); font-weight: 300 1000; }
   /* The icon's colors, which are the Monokai theme's: baseline/design-system/README.md */
@@ -26,6 +27,12 @@
                   background-position: calc(var(--cx) * var(--s) * -1px) calc(var(--cy) * var(--s) * -1px); }
   .card { --s: 1.6; --cy: 90; width: 800px; height: 690px; border-radius: 44px; }
   .sheet { --s: 2.3; --cx: 394; --cy: 183; width: 1329px; height: 1514px; border-radius: 86px; box-shadow: 0 0 0 10px var(--ink); }
+  pre { position: absolute; font: 600 56px/1.5 Recursive; font-variation-settings: "CASL" 0, "MONO" 1; color: var(--paper); }
+  pre b { font-weight: inherit; color: var(--pink); }
+  pre i { color: var(--cyan); font-variation-settings: "CASL" 0, "MONO" 1, "slnt" -15; }
+  pre .hit { margin: 0 20px; border-radius: 10px; outline: 11px solid var(--pink); outline-offset: 10px; }
+  pre em { color: var(--purple); font-style: normal; }
+  pre u { text-decoration: none; color: var(--green); }
   .brace { position: absolute; fill: none; stroke: var(--pink); stroke-linecap: round; stroke-linejoin: round; }
 </style>
 
@@ -39,7 +46,7 @@
     <path d="M292 370C354 288 670 288 732 370C780 444 726 610 690 700H334C298 610 244 444 292 370Z" fill="#f8f8f2"/>
     <ellipse cx="512" cy="728" rx="224" ry="150" fill="#ae81ff"/>
     <g fill="#272822"><circle cx="410" cy="490" r="36"/><circle cx="614" cy="490" r="36"/><ellipse cx="434" cy="716" rx="28" ry="42"/><ellipse cx="590" cy="716" rx="28" ry="42"/></g>
-    <path d="M448 846C448 948 576 948 576 846" fill="none" stroke="#e6db74" stroke-width="32" stroke-linecap="round"/>
+    <path d="M448 846C448 948 576 948 576 846" fill="none" stroke="var(--ring, #e6db74)" stroke-width="32" stroke-linecap="round"/>
   </symbol>
 </svg>
 
@@ -118,6 +125,47 @@
       <img src="captures/hexyl-light.png">
       <img src="captures/hexyl-dark.png" style="clip-path:polygon(37% 0, 100% 0, 100% 100%, 28% 100%)">
       <img src="captures/hexyl-single.png" style="clip-path:polygon(51% 0, 100% 0, 100% 100%, 42% 100%)">
+    </div>
+  </div>
+</section>
+
+<!-- The banner at the top of the product page. The App Store crops it by device: only x 1097 to 2743 and y 493 to 1154
+     always show, so the code at both sides is decoration. -->
+<section id="header" data-size="3840x1646" style="width:3840px; height:1646px; --back: var(--ink); --front: var(--paper)">
+  <pre style="left:110px; top:560px">builder
+  .<u>show_color</u>(<em>true</em>)
+  .<u class="hit">with_border_style</u>(style)
+  .<u>build</u>();</pre>
+  <pre style="left:2920px; top:400px"><b>pub fn</b> <u class="hit">with_border_style</u>(
+  <b>mut self</b>,
+  style: <i>BorderStyle</i>,
+) -> <b>Self</b> {</pre>
+  <svg style="position:absolute; left:1097px; top:493px; width:640px; height:607px; --ring:none"><use href="#bull"/></svg>
+  <h1 style="left:1790px; top:592px; font-size:216px">Follow<br>the code.</h1>
+  <svg class="marks" viewBox="0 0 3840 1646" stroke="#f92672" stroke-width="28">
+    <path d="M1369 1028C1369 1137 1466 1137 1466 1028" stroke="#e6db74" stroke-width="24"/>
+    <path d="M520 822C520 1180 800 1330 1040 1240C1200 1180 1260 1078 1417 1078C1660 1078 1720 1340 2130 1340C2620 1340 2806 1180 2806 900C2806 690 2640 442 2878 442"/>
+    <path d="M2826 386L2882 442L2826 498"/>
+    <!-- The right half of the nose ring, in front of the line that runs through it -->
+    <path d="M1417 1110C1444 1110 1466 1083 1466 1028" stroke="#e6db74" stroke-width="24"/>
+  </svg>
+</section>
+
+<!-- The banner in search results. Only x 836 to 3004 and y 765 to 1795 always show. -->
+<section id="search" data-size="3840x2560" style="width:3840px; height:2560px; --back: var(--yellow)">
+  <svg class="brace" style="left:0; top:0; width:3840px; height:2560px" viewBox="0 0 3840 2560" stroke-width="170">
+    <path d="M640 260C480 260 436 336 436 488V1010C436 1160 380 1280 250 1280C380 1280 436 1400 436 1550V2072C436 2224 480 2300 640 2300"/>
+  </svg>
+  <h1 style="left:836px; top:918px; font-size:226px">Read code<br>on your<br>iPad.</h1>
+  <div class="device" style="--x:2030px; --y:414px; --w:2280px">
+    <div class="screen">
+      <img src="captures/hexyl-definition.png">
+      <svg class="marks" viewBox="0 0 1366 1024">
+        <rect x="142" y="632" width="194" height="30" rx="9" stroke="#f92672" stroke-width="5"/>
+        <rect x="868" y="172" width="194" height="30" rx="9" stroke="#f92672" stroke-width="5"/>
+        <path d="M343 640C600 600 652 470 655 330C657 240 668 187 698 187" stroke="#f92672" stroke-width="9"/>
+        <path d="M679 164L702 187L679 210" stroke="#f92672" stroke-width="9"/>
+      </svg>
     </div>
   </div>
 </section>
