@@ -89,7 +89,7 @@ public struct OpenAIClient: ChatModel {
             var usage: TokenUsage?
             var ending: String?
             let urlRequest = try Self.request("chat/completions", at: provider.address, key: key, body: body(for: request))
-            try await transport.events(for: urlRequest, model: model, offeredLookups: !request.tools.isEmpty) { event in
+            let isOver = try await transport.events(for: urlRequest, model: model, offeredLookups: !request.tools.isEmpty) { event in
                 if let tokens = event["usage"], let input = tokens["prompt_tokens"]?.integer {
                     usage = TokenUsage(input: input, output: tokens["completion_tokens"]?.integer ?? 0)
                 }
@@ -104,6 +104,8 @@ public struct OpenAIClient: ChatModel {
                 }
             }
             guard ending != nil || !text.isEmpty || !calls.isEmpty else { throw ModelError.unreadableReply }
+            // Some servers leave out one of the two ways to end. Without either, the connection broke.
+            guard ending != nil || isOver else { throw ModelError.interrupted }
 
             var parts: [ModelMessage.Part] = reasoning.isEmpty ? [] : [.opaque(.object(reasoning), author: author)]
             if !text.isEmpty { parts.append(.text(text)) }
