@@ -122,8 +122,8 @@ flowchart LR
 
 ### Verification
 
-- [ ] Before the on-device model is built in, it and the Ollama models answer questions about 10 to 15 real methods in several languages. The engineer reads the answers and decides whether the on-device model is offered, limited or dropped. This is a throwaway test outside the repository.
-- [ ] Verify through the running app in an iPad simulator, against Ollama on the Mac: with `qwen3.5:4b`, which supports lookups, and `gemma3:4b`, which does not. Cover a line, a selection and a file, both orientations, Split View, a narrow window, a pull that moves and one that changes the code, history on and off, and AI off.
+- [ ] The engineer tries the on-device model on real code in a TestFlight build, on an iPad with Apple Intelligence, and decides whether it is offered, limited or dropped. It does not run on the development Mac or its simulators. Until then, what was verified without it is reported as such.
+- [ ] Verify through the running app in an iPad simulator, against Ollama on the Mac: with `qwen3.5:4b`, which supports lookups, and `gemma3:4b`, which does not. Models are unloaded from Ollama after use. Cover a line, a selection and a file, both orientations, Split View, a narrow window, a pull that moves and one that changes the code, history on and off, and AI off.
 - [ ] Confirm that nothing is sent while AI is off, before permission is given, or for a repository with AI turned off.
 
 ## Arrival decisions
@@ -171,6 +171,10 @@ Not taken: showing cost, for that reason. A spending limit in the app, because t
 ### D11. Build on a feature branch, release from both
 Why: `main` still gets fixes for 1.0, and the feature can be tried through TestFlight before anyone decides to merge it.
 Not taken: requirements now and code after 1.0, because the feature could not be tried yet. Merging it to `main` switched off, because it adds risk to 1.0 and Apple does not allow hidden features. A second app with its own identifier, because it needs its own App Store Connect record and signing, and testers would start with an empty library.
+
+### D12. The on-device model is judged in TestFlight
+Why: Apple's model is not available on the development Mac, and the engineer's iPad has it.
+Not taken: a throwaway comparison of models before building it in (the first version of this decision), because it could not include Apple's model. Changed on 2026-12-27.
 
 ## Settles
 
