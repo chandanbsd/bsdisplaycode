@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 /// One window: the library or the open workspace beside what is being read.
 struct ReaderScreen: View {
+    private let services: ReaderServices
     @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
     @State private var model: ReaderModel
     @State private var columns = NavigationSplitViewVisibility.all
@@ -12,6 +13,7 @@ struct ReaderScreen: View {
     @State private var panel: ReaderPanel?
 
     init(services: ReaderServices) {
+        self.services = services
         _model = State(initialValue: ReaderModel(services: services))
     }
 
@@ -29,6 +31,7 @@ struct ReaderScreen: View {
             case .rules: FrameworkRulesView()
             case .symbols: SymbolSearchSheet()
             case .outline(let file): OutlineView(file: file)
+            case .settings: SettingsView(services: services)
             }
         }
         .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in

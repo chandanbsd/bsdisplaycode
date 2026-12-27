@@ -112,6 +112,8 @@ final class ReaderModel {
             try await services.library.remove(saved)
             DecompilingPermission.setAnswer(nil, for: saved.identity)
             WorkspaceIntelligence.discardIndex(ofWorkspace: saved.identity.key, in: StorageDirectory.indexes.url)
+            services.assistant.setExcluded(false, saved.identity)
+            try await services.conversations.deleteAll(of: saved.identity.key)
             repositories = try await services.library.entries()
         }
     }
