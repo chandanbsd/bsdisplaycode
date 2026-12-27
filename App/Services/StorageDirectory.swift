@@ -12,6 +12,7 @@ enum StorageDirectory: String {
     case goSources = "GoSources"
     case elixirSources = "ElixirSources"
     case frameworkRules = "FrameworkRules"
+    case conversations = "Conversations"
     // In Caches: iPadOS may delete an index to free space, and it is rebuilt without a network.
     case indexes = "Indexes"
 
@@ -20,7 +21,8 @@ enum StorageDirectory: String {
         return base.appending(path: rawValue, directoryHint: .isDirectory)
     }
 
-    /// Creates the folder and keeps it out of device backups, since everything in it can be downloaded again.
+    /// Creates the folder and keeps it out of device backups. Most of it can be downloaded again, and conversations have
+    /// code in them, which leaves the iPad only when the person asks.
     @discardableResult
     func create() throws -> URL {
         var url = url

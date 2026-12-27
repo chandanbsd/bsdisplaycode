@@ -33,6 +33,7 @@
 			name = BSDisplayCode;
 			packageProductDependencies = (
 				AD0000000000000000000014,
+				AD0000000000000000000017,
 			);
 			productName = BSDisplayCode;
 			productReference = AD0000000000000000000007;
@@ -150,11 +151,21 @@
 			isa = PBXBuildFile;
 			productRef = AD0000000000000000000014;
 		};
+		AD0000000000000000000017 = {
+			isa = XCSwiftPackageProductDependency;
+			package = AD0000000000000000000013;
+			productName = ReaderAssistant;
+		};
+		AD0000000000000000000018 = {
+			isa = PBXBuildFile;
+			productRef = AD0000000000000000000017;
+		};
 		AD0000000000000000000016 = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				AD0000000000000000000015,
+				AD0000000000000000000018,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

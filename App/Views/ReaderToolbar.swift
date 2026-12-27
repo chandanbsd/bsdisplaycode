@@ -6,6 +6,7 @@ enum ReaderPanel: Identifiable, Hashable {
     case rules
     case symbols
     case outline(SourceFile)
+    case settings
 
     var id: Self { self }
 }
@@ -32,6 +33,7 @@ struct ReaderToolbar: ToolbarContent {
                     ForEach(ThemeChoice.allCases) { Text($0.title).tag($0) }
                 }
             }
+            Button("Settings", systemImage: "gearshape") { panel = .settings }
         }
         if let pane = model.mainPane {
             ToolbarItemGroup(placement: .topBarTrailing) {
