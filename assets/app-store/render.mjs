@@ -1,9 +1,10 @@
-// Renders every section of slides.html to ipad-13/NN-name.png, in the size App Store Connect asks for.
+// Renders every section of slides.html to a PNG in the size App Store Connect asks for: the screenshots to
+// ipad-13/NN-name.png, and a section with a data-size to banners/name.png.
 //   node assets/app-store/render.mjs [name ...]
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { crc32, deflateSync, inflateSync } from 'node:zlib'
@@ -11,18 +12,20 @@ import { crc32, deflateSync, inflateSync } from 'node:zlib'
 const run = promisify(execFile)
 const here = fileURLToPath(new URL('.', import.meta.url))
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const [width, height] = [2752, 2064]
 
 const page = await readFile(join(here, 'slides.html'), 'utf8')
-const names = [...page.matchAll(/<section id="([^"]+)"/g)].map((match) => match[1])
+const pictures = [...page.matchAll(/<section id="([^"]+)"(?: data-size="(\d+)x(\d+)")?/g)].map(([, name, width, height], index) => (width
+  ? { name, file: join('banners', `${name}.png`), width: Number(width), height: Number(height) }
+  : { name, file: join('ipad-13', `${String(index + 1).padStart(2, '0')}-${name}.png`), width: 2752, height: 2064 }))
+const names = pictures.map((picture) => picture.name)
 const asked = process.argv.slice(2)
 const unknown = asked.filter((name) => !names.includes(name))
 if (unknown.length) throw new Error(`No slide named ${unknown.join(', ')}. There are: ${names.join(', ')}`)
 
-await mkdir(join(here, 'ipad-13'), { recursive: true })
-await Promise.all(names.map(async (name, index) => {
+await Promise.all(pictures.map(async ({ name, file: path, width, height }) => {
   if (asked.length && !asked.includes(name)) return
-  const file = join(here, 'ipad-13', `${String(index + 1).padStart(2, '0')}-${name}.png`)
+  const file = join(here, path)
+  await mkdir(dirname(file), { recursive: true })
   const profile = await mkdtemp(join(tmpdir(), 'slides-'))
   try {
     await run(chrome, [
@@ -33,12 +36,12 @@ await Promise.all(names.map(async (name, index) => {
   } finally {
     await rm(profile, { recursive: true, force: true })
   }
-  await writeFile(file, opaque(await readFile(file)))
+  await writeFile(file, opaque(await readFile(file), width, height))
   console.log(file)
 }))
 
 /** The same picture without an alpha channel, which App Store Connect refuses. */
-function opaque(png) {
+function opaque(png, width, height) {
   const chunks = []
   for (let at = 8; at < png.length;) {
     const size = png.readUInt32BE(at)
