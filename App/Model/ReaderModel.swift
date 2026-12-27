@@ -204,7 +204,6 @@ final class ReaderModel {
     func toggleSplit() {
         guard isIdle, mainPane != nil else { return }
         second = isSplit ? nil : PaneHistory()
-        session?.assistant.isFromSecondPane = false
     }
 
     /// Swaps the panes. What was main becomes the second pane, with nowhere to go back to.
@@ -213,7 +212,6 @@ final class ReaderModel {
         let previous = mainPane
         main.replace(with: pane)
         second?.replace(with: previous)
-        session?.assistant.isFromSecondPane.toggle()
     }
 
     func goBack() async {
@@ -234,8 +232,6 @@ final class ReaderModel {
     private func show(_ location: ReadingLocation, from origin: ReadingLocation? = nil, in workspace: SourceWorkspace) async throws {
         let page = try await reader.read(location, in: workspace)
         if isSplit {
-            // The chat covers the second pane when it was started from the first.
-            if let assistant = session?.assistant, !assistant.isFromSecondPane { assistant.hide() }
             second?.show(page)
         } else {
             main.show(page, from: origin)
@@ -285,12 +281,24 @@ final class ReaderModel {
     /// Opens the chat about lines of a pane, or about its whole file.
     func ask(about lines: ClosedRange<Int>? = nil, selection: String? = nil, in pane: ReadingPane) {
         guard let assistant = session?.assistant, assistant.isAvailable, isVisible(pane.id) else { return }
-        assistant.ask(
-            about: lines, selection: selection, in: pane.page, isFromSecondPane: isSplit && secondPane?.id == pane.id
-        )
+        assistant.ask(about: lines, selection: selection, in: pane.page)
     }
 
-    /// Opens the file that the chat is about, at its code if that is still there, in the pane the chat leaves free.
+    func hideChat() { session?.assistant.hide() }
+
+    /// Shows the chat as it was left, or a new one about the file on screen, or hides it.
+    func toggleChat() {
+        guard let assistant = session?.assistant, assistant.isAvailable else { return }
+        if assistant.isVisible {
+            assistant.hide()
+        } else if assistant.current != nil {
+            assistant.show()
+        } else if let pane = mainPane {
+            ask(in: pane)
+        }
+    }
+
+    /// Opens the file that the chat is about, at its code if that is still there.
     func showCode(of assistant: AssistantSession) async {
         guard let session, let file = assistant.file, !isOpen(file) else { return }
         await perform(.opening) {
@@ -299,12 +307,7 @@ final class ReaderModel {
                 let source = try session.workspace.text(of: file)
                 location.offset = NumberedSource(source).lineStarts[lines.lowerBound - 1]
             }
-            let page = try await reader.read(location, in: session.workspace)
-            if isSplit, assistant.isFromSecondPane {
-                second?.show(page)
-            } else {
-                main.show(page)
-            }
+            try await show(location, in: session.workspace)
         }
     }
 

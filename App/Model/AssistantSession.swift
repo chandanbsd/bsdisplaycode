@@ -38,15 +38,13 @@ final class AssistantSession {
     /// The conversation in the panel, which is a new one until something is asked.
     private(set) var current: Conversation?
     private(set) var isShown = false
-    /// Whether the conversation was started from the second pane, which then stays in view.
-    var isFromSecondPane = false
     private(set) var codeState = CodeState.unknown
     /// The answer that is being written. It is apart from its conversation, so that only the chat is drawn again for
     /// each word, and not the code with its markers.
     private(set) var live: Exchange?
     private(set) var isThinking = false
     var confirmation: Confirmation?
-    /// What is being typed. It is here because the panel changes places with the size of the window.
+    /// What is being typed. It is here because the panel can be hidden meanwhile.
     var draft = ""
     /// How many typed questions were sent. Each one gets a new field, see `ChatPanel`.
     private(set) var sentCount = 0
@@ -86,14 +84,12 @@ final class AssistantSession {
         savedIDs = previous.savedIDs
         current = previous.current
         isShown = previous.isShown
-        isFromSecondPane = previous.isFromSecondPane
         draft = previous.draft
         findCode()
     }
 
     /// Opens the conversation about a line, or starts one.
-    func ask(about lines: ClosedRange<Int>?, selection: String?, in page: ReadingPage, isFromSecondPane: Bool) {
-        self.isFromSecondPane = isFromSecondPane
+    func ask(about lines: ClosedRange<Int>?, selection: String?, in page: ReadingPage) {
         opened = (page.file, page.source)
         if selection == nil, let lines, let id = markers(in: page)[lines.lowerBound] {
             open(id)
@@ -127,8 +123,9 @@ final class AssistantSession {
         current = Conversation(subject: subject)
     }
 
-    /// Makes room for something else. The marker brings the conversation back.
+    /// Makes room for the code. The conversation, what is typed and an answer that is being written stay.
     func hide() { isShown = false }
+    func show() { isShown = true }
 
     func close() {
         stop()

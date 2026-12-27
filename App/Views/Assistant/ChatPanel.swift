@@ -1,7 +1,7 @@
 import ReaderAssistant
 import SwiftUI
 
-/// The conversation about a piece of code, beside it, over the other pane or below it.
+/// The conversation about a piece of code, in a panel on the right.
 struct ChatPanel: View {
     let assistant: AssistantSession
     @Environment(ReaderModel.self) private var model
@@ -56,7 +56,7 @@ struct ChatPanel: View {
                     .popover(isPresented: $showsConversations) { ConversationList(assistant: assistant) }
                 Button("New Conversation", systemImage: "square.and.pencil") { assistant.startOver() }
                     .disabled(assistant.current?.exchanges.isEmpty != false)
-                Button("Close Chat", systemImage: "xmark") { assistant.close() }
+                Button("Hide Chat", systemImage: "xmark") { assistant.hide() }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
