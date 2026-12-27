@@ -1,34 +1,44 @@
 using System.Text.Json;
 
 // Beside each external file, which assemblies its code came with, so references inside it can be followed too.
-// Paths are kept relative to the cache: iPadOS moves the app's container when the app is updated.
+// Paths are kept relative to the cache or the workspace: iPadOS moves the app's container when the app is updated.
 internal sealed record SourceNote(ExternalDocument Document, IReadOnlyList<string> Assemblies)
 {
-    internal static void Save(string file, ExternalDocument document, IEnumerable<string> assemblies, string cache)
+    internal static string Path(string file) => file + ".json";
+
+    internal byte[] Write(string cache, string root)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            document.WriteProperties(writer);
-            writer.WriteStartArray("assemblies");
-            foreach (var path in assemblies)
-                if (path.StartsWith(cache + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                    writer.WriteStringValue(Path.GetRelativePath(cache, path));
-            writer.WriteEndArray();
+            Document.WriteProperties(writer);
+            WritePaths("assemblies", cache, path => path.StartsWith(cache + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            WritePaths("workspace", root, path => WorkspaceFiles.Contains(root, path));
             writer.WriteEndObject();
+
+            void WritePaths(string name, string folder, Func<string, bool> isInside)
+            {
+                writer.WriteStartArray(name);
+                foreach (var path in Assemblies.Where(isInside))
+                    writer.WriteStringValue(System.IO.Path.GetRelativePath(folder, path));
+                writer.WriteEndArray();
+            }
         }
-        Downloads.Save(file + ".json", stream.ToArray());
+        return stream.ToArray();
     }
 
-    internal static SourceNote? Read(string file, string cache)
+    internal static SourceNote? Read(string file, string cache, string root)
     {
-        if (!File.Exists(file + ".json")) return null;
-        using var json = JsonDocument.Parse(File.ReadAllBytes(file + ".json"));
-        var root = json.RootElement;
-        return new SourceNote(
-            ExternalDocument.Read(root),
-            root.GetProperty("assemblies").EnumerateArray()
-                .Select(value => Path.Combine(cache, value.GetString()!)).Where(File.Exists).ToList());
+        if (!File.Exists(Path(file))) return null;
+        using var json = JsonDocument.Parse(File.ReadAllBytes(Path(file)));
+        return new SourceNote(ExternalDocument.Read(json.RootElement), [
+            .. Paths("assemblies", cache).Where(File.Exists),
+            .. Paths("workspace", root).Where(path => WorkspaceFiles.Contains(root, path))
+        ]);
+
+        IEnumerable<string> Paths(string name, string folder) =>
+            json.RootElement.GetProperty(name).EnumerateArray()
+                .Select(value => System.IO.Path.Combine(folder, value.GetString()!));
     }
 }

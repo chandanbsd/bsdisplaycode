@@ -22,6 +22,11 @@ actor SourceReader {
         return ReadingPage(location: location, source: source, markdown: document)
     }
 
+    /// Whether a page still shows what its file holds. Other apps can change an open folder.
+    func isCurrent(_ page: ReadingPage, in workspace: SourceWorkspace) throws -> Bool {
+        try workspace.text(of: page.file) == page.source
+    }
+
     private func highlights(of source: String, in file: SourceFile) -> [HighlightSpan] {
         guard let language = file.language?.id else { return [] }
         if language == .csharp { return csharp.highlight(source) }

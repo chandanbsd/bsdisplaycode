@@ -283,6 +283,13 @@ final class ReaderModel {
     }
 
     private func followCSharpName(at offset: Int, from pane: ReadingPane, in session: WorkspaceSession) async throws {
+        // The lookup reads the file again, where another name may be at this offset by now.
+        guard try await reader.isCurrent(pane.page, in: session.workspace) else {
+            let page = try await reader.read(ReadingLocation(file: pane.file), in: session.workspace)
+            if mainPane?.id == pane.id { main.refresh(with: page) }
+            if secondPane?.id == pane.id { second?.refresh(with: page) }
+            throw ReaderError("This file has changed and is now up to date. Tap the name again.")
+        }
         do {
             switch try await services.csharp.definition(at: offset, in: pane.file, of: session.workspace) {
             case .found(let location):

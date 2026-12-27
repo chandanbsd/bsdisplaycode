@@ -19,7 +19,7 @@ internal static class ExternalSource
         path.StartsWith(Folder(store) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     internal static Definition Open(
-        ISymbol symbol, IReadOnlyList<string> implementation, PackageStore store, Decompiling decompiling)
+        ISymbol symbol, IReadOnlyList<string> implementation, string root, PackageStore store, Decompiling decompiling)
     {
         symbol = Declared(symbol);
         var type = symbol as INamedTypeSymbol ?? symbol.ContainingType;
@@ -60,31 +60,36 @@ internal static class ExternalSource
                 if (withheld == null && decompiling == Decompiling.Ask)
                     throw new DecompilingNotAsked(assembly.Name, version);
                 if (withheld == null && Decompiler.Decompile(path, implementation, MetadataName(outer)) is { } decompiled)
-                    return Write(decompiled, Declarations.Find(decompiled, symbol) ?? 0, DocumentKind.Decompiled, outer.Name + ".cs");
+                    return Write(decompiled, Locate(decompiled), DocumentKind.Decompiled, outer.Name + ".cs");
             }
         }
 
         var signatures = Signatures.Write(outer);
-        return Write(signatures, Declarations.Find(signatures, symbol) ?? 0, DocumentKind.Signatures, outer.Name + ".cs", withheld);
+        return Write(signatures, Locate(signatures), DocumentKind.Signatures, outer.Name + ".cs", withheld);
+
+        // The member, or else the type it is in.
+        int Locate(string text) => Declarations.Find(text, symbol) ?? Declarations.Find(text, type) ?? 0;
 
         Definition Write(string text, int offset, string kind, string name, string? reason = null)
         {
-            // The text is part of the name, so another version of it never replaces a file that is open.
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                $"{assembly.Name}/{version}/{MetadataName(outer)}/{text}")))[..16];
-            var file = Path.Combine(Folder(store), key, name);
             var document = new ExternalDocument(kind, assembly.Name, version, reason);
+            var note = new SourceNote(document, implementation).Write(store.Cache, root);
+            // The text and its note are part of the name, so nothing replaces a file that is open: neither another version
+            // of the text, nor the same text opened from a project that has other versions of its packages.
+            var key = Convert.ToHexString(SHA256.HashData(
+                [.. Encoding.UTF8.GetBytes($"{MetadataName(outer)}/{text}"), .. note]))[..16];
+            var file = Path.Combine(Folder(store), key, name);
             Downloads.Save(file, Encoding.UTF8.GetBytes(text));
-            SourceNote.Save(file, document, implementation, store.Cache);
+            Downloads.Save(SourceNote.Path(file), note);
             return new Definition(file, offset, document);
         }
     }
 
     // Follows a reference found inside external code.
     internal static Definition? Follow(
-        string file, int offset, FrameworkReferences references, PackageStore store, Decompiling decompiling)
+        string file, int offset, string root, FrameworkReferences references, PackageStore store, Decompiling decompiling)
     {
-        var note = SourceNote.Read(file, store.Cache) ??
+        var note = SourceNote.Read(file, store.Cache, root) ??
             throw new LookupException("This file's package information is no longer available.");
         // Without a downloaded .NET, the bundled reference assemblies still name everything in it.
         var implementation = note.Assemblies.Any(path => Path.GetFileName(path) == "System.Private.CoreLib.dll")
@@ -108,7 +113,7 @@ internal static class ExternalSource
             throw new LookupException("The reference could not be resolved from this file.");
         var here = symbol.OriginalDefinition.Locations.FirstOrDefault(location => location.SourceTree == tree);
         if (here != null) return new Definition(file, here.SourceSpan.Start, note.Document);
-        return Open(symbol, implementation, store, decompiling);
+        return Open(symbol, implementation, root, store, decompiling);
 
         ISymbol? Resolve(SemanticModel from) => SourceWorkspace.Symbol(from, name) ?? InThisFile(from, name);
     }
