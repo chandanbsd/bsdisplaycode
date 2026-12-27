@@ -1,0 +1,321 @@
+import ReaderAssistant
+import SwiftUI
+
+/// The conversation about a piece of code, beside it, over the other pane or below it.
+struct ChatPanel: View {
+    let assistant: AssistantSession
+    @Environment(ReaderModel.self) private var model
+    @Environment(AssistantSettings.self) private var settings
+    @State private var showsConversations = false
+    @State private var link: URL?
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        @Bindable var assistant = assistant
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if let conversation = assistant.current {
+                messages(conversation)
+                Divider()
+                entry(conversation)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .alert("Send Code?", item: $assistant.confirmation) { confirmation in
+            Button("Send") { assistant.accept(confirmation) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.message) }
+        // A model may write any address, with code in it, so the person sees all of it before it is opened.
+        .environment(\.openURL, OpenURLAction { url in
+            link = url
+            return .handled
+        })
+        .alert("Open This Link?", item: $link) { url in
+            Button("Open") { UIApplication.shared.open(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.absoluteString) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Chat")
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(assistant.current?.subject.title ?? "").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                modelMenu
+            }
+            Spacer(minLength: 0)
+            Group {
+                Button("Conversations", systemImage: "list.bullet") { showsConversations = true }
+                    .popover(isPresented: $showsConversations) { ConversationList(assistant: assistant) }
+                Button("New Conversation", systemImage: "square.and.pencil") { assistant.startOver() }
+                    .disabled(assistant.current?.exchanges.isEmpty != false)
+                Button("Close Chat", systemImage: "xmark") { assistant.close() }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var modelMenu: some View {
+        @Bindable var settings = settings
+        return Menu {
+            Picker("Model", selection: $settings.choice) {
+                ForEach(settings.choices, id: \.self) { choice in
+                    Text(settings.title(of: choice)).tag(ModelChoice?.some(choice))
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(settings.choice.map(settings.title) ?? "No Model")
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(.caption)
+            .lineLimit(1)
+        }
+        .disabled(settings.choices.isEmpty || assistant.isAnswering)
+        .accessibilityLabel("Model")
+        .accessibilityValue(settings.choice.map(settings.title) ?? "None")
+    }
+
+    // MARK: - Messages
+
+    private func messages(_ conversation: Conversation) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                SubjectView(assistant: assistant, subject: conversation.subject)
+                if settings.choices.isEmpty {
+                    ContentUnavailableView(
+                        "No Model Yet", systemImage: "text.bubble",
+                        description: Text("Add a provider in Settings to ask about this code.")
+                    )
+                } else if conversation.exchanges.isEmpty {
+                    suggestions
+                }
+                ForEach(conversation.exchanges) { exchange in
+                    let isLast = exchange.id == conversation.exchanges.last?.id
+                    ExchangeView(
+                        exchange: exchange, isAnswering: isLast && assistant.isAnswering, isThinking: isLast && assistant.isThinking
+                    )
+                }
+            }
+            .padding(16)
+        }
+        // Follows the answer while it is written, unless the person scrolls up to read.
+        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(["Explain this", "What could go wrong here?", "Where is this used?"], id: \.self) { question in
+                Button(question) { assistant.ask(question) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+            }
+        }
+        .font(.subheadline)
+    }
+
+    // MARK: - Entry
+
+    private func entry(_ conversation: Conversation) -> some View {
+        @Bindable var assistant = assistant
+        return HStack(alignment: .bottom, spacing: 10) {
+            TextField(
+                conversation.exchanges.isEmpty ? "Ask about this code" : "Ask a follow-up", text: $assistant.draft, axis: .vertical
+            )
+            .lineLimit(1...5)
+            .accessibilityLabel("Question")
+            .focused($isTyping)
+            .submitLabel(.send)
+            .onSubmit(send)
+            // Return sends, and a vertical field would take it as a line break.
+            .onChange(of: assistant.draft) { old, new in
+                if new == old + "\n" {
+                    assistant.draft = old
+                    send()
+                }
+            }
+            if assistant.isAnswering {
+                Button("Stop", systemImage: "stop.circle.fill") { assistant.stop() }
+            } else {
+                Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+                    .disabled(assistant.draft.allSatisfy(\.isWhitespace) || settings.choice == nil)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .imageScale(.large)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func send() { assistant.ask(assistant.draft) }
+}
+
+/// The code a conversation is about, and whether it is still there.
+private struct SubjectView: View {
+    let assistant: AssistantSession
+    let subject: CodeSubject
+    @Environment(ReaderModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if assistant.codeState == .changed {
+                Label("This code has changed. This is how it was.", systemImage: "clock.arrow.circlepath")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let code = subject.selection ?? subject.anchor?.code {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(Self.preview(of: code))
+                        .font(.system(.footnote, design: .monospaced))
+                        .padding(10)
+                }
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+            }
+            if let file = assistant.file, !model.isOpen(file) {
+                Button("Show in File", systemImage: "arrow.turn.down.right") { Task { await model.showCode(of: assistant) } }
+                    .font(.footnote)
+                    .disabled(!model.isIdle)
+            }
+        }
+    }
+}
+
+private extension SubjectView {
+    /// The first lines, without the indentation they share.
+    static func preview(of code: String) -> String {
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).prefix(12)
+        let indents = lines.filter { !$0.allSatisfy(\.isWhitespace) }.map { $0.prefix(while: \.isWhitespace).count }
+        return lines.map { String($0.dropFirst(min(indents.min() ?? 0, $0.prefix(while: \.isWhitespace).count))) }.joined(separator: "\n")
+    }
+}
+
+private struct ExchangeView: View {
+    let exchange: Exchange
+    let isAnswering: Bool
+    let isThinking: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(exchange.question)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel("You asked: \(exchange.question)")
+            if !exchange.answer.isEmpty { AnswerText(text: exchange.answer) }
+            if isAnswering, isThinking || exchange.answer.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Thinking…").foregroundStyle(.secondary)
+                }
+                .font(.footnote)
+            }
+            if let failure = exchange.failure {
+                Label(failure, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
+            }
+            if !isAnswering { details }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(exchange.notes, id: \.self) { Text($0.text) }
+            if !exchange.files.isEmpty { Text("Looked at \(exchange.files.formatted(.list(type: .and)))") }
+            Text([exchange.model, exchange.usage.map { "\(($0.input + $0.output).formatted()) tokens" }].compactMap { $0 }.joined(separator: " · "))
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// The saved conversations of the open workspace.
+private struct ConversationList: View {
+    let assistant: AssistantSession
+    @Environment(ReaderModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(assistant.conversations) { conversation in
+                    Button {
+                        dismiss()
+                        assistant.open(conversation.id)
+                        Task { await model.showCode(of: assistant) }
+                    } label: {
+                        DetailRow(
+                            title: conversation.exchanges.first?.question ?? "",
+                            detail: "\(conversation.subject.title) · \(conversation.lastDate.formatted(.relative(presentation: .named)))"
+                        )
+                        .lineLimit(2)
+                    }
+                    .foregroundStyle(.primary)
+                }
+                .onDelete { offsets in
+                    let deleted = offsets.map { assistant.conversations[$0] }
+                    Task {
+                        do {
+                            for conversation in deleted { try await assistant.delete(conversation) }
+                        } catch {
+                            model.errorMessage = error.localizedDescription
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if assistant.conversations.isEmpty {
+                    ContentUnavailableView("No Conversations", systemImage: "text.bubble")
+                }
+            }
+            .navigationTitle("Conversations")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { EditButton().disabled(assistant.conversations.isEmpty) }
+            }
+        }
+        .frame(idealWidth: 380, idealHeight: 440)
+    }
+}
+
+private extension Exchange.Note {
+    var text: String {
+        switch self {
+        case .partOfFile: "The file is long, so the model got the part around this code."
+        case .withoutLookups: "Answered from this file only, without looking up other code."
+        case .lookupLimit: "The model reached the limit on looking up code."
+        case .earlierMessagesLeftOut: "Earlier messages were left out to make room."
+        case .cutOff: "The answer reached the model's length limit."
+        case .declined: "The provider declined to answer. Another model may."
+        case .stopped: "Stopped."
+        }
+    }
+}
+
+private extension AssistantSession.Confirmation {
+    var message: String {
+        switch reason {
+        case .recipient(let provider):
+            """
+            Your questions and the code they are about will be sent to \(provider.name) at \(provider.address.host() ?? ""). The \
+            model may also read other files of this project and its libraries to answer.\
+            \(provider.isLocal ? "" : " The provider's own terms say what happens to them.")
+
+            You are asked once for each provider. You can turn AI off for a repository in Settings.
+            """
+        case .secrets(let file):
+            "\(file) may hold passwords or keys, and its contents are sent with your question."
+        case .leavingDevice(let provider):
+            "This conversation has stayed on your iPad so far. All of it will be sent to \(provider.name)."
+        }
+    }
+}

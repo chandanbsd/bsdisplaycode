@@ -12,6 +12,10 @@ public struct CodeExcerpt: Hashable, Sendable {
     /// Takes the lines in `focus`, then lines around them on both sides for as long as they fit. A focus that does not
     /// fit is cut at its end.
     public init(of source: String, around focus: ClosedRange<Int>, characterLimit: Int) {
+        self.init(of: source, around: focus, characterLimit: characterLimit, growing: true)
+    }
+
+    private init(of source: String, around focus: ClosedRange<Int>, characterLimit: Int, growing: Bool) {
         let all = source.lines
         let first = min(max(focus.lowerBound, 1), all.count)
         let last = min(max(focus.upperBound, first), all.count)
@@ -25,7 +29,7 @@ public struct CodeExcerpt: Hashable, Sendable {
             end += 1
             used += cost(end)
         }
-        if end == last {
+        if growing, end == last {
             var canGrowUp = true
             var canGrowDown = true
             while canGrowUp || canGrowDown {
@@ -41,9 +45,19 @@ public struct CodeExcerpt: Hashable, Sendable {
                 }
             }
         }
-        lines = start...end
+        self.init(all, lines: start...end, characterLimit: characterLimit)
+    }
+
+    /// Takes as many lines as fit from a line on.
+    public init(of source: String, from line: Int, characterLimit: Int) {
+        // A focus that does not fit is cut at its end, and one that does fit ends the file.
+        self.init(of: source, around: max(1, line)...Int.max, characterLimit: characterLimit, growing: false)
+    }
+
+    private init(_ all: [Substring], lines: ClosedRange<Int>, characterLimit: Int) {
+        self.lines = lines
         lineCount = all.count
-        text = (start...end).map { line in
+        text = lines.map { line in
             // One endless line, as in minified code, would not fit however few lines are taken.
             "\(line)| \(all[line - 1].prefix(characterLimit))"
         }.joined(separator: "\n")
