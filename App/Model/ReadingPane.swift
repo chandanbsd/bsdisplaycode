@@ -68,6 +68,12 @@ struct PaneHistory {
         pane = ReadingPane(page: page, position: entry.position)
     }
 
+    /// Shows the page after its file was read again, at the same place.
+    mutating func refresh(with page: ReadingPage) {
+        guard let pane else { return }
+        self.pane = ReadingPane(page: page, position: pane.position)
+    }
+
     /// Replaces the page and forgets where it was reached from.
     mutating func replace(with pane: ReadingPane?) {
         self.pane = pane

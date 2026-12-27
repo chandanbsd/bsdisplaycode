@@ -31,7 +31,7 @@ internal static class Exports
             // Anything unexpected is read as the most careful answer.
             var decompiling = Enum.IsDefined((Decompiling)decompile) ? (Decompiling)decompile : Decompiling.Never;
             var definition = ExternalSource.Holds(path, store)
-                ? ExternalSource.Follow(path, offset, references, store, decompiling)
+                ? ExternalSource.Follow(path, offset, Path.GetFullPath(Read(root)), references, store, decompiling)
                 : new SourceWorkspace(Read(root), references, store).FindDefinition(path, offset, decompiling);
             return Json(writer => Write(writer, definition));
         }

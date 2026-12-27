@@ -67,24 +67,42 @@ internal sealed partial class PackageStore(string cache)
     }
 
     // Follows dependencies from a project's direct references. A direct reference wins; otherwise the highest request does.
-    internal static async Task<List<Package>> Resolve(
+    // Each round starts again from the direct references with the versions chosen so far, so what only a replaced version
+    // needed is left out, whichever of them came first.
+    internal static async Task<(List<Package> Found, List<Dependency> Missing)> Resolve(
         IReadOnlyList<Dependency> direct, NuGetFramework framework, Func<Dependency, Task<Package?>> provide)
     {
-        var chosen = new Dictionary<string, Package>(StringComparer.OrdinalIgnoreCase);
         var pinned = direct.Select(dependency => dependency.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var pending = direct.ToList();
-        while (pending.Count > 0)
+        var answers = new Dictionary<Dependency, Package?>();
+        var dependencies = new Dictionary<Package, List<Dependency>>();
+        var rounds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var chosen = new Dictionary<string, Package>(StringComparer.OrdinalIgnoreCase);
+        while (true)
         {
-            var found = await Task.WhenAll(pending.Select(provide)).ConfigureAwait(false);
-            pending = [];
-            foreach (var package in found.OfType<Package>())
+            var requests = direct.ToList();
+            var followed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < requests.Count; index++)
             {
-                if (chosen.TryGetValue(package.Id, out var existing) && existing.Version >= package.Version) continue;
-                chosen[package.Id] = package;
-                pending.AddRange(package.Dependencies(framework).Where(dependency => !pinned.Contains(dependency.Id)));
+                var id = requests[index].Id;
+                if (!followed.Add(id) || !chosen.TryGetValue(id, out var package)) continue;
+                if (!dependencies.TryGetValue(package, out var needed))
+                    dependencies[package] = needed = package.Dependencies(framework)
+                        .Where(dependency => !pinned.Contains(dependency.Id)).ToList();
+                requests.AddRange(needed);
             }
+
+            var unanswered = requests.Where(request => !answers.ContainsKey(request)).Distinct().ToList();
+            var found = await Task.WhenAll(unanswered.Select(provide)).ConfigureAwait(false);
+            foreach (var (request, package) in unanswered.Zip(found)) answers[request] = package;
+
+            chosen = requests.Select(request => answers[request]).OfType<Package>()
+                .GroupBy(package => package.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(versions => versions.Key, versions => versions.MaxBy(package => package.Version)!,
+                    StringComparer.OrdinalIgnoreCase);
+            // The same choice as in an earlier round is final. Versions that keep replacing each other end here too.
+            if (!rounds.Add(string.Join(' ', chosen.Values.Select(package => $"{package.Id}/{package.Version}").Order())))
+                return (chosen.Values.ToList(), requests.Where(request => answers[request] == null).Distinct().ToList());
         }
-        return chosen.Values.ToList();
     }
 
     private Package? At(string id, NuGetVersion version)

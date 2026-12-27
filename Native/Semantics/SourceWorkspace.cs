@@ -55,7 +55,7 @@ internal sealed class SourceWorkspace
 
         var symbol = Symbol(model, name);
         if (symbol == null)
-            throw new LookupException(project != null && Packages(project).Missing
+            throw new LookupException(project != null && Packages(project).Missing.Count > 0
                 ? "Some packages this project uses aren't downloaded, so this reference can't be resolved yet."
                 : "The reference could not be resolved with the available project settings and references.");
 
@@ -64,7 +64,7 @@ internal sealed class SourceWorkspace
         if (declaration?.SourceTree is { } declarationTree)
             return new Definition(Path.GetRelativePath(root, declarationTree.FilePath), declaration.SourceSpan.Start);
 
-        return ExternalSource.Open(symbol, Implementation(project), store, decompiling);
+        return ExternalSource.Open(symbol, Implementation(project), root, store, decompiling);
     }
 
     internal static ISymbol? Symbol(SemanticModel model, SimpleNameSyntax name)
@@ -105,17 +105,9 @@ internal sealed class SourceWorkspace
         projects.GetValueOrDefault(path) ??
         projects.Values.FirstOrDefault(project => project.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
 
-    private (List<Package> Found, bool Missing) Packages(SourceProject project)
-    {
-        var missing = false;
-        var found = PackageStore.Resolve(DirectPackages(Closure(project)), project.Framework, dependency =>
-        {
-            var package = store.Installed(dependency);
-            missing |= package == null;
-            return Task.FromResult(package);
-        }).GetAwaiter().GetResult();
-        return (found, missing);
-    }
+    private (List<Package> Found, List<Dependency> Missing) Packages(SourceProject project) =>
+        PackageStore.Resolve(DirectPackages(Closure(project)), project.Framework,
+            dependency => Task.FromResult(store.Installed(dependency))).GetAwaiter().GetResult();
 
     // Package references flow along project references. The first project in the list has the final say.
     internal static List<Dependency> DirectPackages(IReadOnlyList<SourceProject> closure)

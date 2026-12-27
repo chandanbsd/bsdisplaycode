@@ -73,7 +73,7 @@ public class DefinitionTests
         // A reference inside the external file can be followed in turn.
         var offset = text.IndexOf("CultureInfo", StringComparison.Ordinal);
         if (offset < 0) offset = text.IndexOf("IFormatProvider", StringComparison.Ordinal);
-        var next = ExternalSource.Follow(definition.Path, offset, TestWorkspace.References, workspace.Store, Decompiling.Never);
+        var next = ExternalSource.Follow(definition.Path, offset, workspace.Root, TestWorkspace.References, workspace.Store, Decompiling.Never);
         Assert.NotNull(next!.External);
     }
 }

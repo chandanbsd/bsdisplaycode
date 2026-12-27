@@ -13,6 +13,8 @@ internal static class SourceLink
     private static readonly Guid SourceLinkKind = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
     private static readonly Guid EmbeddedSourceKind = new("0E8A571B-6926-466E-B4AD-8AB04611F5FE");
     private static readonly Guid TypeDocumentsKind = new("932E74BC-DBA9-4478-8D46-0F32A7BAB3D3");
+    private static readonly Guid Sha1 = new("FF1816EC-AA5E-4D10-87F7-6F4963833460");
+    private static readonly Guid Sha256 = new("8829D00F-11B8-4213-878B-770E8597AC16");
     private static readonly string[] SymbolServers =
         ["https://msdl.microsoft.com/download/symbols", "https://symbols.nuget.org/download/symbols"];
 
@@ -30,8 +32,10 @@ internal static class SourceLink
 
         foreach (var handle in Documents(code, debug, type, member).Distinct().Take(8))
         {
-            var path = debug.GetString(debug.GetDocument(handle).Name);
-            yield return (path.Replace('\\', '/').Split('/')[^1], Embedded(debug, handle) ?? Download(map, path, cache));
+            var document = debug.GetDocument(handle);
+            var path = debug.GetString(document.Name);
+            yield return (path.Replace('\\', '/').Split('/')[^1], Embedded(debug, handle) ?? Download(
+                map, path, cache, debug.GetGuid(document.HashAlgorithm), debug.GetBlobBytes(document.Hash)));
         }
     }
 
@@ -49,27 +53,42 @@ internal static class SourceLink
         if (name.Length == 0 || name.StartsWith('.')) return null;
         var key = $"{data.Guid:N}FFFFFFFF";
         var saved = Path.Combine(cache, "symbols", key, name);
+        var id = new BlobContentId(data.Guid, entry.Stamp);
+        if (File.Exists(saved) && Symbols(File.OpenRead(saved), id) is { } known) return known;
 
-        if (!File.Exists(saved))
+        string? checksum = null;
+        foreach (var item in entries.Where(item => item.Type == DebugDirectoryEntryType.PdbChecksum))
         {
-            string? checksum = null;
-            foreach (var item in entries.Where(item => item.Type == DebugDirectoryEntryType.PdbChecksum))
-            {
-                var value = image.ReadPdbChecksumDebugDirectoryData(item);
-                checksum = $"{value.AlgorithmName}:{Convert.ToHexString(value.Checksum.AsSpan()).ToLowerInvariant()}";
-                break;
-            }
-            foreach (var server in SymbolServers)
-            {
-                var file = Uri.EscapeDataString(name.ToLowerInvariant());
-                if (Request($"{server}/{file}/{key}/{file}", TimeSpan.FromSeconds(30), checksum) is not { } bytes) continue;
-                // A portable PDB starts with the metadata signature.
-                if (bytes.Length < 4 || BitConverter.ToUInt32(bytes) != 0x424A5342) continue;
-                Downloads.Save(saved, bytes);
-                break;
-            }
+            var value = image.ReadPdbChecksumDebugDirectoryData(item);
+            checksum = $"{value.AlgorithmName}:{Convert.ToHexString(value.Checksum.AsSpan()).ToLowerInvariant()}";
+            break;
         }
-        return File.Exists(saved) ? MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(saved)) : null;
+        foreach (var server in SymbolServers)
+        {
+            var file = Uri.EscapeDataString(name.ToLowerInvariant());
+            if (Request($"{server}/{file}/{key}/{file}", TimeSpan.FromSeconds(30), checksum) is not { } bytes) continue;
+            if (Symbols(new MemoryStream(bytes), id) is not { } symbols) continue;
+            Downloads.Save(saved, bytes);
+            return symbols;
+        }
+        return null;
+    }
+
+    // Reads a portable PDB, or returns null when it is something else or belongs to another build of the assembly.
+    internal static MetadataReaderProvider? Symbols(Stream stream, BlobContentId id)
+    {
+        var provider = MetadataReaderProvider.FromPortablePdbStream(stream);
+        try
+        {
+            if (provider.GetMetadataReader().DebugMetadataHeader is { } header && new BlobContentId(header.Id) == id)
+                return provider;
+        }
+        catch (BadImageFormatException)
+        {
+            // Not a portable PDB.
+        }
+        provider.Dispose();
+        return null;
     }
 
     private static IEnumerable<DocumentHandle> Documents(
@@ -173,7 +192,8 @@ internal static class SourceLink
         return [];
     }
 
-    private static string? Download(List<(string Pattern, string Url)> map, string path, string cache)
+    private static string? Download(
+        List<(string Pattern, string Url)> map, string path, string cache, Guid algorithm, byte[] hash)
     {
         foreach (var (pattern, url) in map)
         {
@@ -189,14 +209,24 @@ internal static class SourceLink
             else continue;
 
             var saved = Path.Combine(cache, "fetched", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(target))));
-            if (!File.Exists(saved))
-            {
-                if (Request(target, TimeSpan.FromSeconds(15)) is not { } bytes) return null;
-                Downloads.Save(saved, bytes);
-            }
+            if (File.Exists(saved) && Matches(File.ReadAllBytes(saved), algorithm, hash)) return File.ReadAllText(saved);
+            if (Request(target, TimeSpan.FromSeconds(15)) is not { } bytes || !Matches(bytes, algorithm, hash)) return null;
+            Downloads.Save(saved, bytes);
             return File.ReadAllText(saved);
         }
         return null;
+    }
+
+    // Whether a file is the one that was compiled, by the hash the compiler recorded. The file may have had other line
+    // endings then: Git on Windows can change them, and the server has them as they were committed.
+    internal static bool Matches(byte[] source, Guid algorithm, byte[] hash)
+    {
+        Func<byte[], byte[]>? digest = algorithm == Sha256 ? SHA256.HashData : algorithm == Sha1 ? SHA1.HashData : null;
+        if (digest == null || hash.Length == 0 || digest(source).AsSpan().SequenceEqual(hash)) return true;
+        // Latin-1 gives every byte a character of its own, so any encoding comes back unchanged.
+        var text = Encoding.Latin1.GetString(source).Replace("\r\n", "\n");
+        return new[] { text, text.Replace("\n", "\r\n") }
+            .Any(version => digest(Encoding.Latin1.GetBytes(version)).AsSpan().SequenceEqual(hash));
     }
 
     // Being offline is ordinary here: the caller shows decompiled code instead.
