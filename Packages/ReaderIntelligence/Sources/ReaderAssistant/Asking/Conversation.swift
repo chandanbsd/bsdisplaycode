@@ -95,6 +95,17 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
         self.wasSent = wasSent
     }
 
+    /// The same question once more, with the code it had.
+    public init(again exchange: Exchange, model: String, wasSent: Bool, date: Date = .now) {
+        id = UUID()
+        self.date = date
+        question = exchange.question
+        prompt = exchange.prompt
+        code = exchange.code
+        self.model = model
+        self.wasSent = wasSent
+    }
+
     public var places: [CodePlace] { code ?? [] }
 
     mutating func add(_ note: Note) {
