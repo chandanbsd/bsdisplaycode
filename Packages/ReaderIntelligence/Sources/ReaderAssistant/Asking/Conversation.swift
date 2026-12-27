@@ -21,8 +21,11 @@ public struct CodeSubject: Codable, Hashable, Sendable {
     public var fileName: String { (path as NSString).lastPathComponent }
 
     /// Such as `Lexer.cs · line 42`.
-    public var title: String {
-        guard let lines = anchor?.lines else { return fileName }
+    public var title: String { title(at: anchor?.lines) }
+
+    /// The title once the code has moved to other lines.
+    public func title(at lines: ClosedRange<Int>?) -> String {
+        guard let lines else { return fileName }
         return lines.count == 1 ? "\(fileName) · line \(lines.lowerBound)"
             : "\(fileName) · lines \(lines.lowerBound)–\(lines.upperBound)"
     }

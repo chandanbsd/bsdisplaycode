@@ -44,7 +44,7 @@ struct ChatPanel: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(assistant.current?.subject.title ?? "").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(assistant.title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 modelMenu
             }
             Spacer(minLength: 0)
@@ -104,6 +104,7 @@ struct ChatPanel: View {
                     )
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
         // Follows the answer while it is written, unless the person scrolls up to read.

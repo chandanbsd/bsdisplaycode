@@ -59,6 +59,11 @@ final class AssistantSession {
     var isVisible: Bool { isShown && isAvailable && current != nil }
     var isAnswering: Bool { answering != nil }
 
+    var title: String {
+        guard let subject = current?.subject else { return "" }
+        return if case .present(let lines) = codeState { subject.title(at: lines) } else { subject.title }
+    }
+
     // MARK: - Opening and closing
 
     func load() async {
