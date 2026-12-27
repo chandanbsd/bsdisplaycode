@@ -5,7 +5,21 @@ import ReaderIntelligence
 
 /// A model the person can pick in the chat.
 enum ModelChoice: Codable, Hashable {
+    /// Apple's model on this iPad.
+    case onDevice
     case provider(UUID, model: String)
+}
+
+/// Whether Apple's on-device model can be used here.
+enum OnDeviceModel {
+    static let name = "Apple On-Device"
+
+    static var unavailability: String? {
+        guard #available(iOS 26, *) else { return "It needs iPadOS 26 or later." }
+        return OnDeviceClient.unavailability
+    }
+
+    static var isAvailable: Bool { unavailability == nil }
 }
 
 /// Whether and how models may be asked about code. It is all off until the person turns it on.
@@ -59,7 +73,7 @@ final class AssistantSettings {
     // MARK: - Models
 
     var choices: [ModelChoice] {
-        providers.flatMap { provider in provider.models.map { .provider(provider.id, model: $0.id) } }
+        (OnDeviceModel.isAvailable ? [.onDevice] : []) + providers.flatMap { provider in provider.models.map { .provider(provider.id, model: $0.id) } }
     }
 
     /// The chosen model, or the first one when the chosen one is gone.
@@ -70,6 +84,7 @@ final class AssistantSettings {
 
     func title(of choice: ModelChoice) -> String {
         switch choice {
+        case .onDevice: OnDeviceModel.name
         case .provider(let id, let model): "\(model) · \(provider(id)?.name ?? "")"
         }
     }

@@ -92,7 +92,7 @@ struct ChatPanel: View {
                 if settings.choices.isEmpty {
                     ContentUnavailableView(
                         "No Model Yet", systemImage: "text.bubble",
-                        description: Text("Add a provider in Settings to ask about this code.")
+                        description: Text("Add a provider in Settings to ask about this code. \(OnDeviceModel.name): \(OnDeviceModel.unavailability ?? "")")
                     )
                 } else if conversation.exchanges.isEmpty {
                     suggestions
@@ -229,7 +229,10 @@ private struct ExchangeView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(exchange.notes, id: \.self) { Text($0.text) }
+            // Without an answer there is nothing for the notes to explain, apart from why there is none.
+            ForEach(exchange.answer.isEmpty ? exchange.notes.filter(\.explainsMissingAnswer) : exchange.notes, id: \.self) {
+                Text($0.text)
+            }
             if !exchange.files.isEmpty { Text("Looked at \(exchange.files.formatted(.list(type: .and)))") }
             Text([exchange.model, exchange.usage.map { "\(($0.input + $0.output).formatted()) tokens" }].compactMap { $0 }.joined(separator: " · "))
         }
@@ -289,6 +292,8 @@ private struct ConversationList: View {
 }
 
 private extension Exchange.Note {
+    var explainsMissingAnswer: Bool { [.stopped, .declined, .cutOff, .lookupLimit].contains(self) }
+
     var text: String {
         switch self {
         case .partOfFile: "The file is long, so the model got the part around this code."
