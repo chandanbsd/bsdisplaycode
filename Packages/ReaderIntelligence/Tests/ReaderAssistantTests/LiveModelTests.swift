@@ -34,17 +34,19 @@ private let models = ProcessInfo.processInfo.environment["READER_LIVE_MODELS"]?.
         let subject = CodeSubject(path: "src/Lexer.cs", anchor: CodeAnchor(lines: 3...3, in: source))
         let question = "Which characters exactly does IsTrivia match? Look up its definition if you can."
         let provider = ModelProvider(name: "Ollama", format: .openAI, address: address)
-        let budget = ContextBudget(contextTokens: provider.contextTokens(of: model))
-        let prompt = QuestionPrompt.opening(question, about: subject, source: source, characterLimit: budget.excerpt).message
         var conversation = Conversation(subject: subject)
-        conversation.exchanges = [Exchange(question: question, prompt: prompt, model: model, wasSent: true)]
-
         let runner = QuestionRunner(model: provider.client(for: model, key: nil, transport: transport), lookups: Project())
-        var last = conversation.exchanges[0]
-        await runner.answer(conversation) { exchange, _ in last = exchange }
-        print("LIVE \(model): notes \(last.notes), files \(last.files), usage \(String(describing: last.usage)), failure \(last.failure ?? "none")\n\(last.answer)")
-        #expect(last.failure == nil)
-        #expect(!last.answer.isEmpty)
-        #expect(last.usage != nil)
+        // The follow-ups make sense only to a model that still has its own answer.
+        for (index, question) in [question, "Say that again in simpler words", "How many characters is that?"].enumerated() {
+            let places = index == 0 ? [CodePlace(subject, source: source)] : []
+            var last = Exchange(question, about: places, model: model, wasSent: true)
+            conversation.exchanges.append(last)
+            await runner.answer(conversation) { exchange, _ in last = exchange }
+            conversation.exchanges[index] = last
+            print("LIVE \(model): \(question)\nnotes \(last.notes), files \(last.files), usage \(String(describing: last.usage)), failure \(last.failure ?? "none")\n\(last.answer)\n")
+            #expect(last.failure == nil)
+            #expect(!last.answer.isEmpty)
+        }
+        #expect(conversation.exchanges.allSatisfy { $0.usage != nil })
     }
 }

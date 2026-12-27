@@ -19,10 +19,12 @@ public struct QuestionRunner: Sendable {
     public func answer(_ conversation: Conversation, update: (Exchange, _ isThinking: Bool) -> Void) async {
         guard var exchange = conversation.exchanges.last else { return }
         let budget = ContextBudget(contextTokens: model.contextTokens)
-        let earlier = conversation.exchanges.dropLast().flatMap { [$0.prompt] + $0.replies } + [exchange.prompt]
+        let earlier = conversation.exchanges.dropLast()
         var tools = lookups != nil && model.supportsLookups ? LookupKind.allCases.map(\.tool) : []
         if tools.isEmpty { exchange.add(.withoutLookups) }
         var lookupCount = 0
+        /// Whether the model has to answer now, from what it has.
+        var isLast = false
         /// The text of the current reply, which is not part of `replies` until the reply is whole.
         var partial = ""
 
@@ -30,14 +32,16 @@ public struct QuestionRunner: Sendable {
             while true {
                 // Stopped while it was looking something up: nothing more is sent.
                 try Task.checkCancellation()
-                let fitted = budget.fit(earlier + exchange.replies)
+                // Without room for a lookup or two, a model would look nothing up for a follow-up.
+                let reserve = tools.isEmpty || isLast ? 0 : max(0, 2 * budget.lookup - ContextBudget.size(of: exchange.replies))
+                let fitted = budget.messages(for: earlier + [exchange], leaving: reserve)
                 if !fitted.isWhole { exchange.add(.earlierMessagesLeftOut) }
+                let size = ContextBudget.size(of: fitted.messages)
                 // A local server would drop the start of it, which is the code, and answer all the same.
-                guard ContextBudget.size(of: fitted.messages) <= budget.characters else { throw ModelError.tooLong }
-                var request = ModelRequest(system: QuestionPrompt.system, messages: fitted.messages)
-                request.tools = tools
-                let hasRoom = ContextBudget.size(of: fitted.messages) + budget.lookup <= budget.request
-                request.allowsLookups = lookupCount < Self.maxLookups && hasRoom
+                guard size <= budget.characters else { throw ModelError.tooLong }
+                var request = ModelRequest(system: QuestionPrompt.system, messages: isLast ? fitted.messages.withoutTools : fitted.messages)
+                request.tools = isLast ? [] : tools
+                request.allowsLookups = lookupCount < Self.maxLookups && size + budget.lookup <= budget.request
 
                 let written = exchange.answer
                 partial = ""
@@ -64,21 +68,30 @@ public struct QuestionRunner: Sendable {
                 if let usage = reply.usage { exchange.usage = exchange.usage.map { $0 + usage } ?? usage }
                 partial = ""
                 let calls = reply.message.lookups
-                guard !calls.isEmpty, let lookups else {
-                    if !reply.message.parts.isEmpty { exchange.replies.append(reply.message) }
+                if !calls.isEmpty, reply.message.text.isEmpty, !isLast, !request.allowsLookups {
+                    // Told to answer and still asking, which some servers let a model do.
+                    exchange.add(.lookupLimit)
+                    isLast = true
+                    continue
+                }
+                guard !calls.isEmpty, !isLast, request.allowsLookups, let lookups else {
+                    let said = reply.message.parts.filter { if case .lookup = $0 { false } else { true } }
+                    if !said.isEmpty { exchange.replies.append(ModelMessage(role: .assistant, parts: said)) }
                     switch reply.ending {
-                    case .complete:
-                        if exchange.answer.isEmpty { exchange.failure = "The model sent an empty answer. Ask again, or try another model." }
+                    case .complete: break
                     case .cutOff: exchange.add(.cutOff)
                     case .declined: exchange.add(.declined)
+                    }
+                    // However it came about, the person gets a reason.
+                    if exchange.answer.isEmpty, reply.ending == .complete {
+                        exchange.failure = "The model sent an empty answer. Ask again, or try another model."
                     }
                     break
                 }
 
-                let isAllowed = request.allowsLookups
                 var results: [ModelMessage.Part] = []
                 for call in calls {
-                    guard isAllowed, lookupCount < Self.maxLookups else {
+                    guard lookupCount < Self.maxLookups else {
                         exchange.add(.lookupLimit)
                         results.append(.lookupResult(LookupResult(
                             callID: call.id, text: "No more lookups are possible. Answer from what you have seen.", isError: true
@@ -94,8 +107,6 @@ public struct QuestionRunner: Sendable {
                 // Both at once: a lookup without its result would make the conversation unusable.
                 exchange.replies += [reply.message, ModelMessage(role: .user, parts: results)]
                 update(exchange, true)
-                // Told to stop and still asking: it will not come to an answer.
-                if !isAllowed { break }
             }
         } catch {
             if !partial.isEmpty { exchange.replies.append(ModelMessage(role: .assistant, parts: [.text(partial)])) }

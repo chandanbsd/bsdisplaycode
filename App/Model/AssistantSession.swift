@@ -244,32 +244,24 @@ final class AssistantSession {
     /// Asks a model. `provider` is who gets the code, or `nil` when it stays on the iPad.
     private func run(_ question: String, isTyped: Bool, with client: any ChatModel, model: String, provider: ModelProvider?) {
         guard var conversation = current else { return }
-        let wasSent = provider != nil
-        var lookups: ProjectLookups?
-        if let file {
-            let source = opened.flatMap { $0.file == file ? $0.source : nil } ?? (try? workspace.text(of: file)) ?? ""
-            if conversation.exchanges.isEmpty {
-                let limit = ContextBudget(contextTokens: client.contextTokens).excerpt
-                let (prompt, excerpt) = QuestionPrompt.opening(
-                    question, about: conversation.subject, source: source, characterLimit: limit
-                )
-                var exchange = Exchange(question: question, prompt: prompt, model: model, wasSent: wasSent)
-                if !excerpt.isWhole { exchange.notes = [.partOfFile] }
-                conversation.exchanges = [exchange]
-            } else {
-                conversation.exchanges.append(Exchange(question: question, prompt: .user(question), model: model, wasSent: wasSent))
-            }
-            lookups = ProjectLookups(
-                workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: source
-            )
-        } else {
-            // The file is gone, and with it what lookups would start from. The conversation still has its code.
-            guard !conversation.exchanges.isEmpty else { return }
-            conversation.exchanges.append(Exchange(question: question, prompt: .user(question), model: model, wasSent: wasSent))
+        let source = file.flatMap { file in
+            opened.flatMap { $0.file == file ? $0.source : nil } ?? (try? workspace.text(of: file))
         }
+        // The first question brings the code along. Later ones have it from there, also when the file is gone.
+        guard source != nil || !conversation.exchanges.isEmpty else { return }
+        let places = conversation.exchanges.isEmpty ? [CodePlace(conversation.subject, source: source ?? "")] : []
+        var exchange = Exchange(question, about: places, model: model, wasSent: provider != nil)
+        let shown = ContextBudget(contextTokens: client.contextTokens).show(places)
+        if places.contains(where: { if case .code(let code)? = shown[$0.id] { !code.isWhole } else { false } }) {
+            exchange.notes = [.partOfFile]
+        }
+        conversation.exchanges.append(exchange)
         if isTyped {
             draft = ""
             sentCount += 1
+        }
+        let lookups = file.map { file in
+            ProjectLookups(workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: source ?? "")
         }
         start(conversation, with: client, lookups: lookups, provider: provider)
     }
