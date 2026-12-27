@@ -8,6 +8,7 @@ struct ChatPanel: View {
     @Environment(AssistantSettings.self) private var settings
     @State private var showsConversations = false
     @State private var link: URL?
+    @State private var followsAnswer = true
     @State private var keepsTyping = false
     /// The question field that has the keyboard, by its turn.
     @FocusState private var typing: Int?
@@ -90,14 +91,30 @@ struct ChatPanel: View {
     private func messages(_ conversation: Conversation) -> some View {
         ScrollViewReader { scroll in
             ScrollView { transcript(conversation).id(conversation.id) }
-                // Follows the answer while it is written, unless the person scrolls up to read.
-                .defaultScrollAnchor(.bottom)
-                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .scrollDismissesKeyboard(.interactively)
-                // A new question comes into view also from further up. Only from the very end is its answer followed.
-                .onChange(of: conversation.exchanges.last?.id) { scroll.scrollTo(conversation.id, anchor: .bottom) }
+                // Follows the answer while it is written, unless the person scrolls up to read. The default anchor alone
+                // loses the end when the text starts out shorter than the panel.
+                .onScrollPhaseChange { _, phase, context in
+                    switch phase {
+                    case .tracking, .interacting, .decelerating: followsAnswer = false
+                    case .idle where !followsAnswer: followsAnswer = context.geometry.isAtEnd
+                    default: break
+                    }
+                }
+                .onScrollGeometryChange(for: CGSize.self) {
+                    CGSize(width: $0.contentSize.height, height: $0.containerSize.height)
+                } action: { _, _ in
+                    if followsAnswer { scroll.scrollTo(conversation.id, anchor: .bottom) }
+                }
+                // A new question comes into view also from further up.
+                .onChange(of: conversation.exchanges.last?.id) {
+                    followsAnswer = true
+                    scroll.scrollTo(conversation.id, anchor: .bottom)
+                }
         }
         .id(conversation.id)
+        .onChange(of: conversation.id) { followsAnswer = true }
     }
 
     private func transcript(_ conversation: Conversation) -> some View {
@@ -185,6 +202,11 @@ struct ChatPanel: View {
         keepsTyping = typing != nil
         assistant.askDraft()
     }
+}
+
+private extension ScrollGeometry {
+    /// Within a line of it, since a finger rarely stops at the very end.
+    var isAtEnd: Bool { visibleRect.maxY >= contentSize.height - 24 }
 }
 
 /// The code a conversation is about, and whether it is still there.
