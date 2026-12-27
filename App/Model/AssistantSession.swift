@@ -195,8 +195,13 @@ final class AssistantSession {
     /// Asks the chosen model, after everything that needs an answer first has one.
     func ask(_ question: String, confirmed: Set<String> = []) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isAnswering, isAvailable, let current, let choice = settings.choice,
-              case .provider(let id, let model) = choice, let provider = settings.provider(id) else { return }
+        guard !question.isEmpty, !isAnswering, isAvailable, let current, let choice = settings.choice else { return }
+        guard case .provider(let id, let model) = choice else {
+            // Nothing leaves the iPad, so there is nothing to agree to.
+            if #available(iOS 26, *) { run(question, with: OnDeviceClient(), model: OnDeviceModel.name, wasSent: false) }
+            return
+        }
+        guard let provider = settings.provider(id) else { return }
         if current.exchanges.isEmpty, SecretFiles.contains(current.subject.path), !confirmed.contains("secrets") {
             confirmation = Confirmation(reason: .secrets(file: current.subject.fileName), question: question)
             return

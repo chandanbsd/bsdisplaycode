@@ -49,7 +49,11 @@ public struct OnDeviceClient: ChatModel {
                     written = text
                 }
             } catch {
-                guard let known = Self.reason(for: error) else { throw error }
+                if error is CancellationError { throw error }
+                guard let known = Self.reason(for: error) else {
+                    let error = error as NSError
+                    throw ModelError.onDevice("\(error.domain) \(error.code)")
+                }
                 guard known == .declined else { throw ModelError.tooLong }
                 let parts: [ModelMessage.Part] = written.isEmpty ? [] : [.text(written)]
                 return ModelReply(message: ModelMessage(role: .assistant, parts: parts), ending: .declined)

@@ -47,6 +47,12 @@ struct SettingsView: View {
 
     private var providers: some View {
         Section {
+            DetailRow(
+                title: OnDeviceModel.name,
+                detail: OnDeviceModel.unavailability ?? "Free and private. Best for short questions about a few lines."
+            )
+            .foregroundStyle(OnDeviceModel.isAvailable ? .primary : .secondary)
+            .accessibilityElement(children: .combine)
             ForEach(settings.providers) { provider in
                 NavigationLink(value: provider.id) {
                     DetailRow(title: provider.name, detail: summary(of: provider))
