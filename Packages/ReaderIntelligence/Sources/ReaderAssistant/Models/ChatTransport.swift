@@ -56,7 +56,7 @@ public final class NetworkTransport: NSObject, ChatTransport, URLSessionTaskDele
                     for try await line in bytes.lines { continuation.yield(line) }
                     continuation.finish()
                 } catch let error as URLError where error.code != .cancelled {
-                    continuation.finish(throwing: ModelError.unreachable(host: url.host() ?? "The server"))
+                    continuation.finish(throwing: ModelError.interrupted)
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -73,10 +73,12 @@ public final class NetworkTransport: NSObject, ChatTransport, URLSessionTaskDele
 }
 
 extension ChatTransport {
-    /// Sends a request and reads the JSON of each `data:` line. Both formats put one whole event on a line.
+    /// Sends a request and reads the JSON of each `data:` line. Both formats put one whole event on a line. Returns
+    /// whether the server said that the stream is over.
+    @discardableResult
     func events(
         for request: URLRequest, model: String, offeredLookups: Bool, _ handle: (JSONValue) throws -> Void
-    ) async throws {
+    ) async throws -> Bool {
         let response = try await send(request)
         guard (200..<300).contains(response.status) else {
             throw ModelError.from(
@@ -84,10 +86,12 @@ extension ChatTransport {
             )
         }
         var isStream = false
+        var isOver = false
         for try await line in response.lines where line.hasPrefix("data:") {
             isStream = true
             let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if data == "[DONE]" { break }
+            isOver = data == "[DONE]"
+            if isOver { break }
             guard let event = try? JSONValue(parsing: data) else { throw ModelError.unreadableReply }
             if let error = event["error"], error != .null {
                 let status = error["code"]?.integer ?? Self.status(ofErrorType: error["type"]?.string)
@@ -99,6 +103,7 @@ extension ChatTransport {
         }
         try Task.checkCancellation()
         guard isStream else { throw ModelError.unreadableReply }
+        return isOver
     }
 
     /// An error that comes after the answer has begun has a type and no status.

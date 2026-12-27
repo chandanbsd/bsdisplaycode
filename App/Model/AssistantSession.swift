@@ -18,6 +18,7 @@ final class AssistantSession {
         let id = UUID()
         let reason: Reason
         let question: String
+        let isTyped: Bool
     }
 
     /// Whether the code of a conversation is still in its file.
@@ -40,14 +41,19 @@ final class AssistantSession {
     /// Whether the conversation was started from the second pane, which then stays in view.
     var isFromSecondPane = false
     private(set) var codeState = CodeState.unknown
+    /// The answer that is being written. It is apart from its conversation, so that only the chat is drawn again for
+    /// each word, and not the code with its markers.
+    private(set) var live: Exchange?
     private(set) var isThinking = false
     var confirmation: Confirmation?
     /// What is being typed. It is here because the panel changes places with the size of the window.
     var draft = ""
+    /// How many typed questions were sent. Each one gets a new field, see `ChatPanel`.
+    private(set) var sentCount = 0
 
     /// The file as it was when the conversation was opened from it.
     @ObservationIgnored private var opened: (file: SourceFile, source: String)?
-    private var answering: Task<Void, Never>?
+    @ObservationIgnored private var answering: Task<Void, Never>?
 
     init(workspace: SourceWorkspace, intelligence: WorkspaceIntelligence, services: ReaderServices) {
         self.workspace = workspace
@@ -57,7 +63,7 @@ final class AssistantSession {
 
     var isAvailable: Bool { settings.isAvailable(in: workspace.identity) }
     var isVisible: Bool { isShown && isAvailable && current != nil }
-    var isAnswering: Bool { answering != nil }
+    var isAnswering: Bool { live != nil }
 
     var title: String {
         guard let subject = current?.subject else { return "" }
@@ -192,29 +198,33 @@ final class AssistantSession {
 
     // MARK: - Asking
 
+    /// Asks what was typed.
+    func askDraft() { ask(draft, isTyped: true) }
+
     /// Asks the chosen model, after everything that needs an answer first has one.
-    func ask(_ question: String, confirmed: Set<String> = []) {
+    func ask(_ question: String, isTyped: Bool = false, confirmed: Set<String> = []) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAnswering, isAvailable, let current, let choice = settings.choice else { return }
         guard case .provider(let id, let model) = choice else {
             // Nothing leaves the iPad, so there is nothing to agree to.
-            if #available(iOS 26, *) { run(question, with: OnDeviceClient(), model: OnDeviceModel.name, wasSent: false) }
+            if #available(iOS 26, *) {
+                run(question, isTyped: isTyped, with: OnDeviceClient(), model: OnDeviceModel.name, provider: nil)
+            }
             return
         }
         guard let provider = settings.provider(id) else { return }
+        func confirm(_ reason: Confirmation.Reason) {
+            confirmation = Confirmation(reason: reason, question: question, isTyped: isTyped)
+        }
         if current.exchanges.isEmpty, SecretFiles.contains(current.subject.path), !confirmed.contains("secrets") {
-            confirmation = Confirmation(reason: .secrets(file: current.subject.fileName), question: question)
-            return
+            return confirm(.secrets(file: current.subject.fileName))
         }
-        guard provider.isApproved else {
-            confirmation = Confirmation(reason: .recipient(provider), question: question)
-            return
-        }
+        guard provider.isApproved else { return confirm(.recipient(provider)) }
         if !current.exchanges.isEmpty, current.hasStayedOnDevice, !confirmed.contains("leaving") {
-            confirmation = Confirmation(reason: .leavingDevice(provider), question: question)
-            return
+            return confirm(.leavingDevice(provider))
         }
-        send(question, to: provider, model: model)
+        let client = provider.client(for: model, key: settings.key(for: provider.id), transport: services.chatTransport)
+        run(question, isTyped: isTyped, with: client, model: "\(model) · \(provider.name)", provider: provider)
     }
 
     /// Goes on with a question after the person agreed.
@@ -228,68 +238,92 @@ final class AssistantSession {
             confirmed.insert("leaving")
         case .leavingDevice: confirmed.insert("leaving")
         }
-        ask(confirmation.question, confirmed: confirmed)
+        ask(confirmation.question, isTyped: confirmation.isTyped, confirmed: confirmed)
     }
 
-    private func send(_ question: String, to provider: ModelProvider, model: String) {
-        let client = provider.client(for: model, key: settings.key(for: provider.id), transport: services.chatTransport)
-        run(question, with: client, model: "\(model) · \(provider.name)", wasSent: true)
-    }
-
-    private func run(_ question: String, with client: any ChatModel, model: String, wasSent: Bool) {
+    /// Asks a model. `provider` is who gets the code, or `nil` when it stays on the iPad.
+    private func run(_ question: String, isTyped: Bool, with client: any ChatModel, model: String, provider: ModelProvider?) {
         guard var conversation = current else { return }
-        guard let file else {
+        let wasSent = provider != nil
+        var lookups: ProjectLookups?
+        if let file {
+            let source = opened.flatMap { $0.file == file ? $0.source : nil } ?? (try? workspace.text(of: file)) ?? ""
+            if conversation.exchanges.isEmpty {
+                let limit = ContextBudget(contextTokens: client.contextTokens).excerpt
+                let (prompt, excerpt) = QuestionPrompt.opening(
+                    question, about: conversation.subject, source: source, characterLimit: limit
+                )
+                var exchange = Exchange(question: question, prompt: prompt, model: model, wasSent: wasSent)
+                if !excerpt.isWhole { exchange.notes = [.partOfFile] }
+                conversation.exchanges = [exchange]
+            } else {
+                conversation.exchanges.append(Exchange(question: question, prompt: .user(question), model: model, wasSent: wasSent))
+            }
+            lookups = ProjectLookups(
+                workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: source
+            )
+        } else {
             // The file is gone, and with it what lookups would start from. The conversation still has its code.
             guard !conversation.exchanges.isEmpty else { return }
             conversation.exchanges.append(Exchange(question: question, prompt: .user(question), model: model, wasSent: wasSent))
-            start(conversation, with: client, lookups: nil)
-            return
         }
-        let source = opened.flatMap { $0.file == file ? $0.source : nil } ?? (try? workspace.text(of: file)) ?? ""
-        if conversation.exchanges.isEmpty {
-            let limit = ContextBudget(contextTokens: client.contextTokens).excerpt
-            let (prompt, excerpt) = QuestionPrompt.opening(
-                question, about: conversation.subject, source: source, characterLimit: limit
-            )
-            var exchange = Exchange(question: question, prompt: prompt, model: model, wasSent: wasSent)
-            if !excerpt.isWhole { exchange.notes = [.partOfFile] }
-            conversation.exchanges = [exchange]
-        } else {
-            conversation.exchanges.append(Exchange(question: question, prompt: .user(question), model: model, wasSent: wasSent))
+        if isTyped {
+            draft = ""
+            sentCount += 1
         }
-        start(conversation, with: client, lookups: ProjectLookups(
-            workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: source
-        ))
+        start(conversation, with: client, lookups: lookups, provider: provider)
     }
 
-    private func start(_ conversation: Conversation, with client: any ChatModel, lookups: ProjectLookups?) {
-        draft = ""
-        update(conversation)
+    private func start(_ conversation: Conversation, with client: any ChatModel, lookups: ProjectLookups?, provider: ModelProvider?) {
+        guard var exchange = conversation.exchanges.last else { return }
+        current = conversation
+        conversations.removeAll { $0.id == conversation.id }
+        conversations.insert(conversation, at: 0)
+        live = exchange
         isThinking = true
         answering = Task {
-            await QuestionRunner(model: client, lookups: lookups).answer(conversation) { exchange, isThinking in
-                var conversation = conversation
-                conversation.exchanges[conversation.exchanges.count - 1] = exchange
-                update(conversation)
-                if current?.id == conversation.id { self.isThinking = isThinking }
+            await QuestionRunner(model: client, lookups: lookups).answer(conversation) { latest, isThinking in
+                exchange = latest
+                guard live?.id == latest.id else { return }
+                // An answer can take several requests, and each needs the permission that the first one had.
+                guard isAllowed(provider) else { return stop() }
+                live = latest
+                self.isThinking = isThinking
             }
-            isThinking = false
-            answering = nil
+            keep(exchange, in: conversation.id)
+            if live?.id == exchange.id { live = nil }
             await save(conversation.id)
         }
     }
 
-    private func update(_ conversation: Conversation) {
-        if current?.id == conversation.id { current = conversation }
-        if let index = conversations.firstIndex(where: { $0.id == conversation.id }) {
-            conversations[index] = conversation
-        } else if current?.id == conversation.id {
-            conversations.insert(conversation, at: 0)
-        }
+    /// Whether code may still go to a provider: AI is on here, and the provider is there as it was agreed to.
+    private func isAllowed(_ provider: ModelProvider?) -> Bool {
+        guard isAvailable, let provider else { return isAvailable }
+        guard let now = settings.provider(provider.id) else { return false }
+        return now.isApproved && now.address == provider.address
     }
 
-    /// Stops the answer. What was written so far stays.
-    func stop() { answering?.cancel() }
+    /// Puts an answer into its conversation, which can have gone on or been deleted in the meantime.
+    private func keep(_ exchange: Exchange, in id: Conversation.ID) {
+        func put(in conversation: inout Conversation) {
+            guard let index = conversation.exchanges.firstIndex(where: { $0.id == exchange.id }) else { return }
+            conversation.exchanges[index] = exchange
+        }
+        if var conversation = current, conversation.id == id {
+            put(in: &conversation)
+            current = conversation
+        }
+        if let index = conversations.firstIndex(where: { $0.id == id }) { put(in: &conversations[index]) }
+    }
+
+    /// Stops the answer. What was written so far stays, and the next question can be asked at once.
+    func stop() {
+        answering?.cancel()
+        guard var stopped = live, let id = conversations.first(where: { $0.exchanges.last?.id == stopped.id })?.id else { return }
+        if !stopped.notes.contains(.stopped) { stopped.notes.append(.stopped) }
+        keep(stopped, in: id)
+        live = nil
+    }
 
     private func save(_ id: Conversation.ID) async {
         guard settings.keepsHistory, let conversation = conversations.first(where: { $0.id == id }) else { return }

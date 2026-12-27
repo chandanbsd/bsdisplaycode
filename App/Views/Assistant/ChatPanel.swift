@@ -8,7 +8,10 @@ struct ChatPanel: View {
     @Environment(AssistantSettings.self) private var settings
     @State private var showsConversations = false
     @State private var link: URL?
-    @FocusState private var isTyping: Bool
+    @State private var followsAnswer = true
+    @State private var keepsTyping = false
+    /// The question field that has the keyboard, by its turn.
+    @FocusState private var typing: Int?
 
     var body: some View {
         @Bindable var assistant = assistant
@@ -86,31 +89,52 @@ struct ChatPanel: View {
     // MARK: - Messages
 
     private func messages(_ conversation: Conversation) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                SubjectView(assistant: assistant, subject: conversation.subject)
-                if settings.choices.isEmpty {
-                    ContentUnavailableView(
-                        "No Model Yet", systemImage: "text.bubble",
-                        description: Text("Add a provider in Settings to ask about this code. \(OnDeviceModel.name): \(OnDeviceModel.unavailability ?? "")")
-                    )
-                } else if conversation.exchanges.isEmpty {
-                    suggestions
+        ScrollViewReader { scroll in
+            ScrollView { transcript(conversation).id(conversation.id) }
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .scrollDismissesKeyboard(.interactively)
+                // Follows the answer while it is written, unless the person scrolls up to read. The default anchor alone
+                // loses the end when the text starts out shorter than the panel.
+                .onScrollPhaseChange { _, phase, context in
+                    switch phase {
+                    case .tracking, .interacting, .decelerating: followsAnswer = false
+                    case .idle where !followsAnswer: followsAnswer = context.geometry.isAtEnd
+                    default: break
+                    }
                 }
-                ForEach(conversation.exchanges) { exchange in
-                    let isLast = exchange.id == conversation.exchanges.last?.id
-                    ExchangeView(
-                        exchange: exchange, isAnswering: isLast && assistant.isAnswering, isThinking: isLast && assistant.isThinking
-                    )
+                .onScrollGeometryChange(for: CGSize.self) {
+                    CGSize(width: $0.contentSize.height, height: $0.containerSize.height)
+                } action: { _, _ in
+                    if followsAnswer { scroll.scrollTo(conversation.id, anchor: .bottom) }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+                // A new question comes into view also from further up.
+                .onChange(of: conversation.exchanges.last?.id) {
+                    followsAnswer = true
+                    scroll.scrollTo(conversation.id, anchor: .bottom)
+                }
         }
-        // Follows the answer while it is written, unless the person scrolls up to read.
-        .defaultScrollAnchor(.bottom)
-        .defaultScrollAnchor(.top, for: .alignment)
-        .scrollDismissesKeyboard(.interactively)
+        .id(conversation.id)
+        .onChange(of: conversation.id) { followsAnswer = true }
+    }
+
+    private func transcript(_ conversation: Conversation) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SubjectView(assistant: assistant, subject: conversation.subject)
+            if settings.choices.isEmpty {
+                ContentUnavailableView(
+                    "No Model Yet", systemImage: "text.bubble",
+                    description: Text("Add a provider in Settings to ask about this code. \(OnDeviceModel.name): \(OnDeviceModel.unavailability ?? "")")
+                )
+            } else if conversation.exchanges.isEmpty {
+                suggestions
+            }
+            ForEach(conversation.exchanges) { exchange in
+                let live = assistant.live.flatMap { $0.id == exchange.id ? $0 : nil }
+                ExchangeView(exchange: live ?? exchange, isAnswering: live != nil, isThinking: live != nil && assistant.isThinking)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
     }
 
     private var suggestions: some View {
@@ -127,23 +151,19 @@ struct ChatPanel: View {
     // MARK: - Entry
 
     private func entry(_ conversation: Conversation) -> some View {
-        @Bindable var assistant = assistant
+        let turn = assistant.sentCount
         return HStack(alignment: .bottom, spacing: 10) {
-            TextField(
-                conversation.exchanges.isEmpty ? "Ask about this code" : "Ask a follow-up", text: $assistant.draft, axis: .vertical
-            )
-            .lineLimit(1...5)
-            .accessibilityLabel("Question")
-            .focused($isTyping)
-            .submitLabel(.send)
-            .onSubmit(send)
-            // Return sends, and a vertical field would take it as a line break.
-            .onChange(of: assistant.draft) { old, new in
-                if new == old + "\n" {
-                    assistant.draft = old
-                    send()
+            // The keyboard can write once more into a field after its text was sent, as dictation does when it finishes.
+            // So each question gets a field of its own, and what the last one still says is ignored. That one stays
+            // until the new one has the focus, because the keyboard would close without either.
+            ZStack {
+                ForEach(typing == turn - 1 ? [turn - 1, turn] : [turn], id: \.self) { field in
+                    questionField(field, prompt: conversation.exchanges.isEmpty ? "Ask about this code" : "Ask a follow-up")
+                        .frame(height: field == turn ? nil : 0)
+                        .opacity(field == turn ? 1 : 0)
                 }
             }
+            .onChange(of: turn) { if keepsTyping { typing = turn } }
             if assistant.isAnswering {
                 Button("Stop", systemImage: "stop.circle.fill") { assistant.stop() }
             } else {
@@ -157,7 +177,36 @@ struct ChatPanel: View {
         .padding(.vertical, 12)
     }
 
-    private func send() { assistant.ask(assistant.draft) }
+    private func questionField(_ field: Int, prompt: String) -> some View {
+        let text = Binding {
+            assistant.sentCount == field ? assistant.draft : ""
+        } set: {
+            if assistant.sentCount == field { assistant.draft = $0 }
+        }
+        return TextField(prompt, text: text, axis: .vertical)
+            .lineLimit(1...5)
+            .accessibilityLabel("Question")
+            .focused($typing, equals: field)
+            .submitLabel(.send)
+            .onSubmit(send)
+            // Return sends, and a vertical field would take it as a line break.
+            .onChange(of: text.wrappedValue) { old, new in
+                if new == old + "\n" {
+                    assistant.draft = old
+                    send()
+                }
+            }
+    }
+
+    private func send() {
+        keepsTyping = typing != nil
+        assistant.askDraft()
+    }
+}
+
+private extension ScrollGeometry {
+    /// Within a line of it, since a finger rarely stops at the very end.
+    var isAtEnd: Bool { visibleRect.maxY >= contentSize.height - 24 }
 }
 
 /// The code a conversation is about, and whether it is still there.

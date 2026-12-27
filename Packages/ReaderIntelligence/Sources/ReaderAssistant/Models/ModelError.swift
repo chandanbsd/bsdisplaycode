@@ -11,6 +11,8 @@ public enum ModelError: LocalizedError, Hashable, Sendable {
     case lookupsUnsupported
     case redirected
     case unreadableReply
+    /// The answer had begun, and its end never came.
+    case interrupted
     case refused(status: Int, message: String?)
     /// Apple's model gave up, with what the system said about it.
     case onDevice(String)
@@ -26,6 +28,7 @@ public enum ModelError: LocalizedError, Hashable, Sendable {
         case .lookupsUnsupported: "This model cannot look up code."
         case .redirected: "The server sent the request on to another address, so nothing more was sent. Check the address in Settings."
         case .unreadableReply: "The server's answer could not be read. It may not support this API format."
+        case .interrupted: "The connection was lost before the answer was finished. Ask again."
         case .refused(let status, let message): message.map { "The provider reported: \($0)" } ?? "The provider reported error \(status)."
         case .onDevice(let detail): "Apple's model could not answer. It may be busy or still downloading, so try again later. (\(detail))"
         }

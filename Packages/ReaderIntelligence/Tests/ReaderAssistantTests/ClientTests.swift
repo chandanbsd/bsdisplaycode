@@ -45,6 +45,17 @@ private let tools = LookupKind.allCases.map(\.tool)
         #expect(transport.requests[0].value(forHTTPHeaderField: "Authorization") == nil)
     }
 
+    /// Some servers send no reason for the end, and some no `[DONE]`. Without both, half an answer must not pass for a
+    /// whole one.
+    @Test func tellsAnAnswerThatBrokeOffFromAWholeOne() async throws {
+        let half = #"data: {"choices":[{"delta":{"content":"It sk"}}]}"#
+        await #expect(throws: ModelError.interrupted) {
+            try await collect(client(FakeChatTransport((200, half))).reply(to: ModelRequest(system: "", messages: [])))
+        }
+        let ended = FakeChatTransport((200, half + "\ndata: [DONE]"))
+        #expect(try await collect(client(ended).reply(to: ModelRequest(system: "", messages: []))).reply.ending == .complete)
+    }
+
     @Test func doesNotRunALookupThatWasCutOff() async throws {
         let stream = lookupStream.replacingOccurrences(of: "\"finish_reason\":\"tool_calls\"", with: "\"finish_reason\":\"length\"")
         let (_, reply) = try await collect(client(FakeChatTransport((200, stream))).reply(to: ModelRequest(system: "", messages: [])))
@@ -174,7 +185,7 @@ private let tools = LookupKind.allCases.map(\.tool)
 
     @Test func aStreamThatBreaksOffIsAFailure() async {
         let stream = lookupStream.components(separatedBy: "\n").dropLast(2).joined(separator: "\n")
-        await #expect(throws: ModelError.unreadableReply) {
+        await #expect(throws: ModelError.interrupted) {
             try await collect(client(FakeChatTransport((200, stream))).reply(to: ModelRequest(system: "", messages: [])))
         }
     }

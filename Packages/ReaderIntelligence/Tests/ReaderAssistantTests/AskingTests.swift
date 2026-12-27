@@ -227,6 +227,24 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
         #expect(last?.replies.map(\.text) == ["It skips"])
     }
 
+    /// Such as when AI is turned off while the model looks something up.
+    @Test func sendsNothingMoreOnceStopped() async {
+        let model = FakeModel(FakeModel.lookup("read_file", #"{"path":"a.cs"}"#))
+        let conversation = conversation()
+        var last: Exchange?
+        let task = Task {
+            await QuestionRunner(model: model, lookups: FakeLookups()).answer(conversation) { exchange, _ in
+                last = exchange
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await task.value
+        #expect(model.requests.count == 1)
+        #expect(last?.notes == [.stopped])
+        // The lookup has its result, so the conversation can go on.
+        #expect(last?.replies.last?.isLookupResult == true)
+    }
+
     @Test func reportsAFailure() async {
         let exchange = await run(FakeModel(.failure(.keyRefused)))
         #expect(exchange.failure == ModelError.keyRefused.localizedDescription)

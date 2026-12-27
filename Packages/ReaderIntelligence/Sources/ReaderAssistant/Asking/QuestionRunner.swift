@@ -28,6 +28,8 @@ public struct QuestionRunner: Sendable {
 
         do {
             while true {
+                // Stopped while it was looking something up: nothing more is sent.
+                try Task.checkCancellation()
                 let fitted = budget.fit(earlier + exchange.replies)
                 if !fitted.isWhole { exchange.add(.earlierMessagesLeftOut) }
                 // A local server would drop the start of it, which is the code, and answer all the same.

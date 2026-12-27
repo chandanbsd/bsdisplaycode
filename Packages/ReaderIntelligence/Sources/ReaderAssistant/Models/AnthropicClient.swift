@@ -135,7 +135,7 @@ public struct AnthropicClient: ChatModel {
             }
         }
         // The stream broke off if the server never said why it stopped.
-        guard let ending else { throw ModelError.unreadableReply }
+        guard let ending else { throw blocks.isEmpty ? ModelError.unreadableReply : .interrupted }
         let parts = blocks.sorted { $0.key < $1.key }.compactMap { part(from: $0.value, runsLookups: ending == "tool_use") }
         let ended: ModelReply.Ending = switch ending {
         case "max_tokens", "model_context_window_exceeded": .cutOff
