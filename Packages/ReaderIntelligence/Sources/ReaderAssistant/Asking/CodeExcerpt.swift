@@ -1,7 +1,7 @@
 import Foundation
 
 /// The part of a file that goes to a model, with line numbers it can refer to.
-public struct CodeExcerpt: Hashable, Sendable {
+public struct CodeExcerpt: Codable, Hashable, Sendable {
     public let text: String
     /// Line numbers, counted from 1.
     public let lines: ClosedRange<Int>
@@ -61,6 +61,52 @@ public struct CodeExcerpt: Hashable, Sendable {
             // One endless line, as in minified code, would not fit however few lines are taken.
             "\(line)| \(all[line - 1].prefix(characterLimit))"
         }.joined(separator: "\n")
+    }
+
+    /// The same code with fewer lines, for a model with less room. The lines in `focus` stay the longest.
+    func cut(around focus: ClosedRange<Int>, characterLimit: Int) -> CodeExcerpt {
+        guard text.count > characterLimit else { return self }
+        let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let first = min(max(focus.lowerBound, lines.lowerBound), lines.upperBound) - lines.lowerBound
+        let last = min(max(focus.upperBound, lines.lowerBound), lines.upperBound) - lines.lowerBound
+        var kept = first...first
+        var used = rows[first].count + 1
+        func take(_ row: Int) -> Bool {
+            guard rows.indices.contains(row), used + rows[row].count + 1 <= characterLimit else { return false }
+            used += rows[row].count + 1
+            kept = min(kept.lowerBound, row)...max(kept.upperBound, row)
+            return true
+        }
+        while kept.upperBound < last, take(kept.upperBound + 1) {}
+        if kept.upperBound >= last {
+            var up = true
+            var down = true
+            while up || down {
+                up = up && take(kept.lowerBound - 1)
+                down = down && take(kept.upperBound + 1)
+            }
+        }
+        return CodeExcerpt(
+            text: rows[kept].map { $0.prefix(characterLimit) }.joined(separator: "\n"),
+            lines: (lines.lowerBound + kept.lowerBound)...(lines.lowerBound + kept.upperBound), lineCount: lineCount
+        )
+    }
+
+    private init(text: String, lines: ClosedRange<Int>, lineCount: Int) {
+        self.text = text
+        self.lines = lines
+        self.lineCount = lineCount
+    }
+
+    /// Whether these lines are here with the same text.
+    func contains(_ wanted: ClosedRange<Int>, of other: CodeExcerpt) -> Bool {
+        func rows(_ excerpt: CodeExcerpt) -> ArraySlice<Substring>? {
+            guard excerpt.lines.contains(wanted.lowerBound), excerpt.lines.contains(wanted.upperBound) else { return nil }
+            let rows = excerpt.text.split(separator: "\n", omittingEmptySubsequences: false)
+            return rows[(wanted.lowerBound - excerpt.lines.lowerBound)...(wanted.upperBound - excerpt.lines.lowerBound)]
+        }
+        guard let here = rows(self), let there = rows(other) else { return false }
+        return here == there
     }
 }
 

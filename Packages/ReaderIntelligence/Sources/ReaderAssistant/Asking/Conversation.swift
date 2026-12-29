@@ -31,13 +31,34 @@ public struct CodeSubject: Codable, Hashable, Sendable {
     }
 }
 
+/// Code that goes along with a question, as it was when the person chose it. It holds as much as the largest model gets,
+/// and each request takes what fits its own model.
+public struct CodePlace: Codable, Hashable, Identifiable, Sendable {
+    public let id: UUID
+    public let subject: CodeSubject
+    public let code: CodeExcerpt
+
+    public init(_ subject: CodeSubject, source: String) {
+        id = UUID()
+        self.subject = subject
+        code = CodeExcerpt(of: source, around: subject.focus, characterLimit: ContextBudget.mostCode)
+    }
+}
+
+extension CodeSubject {
+    /// The lines that matter most. A question about a file starts at its top.
+    var focus: ClosedRange<Int> { anchor?.lines ?? 1...Int.max }
+}
+
 /// A question and what came of it.
 public struct Exchange: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     public let date: Date
     public let question: String
-    /// The question as it was sent, with code around it when it opened the conversation.
+    /// The question for the model, without the code in `code`.
     public let prompt: ModelMessage
+    /// The code that joined the conversation with this question.
+    public let code: [CodePlace]?
     /// Everything that followed, lookups included.
     public var replies: [ModelMessage] = []
     public var answer = ""
@@ -64,14 +85,17 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
         case stopped
     }
 
-    public init(question: String, prompt: ModelMessage, model: String, wasSent: Bool, date: Date = .now) {
+    public init(_ question: String, about code: [CodePlace] = [], model: String, wasSent: Bool, date: Date = .now) {
         id = UUID()
         self.date = date
         self.question = question
-        self.prompt = prompt
+        prompt = .user(question)
+        self.code = code.isEmpty ? nil : code
         self.model = model
         self.wasSent = wasSent
     }
+
+    public var places: [CodePlace] { code ?? [] }
 
     mutating func add(_ note: Note) {
         if !notes.contains(note) { notes.append(note) }
@@ -89,7 +113,10 @@ public struct Conversation: Codable, Hashable, Identifiable, Sendable {
         self.subject = subject
     }
 
-    public var messages: [ModelMessage] { exchanges.flatMap { [$0.prompt] + $0.replies } }
+    /// Everything it is about, in the order it was added.
+    public var subjects: [CodeSubject] {
+        exchanges.flatMap(\.places).map(\.subject).reduce(into: [subject]) { if !$0.contains($1) { $0.append($1) } }
+    }
     public var lastDate: Date { exchanges.last?.date ?? .distantPast }
     /// Whether every answer so far came from the iPad itself.
     public var hasStayedOnDevice: Bool { !exchanges.contains(where: \.wasSent) }

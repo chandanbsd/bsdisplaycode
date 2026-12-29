@@ -111,37 +111,114 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
 }
 
 @Suite struct QuestionPromptTests {
+    private func text(_ exchange: Exchange, contextTokens: Int = 100_000) -> String {
+        QuestionPrompt.message(exchange, showing: ContextBudget(contextTokens: contextTokens).show(exchange.places)).text
+    }
+
     @Test func namesTheLinesAndTheSelection() {
         let subject = CodeSubject(path: "src/Lexer.cs", anchor: CodeAnchor(lines: 42...42, in: source), selection: "value42")
-        let (message, excerpt) = QuestionPrompt.opening("Why?", about: subject, source: source, characterLimit: 900)
-        #expect(message.text.contains("File: src/Lexer.cs\nLines \(excerpt.lines.lowerBound) to"))
-        #expect(message.text.contains("about line 42, and there about this part:\n```\nvalue42\n```"))
-        #expect(message.text.hasSuffix("Question: Why?"))
+        let text = text(Exchange("Why?", about: [CodePlace(subject, source: source)], model: "m", wasSent: true), contextTokens: 1024)
+        #expect(text.contains("File: src/Lexer.cs\nLines "))
+        #expect(text.contains("about line 42, and there about this part:\n```\nvalue42\n```"))
+        #expect(text.hasSuffix("Question: Why?"))
         #expect(subject.title == "Lexer.cs · line 42")
     }
 
     @Test func codeCannotEndItsFence() {
-        let (message, _) = QuestionPrompt.opening("?", about: CodeSubject(path: "a.md"), source: "```\n````\n", characterLimit: 900)
-        #expect(message.text.contains("`````\n1| ```"))
+        let place = CodePlace(CodeSubject(path: "a.md"), source: "```\n````\n")
+        #expect(text(Exchange("?", about: [place], model: "m", wasSent: true)).contains("`````\n1| ```"))
     }
 
-    @Test func leavesOutTheMiddleOfALongConversation() {
-        let budget = ContextBudget(contextTokens: 1024)
-        let long = String(repeating: "x", count: 900)
-        let messages = (1...4).flatMap { [ModelMessage.user("\($0)" + long), ModelMessage(role: .assistant, parts: [.text("a")])] }
-        let (kept, isWhole) = budget.fit(messages)
+    @Test func aQuestionAloneIsSentAsItIs() {
+        #expect(text(Exchange("And why?", model: "m", wasSent: true)) == "And why?")
+    }
+}
+
+@Suite struct ContextBudgetTests {
+    private let small = ContextBudget(contextTokens: 4096)
+    private let large = ContextBudget(contextTokens: 200_000)
+    private let long = (1...2000).map { "let value\($0) = \($0)" }.joined(separator: "\n")
+
+    private func place(_ line: Int?, in path: String = "a.swift", _ source: String) -> CodePlace {
+        CodePlace(CodeSubject(path: path, anchor: line.map { CodeAnchor(lines: $0...$0, in: source) }), source: source)
+    }
+
+    private func code(_ shown: ContextBudget.Shown?) -> CodeExcerpt? { if case .code(let code)? = shown { code } else { nil } }
+
+    private func exchange(_ question: String, about places: [CodePlace] = [], answer: String, lookup: Int = 0) -> Exchange {
+        var exchange = Exchange(question, about: places, model: "m", wasSent: true)
+        exchange.answer = answer
+        if lookup > 0 {
+            exchange.replies = [
+                ModelMessage(role: .assistant, parts: [.lookup(LookupCall(id: "1", name: "read_file", arguments: "{}"))]),
+                ModelMessage(role: .user, parts: [.lookupResult(LookupResult(callID: "1", text: String(repeating: "l", count: lookup)))]),
+            ]
+        }
+        exchange.replies.append(ModelMessage(role: .assistant, parts: [.text(answer)]))
+        return exchange
+    }
+
+    @Test func aSmallerModelGetsLessOfTheSameCode() throws {
+        let place = place(1000, long)
+        let (much, little) = (try #require(code(large.show([place])[place.id])), try #require(code(small.show([place])[place.id])))
+        #expect(much.isWhole && !little.isWhole)
+        #expect(little.lines.contains(1000) && little.text.count <= small.characters * 35 / 100)
+        #expect(little.text.hasPrefix("\(little.lines.lowerBound)| ") && little.text.contains("\n1000| let value1000"))
+    }
+
+    @Test func dividesTheRoomBetweenPlaces() throws {
+        let places = [place(1000, long), place(3, in: "b.swift", "one\ntwo\nthree"), place(500, in: "c.swift", long)]
+        let shown = small.show(places)
+        #expect(code(shown[places[1].id])?.isWhole == true)
+        let sizes = try places.map { try #require(code(shown[$0.id])).text.count }
+        #expect(sizes.reduce(0, +) <= small.characters * 45 / 100)
+        #expect(sizes[0] > 2000 && sizes[2] > 2000)
+    }
+
+    @Test func doesNotSendTheSameCodeTwice() {
+        let places = [place(10, long), place(20, long), place(1900, long)]
+        #expect(large.show(places)[places[1].id] == .above && large.show(places)[places[2].id] == .above)
+        // Cut down for a small model, the first place no longer has the last line.
+        #expect(small.show(places)[places[1].id] == .above)
+        #expect(code(small.show(places)[places[2].id])?.lines.contains(1900) == true)
+        // The file changed in between, so the same line numbers have other code.
+        let changed = place(20, long.replacingOccurrences(of: "value20 ", with: "other "))
+        #expect(code(large.show([places[0], changed])[changed.id]) != nil)
+    }
+
+    @Test func leavesOutOldLookupsBeforeAnswers() {
+        let history = [exchange("one", about: [place(1000, long)], answer: "First answer.", lookup: 4000)]
+        let (messages, isWhole) = small.messages(for: history + [Exchange("And?", model: "m", wasSent: true)], leaving: 2 * small.lookup)
+        #expect(isWhole)
+        #expect(messages.map(\.role) == [.user, .assistant, .user])
+        #expect(messages[1].text == "First answer.")
+        #expect(ContextBudget.size(of: messages) + 2 * small.lookup <= small.request)
+        // With room for it, everything stays.
+        #expect(large.messages(for: history + [Exchange("And?", model: "m", wasSent: true)]).messages.count == 5)
+    }
+
+    @Test func leavesOutTheOldestQuestionsAndKeepsTheCode() {
+        let history = (1...8).map { exchange("question \($0)", about: $0 == 1 ? [place(1000, long)] : [], answer: String(repeating: "\($0)", count: 1500)) }
+        let (messages, isWhole) = small.messages(for: history + [Exchange("And?", model: "m", wasSent: true)])
         #expect(!isWhole)
-        #expect(kept.first == messages.first)
-        #expect(kept.last == messages.last)
-        #expect(ContextBudget.size(of: kept) <= budget.request)
-        #expect(budget.fit(Array(messages.prefix(2))).isWhole)
+        #expect(messages.first?.text.contains("1000| let value1000") == true)
+        #expect(messages.dropLast().last?.text == String(repeating: "8", count: 1500))
+        #expect(ContextBudget.size(of: messages) <= small.request)
+    }
+
+    @Test func keepsTheBeginningOfALongLastAnswer() {
+        let history = [exchange("one", about: [place(1000, long)], answer: String(repeating: "a", count: 9000))]
+        let (messages, isWhole) = small.messages(for: history + [Exchange("And?", model: "m", wasSent: true)], leaving: 2 * small.lookup)
+        #expect(!isWhole)
+        #expect(messages[1].text.hasSuffix("a…") && messages[1].text.count > 3000)
+        #expect(ContextBudget.size(of: messages) <= small.request + 1)
     }
 }
 
 @Suite @MainActor struct QuestionRunnerTests {
     private func conversation(_ question: String = "What does IsTrivia check?") -> Conversation {
         var conversation = Conversation(subject: CodeSubject(path: "Lexer.cs"))
-        conversation.exchanges = [Exchange(question: question, prompt: .user(question), model: "m", wasSent: true)]
+        conversation.exchanges = [Exchange(question, model: "m", wasSent: true)]
         return conversation
     }
 
@@ -173,25 +250,48 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
     @Test func stopsAModelThatNeverStopsLooking() async {
         let model = FakeModel(FakeModel.lookup("read_file", #"{"path":"a.cs"}"#))
         let exchange = await run(model)
-        #expect(model.requests.count == QuestionRunner.maxLookups + 1)
-        #expect(model.requests.last?.allowsLookups == false)
+        // The lookups, one more that is refused, and a last request without tools.
+        #expect(model.requests.count == QuestionRunner.maxLookups + 2)
+        #expect(model.requests.last?.tools.isEmpty == true)
         #expect(exchange.notes == [.lookupLimit])
-        // Every lookup has its result, so the conversation can go on.
+        // Without an answer there is a reason, and every lookup has its result, so the conversation can go on.
+        #expect(exchange.failure != nil)
         #expect(exchange.replies.last?.isLookupResult == true)
+    }
+
+    /// Ollama lets a model ask for lookups although the request says not to. With little room that left a follow-up
+    /// without any answer.
+    @Test func getsAnAnswerFromAModelThatWantsToLookMore() async {
+        var conversation = conversation(String(repeating: "x", count: 7600))
+        conversation.exchanges[0].answer = ""
+        let model = FakeModel(contextTokens: 4096, FakeModel.lookup("read_file", #"{"path":"a.cs"}"#), FakeModel.text("In simpler words."))
+        let exchange = await run(model, on: conversation)
+        #expect(model.requests.map(\.tools.count) == [3, 0])
+        #expect(exchange.answer == "In simpler words." && exchange.failure == nil)
+        #expect(exchange.notes == [.lookupLimit])
+    }
+
+    @Test func theLastRequestHasLookupsAsText() {
+        let messages = [
+            ModelMessage.user("Why?"),
+            ModelMessage(role: .assistant, parts: [.opaque(["type": "thinking"], author: "x"), .lookup(LookupCall(id: "1", name: "read_file", arguments: "{}"))]),
+            ModelMessage(role: .user, parts: [.lookupResult(LookupResult(callID: "1", text: "let a = 1"))]),
+        ]
+        #expect(messages.withoutTools == [.user("Why?"), .user("Looked up:\nlet a = 1")])
     }
 
     @Test func givesLookupsNoMoreRoomThanTheModelHas() async {
         var conversation = conversation()
-        conversation.exchanges[0] = Exchange(question: "?", prompt: .user(String(repeating: "x", count: 2200)), model: "m", wasSent: true)
-        let model = FakeModel(contextTokens: 1024, FakeModel.text("Short."))
+        conversation.exchanges[0] = Exchange(String(repeating: "x", count: 7500), model: "m", wasSent: true)
+        let model = FakeModel(contextTokens: 4096, FakeModel.text("Short."))
         _ = await run(model, on: conversation)
         #expect(model.requests[0].allowsLookups == false)
     }
 
     @Test func refusesWhatCannotFit() async {
         var conversation = conversation()
-        conversation.exchanges[0] = Exchange(question: "?", prompt: .user(String(repeating: "x", count: 9000)), model: "m", wasSent: true)
-        let model = FakeModel(contextTokens: 1024, FakeModel.text("Short."))
+        conversation.exchanges[0] = Exchange(String(repeating: "x", count: 13_000), model: "m", wasSent: true)
+        let model = FakeModel(contextTokens: 4096, FakeModel.text("Short."))
         let exchange = await run(model, on: conversation)
         #expect(exchange.failure == ModelError.tooLong.localizedDescription)
         #expect(model.requests.isEmpty)
@@ -256,7 +356,7 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
 
     private func conversation(_ question: String) -> Conversation {
         var conversation = Conversation(subject: CodeSubject(path: "a.cs", anchor: CodeAnchor(lines: 2...3, in: source)))
-        var exchange = Exchange(question: question, prompt: .user(question), model: "m", wasSent: true)
+        var exchange = Exchange(question, model: "m", wasSent: true)
         exchange.replies = [ModelMessage(role: .assistant, parts: [
             .opaque(["type": "thinking", "n": 1], author: "x"), .lookup(LookupCall(id: "1", name: "read_file", arguments: "{}")),
         ])]
