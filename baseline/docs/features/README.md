@@ -18,3 +18,4 @@ covers: the features of Code Reader, one page each
 - [Read Markdown](markdown-reader.md) as a formatted page or as source.
 - [Choose a reader theme](reader-themes.md) for code and the app's appearance.
 - [Read two files in Split View](split-view.md).
+- [Ask a model about code](ask-a-model.md), on the iPad, at a provider or on a server of your own.
