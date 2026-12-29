@@ -164,8 +164,8 @@ struct ProviderEditor: View {
             }
         } footer: {
             Text("""
-                In tokens. Automatic uses what the provider reports, and otherwise 4096 for a local server or 32000. A server such \
-                as Ollama drops part of the code when this is larger than what it was started with.
+                In tokens. Automatic uses what the provider reports, and otherwise 4096 for a local server, 128000 for OpenAI \
+                or 32000. A server such as Ollama drops part of the code when this is larger than what it was started with.
                 """)
         }
     }
