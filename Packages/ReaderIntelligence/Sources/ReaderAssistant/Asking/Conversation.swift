@@ -66,6 +66,8 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
     public var model: String
     /// Whether code left the iPad for this answer.
     public var wasSent: Bool
+    /// The address of the provider it was sent to. Answers from before this was kept do not have it.
+    public let recipient: URL?
     /// The files the model looked up, in order.
     public var files: [String] = []
     public var notes: [Note] = []
@@ -85,7 +87,9 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
         case stopped
     }
 
-    public init(_ question: String, about code: [CodePlace] = [], model: String, wasSent: Bool, date: Date = .now) {
+    public init(
+        _ question: String, about code: [CodePlace] = [], model: String, wasSent: Bool, to recipient: URL? = nil, date: Date = .now
+    ) {
         id = UUID()
         self.date = date
         self.question = question
@@ -93,10 +97,11 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
         self.code = code.isEmpty ? nil : code
         self.model = model
         self.wasSent = wasSent
+        self.recipient = recipient
     }
 
     /// The same question once more, with the code it had.
-    public init(again exchange: Exchange, model: String, wasSent: Bool, date: Date = .now) {
+    public init(again exchange: Exchange, model: String, wasSent: Bool, to recipient: URL? = nil, date: Date = .now) {
         id = UUID()
         self.date = date
         question = exchange.question
@@ -104,6 +109,7 @@ public struct Exchange: Codable, Hashable, Identifiable, Sendable {
         code = exchange.code
         self.model = model
         self.wasSent = wasSent
+        self.recipient = recipient
     }
 
     public var places: [CodePlace] { code ?? [] }
@@ -129,9 +135,14 @@ public struct Conversation: Codable, Hashable, Identifiable, Sendable {
         exchanges.flatMap(\.places).map(\.subject).reduce(into: [subject]) { if !$0.contains($1) { $0.append($1) } }
     }
     public var lastDate: Date { exchanges.last?.date ?? .distantPast }
-    /// The latest questions, if they were answered on the iPad itself. Each request to a provider takes everything before
-    /// it along, so only what came after the last one has not left yet.
-    public var exchangesStillOnDevice: [Exchange] {
-        Array(exchanges.suffix(from: (exchanges.lastIndex(where: \.wasSent) ?? -1) + 1))
+    /// The latest questions, if they were answered on the iPad itself.
+    public var exchangesStillOnDevice: [Exchange] { exchanges(afterLast: \.wasSent) }
+
+    /// The questions that a provider has not received yet, with their code.
+    public func exchanges(notSentTo recipient: URL) -> [Exchange] { exchanges(afterLast: { $0.recipient == recipient }) }
+
+    /// Each request takes everything before it along, so only what came after the last one has not gone the same way.
+    private func exchanges(afterLast wasSent: (Exchange) -> Bool) -> [Exchange] {
+        Array(exchanges.suffix(from: (exchanges.lastIndex(where: wasSent) ?? -1) + 1))
     }
 }
