@@ -49,13 +49,16 @@ Notice the loop: a model that needs to see more code asks for it, and every roun
 
    Swift compares tuples from left to right, so distance decides only between places with as many matching neighbors. The dot beside a line number stands where `locate` finds the code of a conversation. [Anchor](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/CodeAnchor.swift)
 4. A second place in an open conversation can join it or start a new one, and the reader chooses. Each place that joins is a `CodePlace` with up to 84,000 characters of its file, as they are at that moment. [Conversation](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/Conversation.swift)
-5. Before a question goes to a provider, `AssistantSession.ask` collects everything the reader has to agree to and shows it in one alert. The request takes the whole conversation along, so what Apple's model was asked about counts too:
+5. Before a question goes to a provider, `AssistantSession.ask` collects everything the reader has to agree to and shows it in one alert. The request takes the whole conversation along, so code that only another model was asked about counts too. Each exchange keeps the address of its `recipient`, and `Conversation` finds what came after the last one that went the same way:
 
    ```swift
-   Array(exchanges.suffix(from: (exchanges.lastIndex(where: \.wasSent) ?? -1) + 1))
+   public var exchangesStillOnDevice: [Exchange] { exchanges(afterLast: \.wasSent) }
+
+   /// The questions that a provider has not received yet, with their code.
+   public func exchanges(notSentTo recipient: URL) -> [Exchange] { exchanges(afterLast: { $0.recipient == recipient }) }
    ```
 
-   These are the exchanges after the last one that went to a provider. The key path `\.wasSent` stands for a function that reads the property. **Send** calls `accept`, which records the agreement and asks again as confirmed. The provider remembers which address was agreed to, and a changed one is not approved:
+   Both pass a function to `exchanges(afterLast:)`. The key path `\.wasSent` stands for one that reads the property, and the closure in braces compares the address, with `$0` as its argument. The first list decides whether the alert says that the conversation leaves the iPad. The second, with the code added to the question, is searched for files that may hold secrets. The warning names all of them and the provider. **Send** calls `accept`, which records the agreement and asks again as confirmed. The provider remembers which address was agreed to, and a changed one is not approved:
 
    ```swift
    public var isApproved: Bool { approvedAddress == address }
@@ -111,8 +114,9 @@ Notice the loop: a model that needs to see more code asks for it, and every roun
 ## Pitfalls and failure modes
 
 - A server such as Ollama cuts off the start of a request that is longer than the size it was started with, without an error. The start is the code. **Context Size** in the provider's settings must not be larger than the server's.
-- With several files that may hold secrets, the warning names only the first.
-- An exchange counts as sent from the moment a provider is asked, also if the request fails. Another provider that was agreed to earlier then gets the conversation without a new question.
+- **Try Again** puts a new exchange in place of the last one, with a new `recipient`. After a retry with another provider or Apple's model, the first provider counts as not having received that question, and the reader can be warned about the same files again.
+- Conversations saved before `recipient` was kept do not say who got them, so their secret files are warned about once more.
+- An exchange counts as sent from the moment a provider is asked, also if the request fails. Another provider that was agreed to earlier then gets the conversation without a new question, unless it would receive a file that may hold secrets for the first time.
 - A model can ignore that no more lookups are allowed. After ten, or without room, it gets one last request without tools.
 - With **Conversation History** off, a conversation that was saved before stays saved, but its new answers are not written.
 - A lookup of a library name can download the library, as following the name would.
@@ -124,6 +128,7 @@ Notice the loop: a model that needs to see more code asks for it, and every roun
 
 - Trace a first question about `.env` to a provider that was never asked before. Expected answer: one alert with the warning about the file and with who gets the code, and a request only after **Send**.
 - Trace a conversation in which an agreed provider answered first, Apple's model was then asked about `.env`, and a follow-up goes to the provider. Expected answer: one alert that names `.env` and says that all of the conversation will be sent.
+- Go on from there with a question to a second provider that was also agreed to earlier. Expected answer: one alert that names `.env` and the second provider, and nothing about leaving the iPad, because the first provider already has the conversation. A further question to either of them brings no alert.
 - Trace a conversation about line 40 after three lines were added at the top of the file, when both are opened again. Expected answer: `locate` finds the text at line 43, and the dot and the title are there.
 - Trace two lookups in one reply when nine were already made. Expected answer: the first is run, the second gets **No more lookups are possible**, and both results go back in one message.
 - Turn AI off while an answer is being written. Expected answer: the next update finds that the provider is no longer allowed, `stop` cancels the task, and the text so far stays with the note **Stopped.**

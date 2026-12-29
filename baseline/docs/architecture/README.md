@@ -573,8 +573,8 @@ flowchart TD
     On -->|No| Nothing[Nothing is sent]
     On -->|Yes| Where{Apple's model on the iPad?}
     Where -->|Yes| Run[Ask the model]
-    Where -->|No| Secret{Code that would leave now is from a file that may hold secrets?}
-    Secret -->|Yes| Warn[Add a warning that names the file]
+    Where -->|No| Secret{Does this provider get code for the first time from files that may hold secrets?}
+    Secret -->|Yes| Warn[Add a warning that names these files and the provider]
     Secret -->|No| Known{Provider agreed to, at this address?}
     Warn --> Known
     Known -->|No| Name[Add who gets the code, with the host]
@@ -589,7 +589,7 @@ flowchart TD
     Alert -->|Cancel| Nothing
 ```
 
-The code that would leave now is that of the question and of every question since the last one to a provider. One alert says everything, because an alert cannot follow right after another. The provider keeps the address that was agreed to, so a changed address needs a new answer. [ADR 0002](../../adr/0002-source-leaves-only-when-asked.md), [provider](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ModelProvider.swift)
+Each exchange keeps the address it was sent to. A request takes everything before it along, so what a provider gets for the first time is the code of the question and of every exchange after the last one sent to its address. The warning about secrets goes by that, and so comes once in a conversation for each provider, except in the case under [Known limits](#known-limits). That the conversation leaves the iPad is said only while no provider has its latest exchanges. One alert says everything, because an alert cannot follow right after another. The provider keeps the address that was agreed to, so a changed address needs a new answer. [ADR 0002](../../adr/0002-source-leaves-only-when-asked.md), [conversation](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/Conversation.swift), [provider](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ModelProvider.swift)
 
 ## Data
 
@@ -632,6 +632,7 @@ erDiagram
         string answer
         string model
         bool wasSent
+        url recipient
         string failure
     }
     CODE_PLACE {
@@ -807,7 +808,7 @@ Everything the app opens is untrusted, and none of it runs.
 - **What leaves the iPad.** Downloading a library sends its name and version to the server it comes from. That includes the path of a private Go module, because settings such as `GOPRIVATE` are not read. crates.io is not asked for a dependency that the project's `Cargo.toml` or `Cargo.lock` takes from Git, another registry or a folder, apart from the cases under [Known limits](#known-limits).
 - **Code for a model.** AI features are off until they are turned on. A question to a provider sends the code it is about, usually with the rest of its file, the earlier messages of the conversation and what the model looked up. Nothing is sent before the reader agrees, as [above](#agree-to-who-gets-the-code). Apple's model runs on the iPad. **Check Connection** sends the key and no code.
 - **Model addresses.** HTTPS anywhere, and plain HTTP only to this device or its own network. Redirects are refused, because they would hand code and key to an address nobody agreed to. No cookies or cache are kept. A key goes only to the address it was saved for, and a changed address deletes it. [Address](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ProviderAddress.swift), [transport](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ChatTransport.swift)
-- **What a model can reach.** Three tools that only read: the open workspace, and library source as following a name would open it, which can download it. A lookup never decompiles without the reader's earlier permission. Files that usually hold secrets, such as `.env` or `*.pem`, are not read for it. Searches and lists of candidates leave them out too. The reader is warned before the code of one goes to a provider, also when only Apple's model was asked about it. [Secret files](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/SecretFiles.swift)
+- **What a model can reach.** Three tools that only read: the open workspace, and library source as following a name would open it, which can download it. A lookup never decompiles without the reader's earlier permission. Files that usually hold secrets, such as `.env` or `*.pem`, are not read for it. Searches and lists of candidates leave them out too. The reader is warned before the code of one goes to a provider that has not received it in this conversation, also when it was another model that was asked about it. [Secret files](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/SecretFiles.swift)
 - **What a model writes.** Code and lookup results are declared as material and not as instructions, which a model may still get wrong. Answers are drawn as text without loading anything, and a link shows its whole address before it opens. [Chat panel](../../../App/Views/Assistant/ChatPanel.swift)
 - **Decompiling.** It needs an open-source license expression in the package, no `SuppressIldasmAttribute`, the app-wide switch and the reader's agreement. [Licenses](../../../Native/Semantics/Licenses.cs), [external source](../../../Native/Semantics/ExternalSource.cs)
 - **Markdown.** The web view runs no page scripts, and a content security policy blocks every resource except inline styles. [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
@@ -815,21 +816,22 @@ Everything the app opens is untrusted, and none of it runs.
 
 ## Quality
 
-Run on an arm64 Mac on `ac23eb0`:
+Run on an arm64 Mac, the Swift tests on `c87ea03` and the others on `ac23eb0`:
 
 | Suite | Covers | Result |
 | --- | --- | --- |
-| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 351 tests in 47 suites passed in 13.986 s |
-| The same command, second target | Requests and answers of both formats with a fake transport, lookups, room, addresses, what has not left the iPad yet, saved conversations | 62 tests in 15 suites passed in 0.275 s |
+| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 351 tests in 47 suites passed |
+| The same command, second target | Requests and answers of both formats with a fake transport, lookups, room, addresses, assumed context sizes, what has not left the iPad or reached a provider yet, saved conversations | 64 tests in 15 suites passed |
 | `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 44 passed in 4 s |
 | `python3 -m unittest Scripts/test_check_licenses.py` | The license check | 13 passed |
 
-The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.109 s, 5,000 files indexed in 1.38 s with a 0.63 s save and load, and 2,000 Python files in 9.88 s. There is no such measurement for the other languages. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where names lead with a compiler's answers. `READER_LIVE_MODELS` names models of a local Ollama to ask. None of them were run. The app target has no tests of its own.
+The Swift tests print their own measurements, taken in a debug run on `ac23eb0`: 500 small Swift files indexed in 0.109 s, 5,000 files indexed in 1.38 s with a 0.63 s save and load, and 2,000 Python files in 9.88 s. There is no such measurement for the other languages. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where names lead with a compiler's answers. `READER_LIVE_MODELS` names models of a local Ollama to ask. None of them were run. The app target has no tests of its own.
 
 ## Known limits
 
 - A model is asked about text. It gets no images, and Apple's model cannot look anything up.
-- A model that states no context size is assumed to take 4,096 tokens on a local server and 32,000 elsewhere. No request holds more than 240,000 characters.
+- A model that states no context size is assumed to take 4,096 tokens on a local server, 128,000 at `api.openai.com` and 32,000 elsewhere. No request holds more than 240,000 characters.
+- **Try Again** replaces the last exchange, and with it the address that one was sent to. After a retry with another provider or Apple's model, the first provider counts as not having received that exchange or what went along only with it, so the warning about secrets can come again for it. [Assistant session](../../../App/Model/AssistantSession.swift)
 - Library source is known to a conversation by library, version and file name. Two files of one library with the same name count as one, and after a restart the conversation no longer leads to the file. [Project lookups](../../../App/Services/Assistant/ProjectLookups.swift)
 - Every language except C# is read from tokens, not by a compiler. Swift and C-family names are matched by spelling, qualifier and enclosing scope only. Java overloads are told apart by their number of parameters. Rust macros that take arguments are not expanded, and every branch of Rust's `#[cfg]` and Go's build constraints counts.
 - A workspace index holds 5,000 files. Symbol search says how many were left out.

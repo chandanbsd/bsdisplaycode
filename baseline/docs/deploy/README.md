@@ -117,7 +117,7 @@ The phase runs on every build, before compiling. The version is the one in `Buil
 
 ## Deploying and rolling back
 
-Commands were run on `ac23eb0`, with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
+Each step names the commit it ran on. The runs on `ac23eb0` used macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
 
 1. Check licenses and run both test suites.
 
@@ -128,7 +128,7 @@ Commands were run on `ac23eb0`, with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `ac23eb0`: `license check: 0 errors`; 13 tests OK; 351 tests in 47 suites and 62 tests in 15 suites passed; 44 tests passed. Suites that need real servers, checkouts or models were skipped.
+   The license check ran on `c87ea03`: 0 errors. So did the Swift tests: 351 tests in 47 suites and 64 tests in 15 suites passed. The other two ran on `ac23eb0`: 13 tests OK; 44 tests passed. Suites that need real servers, checkouts or models were skipped.
 2. Build for a simulator, as CI does.
 
    ```sh
