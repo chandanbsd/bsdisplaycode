@@ -38,9 +38,11 @@ struct WorkspaceSidebar: View {
         if let file = node.file {
             let isOpen = model.isOpen(file)
             Button { Task { await model.open(file) } } label: {
-                Label(file.name, systemImage: file.language?.symbolImageName ?? "doc.plaintext").lineLimit(1)
+                Label { Text(file.name).lineLimit(1) } icon: {
+                    Image(systemName: file.language?.symbolImageName ?? "doc.plaintext").foregroundStyle(.tint)
+                }
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
             .listRowBackground(isOpen ? Color.accentColor.opacity(0.14) : Color.clear)
             .accessibilityAddTraits(isOpen ? .isSelected : [])
             .disabled(!model.isIdle)
@@ -79,7 +81,7 @@ struct ManifestButton: View {
         Button { Task { await model.openFile(at: path) } } label: {
             SidebarLabel(title ?? (path as NSString).lastPathComponent, detail: detail, systemImage: systemImage)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
         .disabled(!model.isIdle)
     }
 }

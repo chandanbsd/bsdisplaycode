@@ -12,7 +12,7 @@ struct DependencyDownloadButton: View {
         Button { session.downloadDependencies(of: language) } label: {
             SidebarLabel("Download Dependency Sources", detail: status, systemImage: "arrow.down.circle")
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
         .disabled(download == .running)
     }
 
