@@ -1,16 +1,17 @@
 # Architecture
-covers: how Code Reader is built: sessions and shared services, the language package with its index and resolvers, the native C and C# libraries, storage, and the flows for opening workspaces, mirroring Git branches, following names in C#, Swift, C-family, Java, Python, Rust and Go, downloading library source, previewing resources, applying framework rules and reading in one or two panes
+covers: how Code Reader is built: sessions and shared services, the language package with its index and resolvers, the native C and C# libraries, storage, and the flows for opening workspaces, mirroring Git branches, following names in C#, Swift, C-family, Java, Python, Rust and Go, downloading library source, previewing resources, applying framework rules, reading in one or two panes and asking a language model about code
 
 ## What the system is
 
-Code Reader (installed as BS Display Code, Apache 2.0) is a native, read-only iPad app for browsing source from a Files folder or a public Git repository. It follows names in C#, Swift, Objective-C, C, C++, Metal, Java, Python, Rust and Go, renders Markdown, previews Apple resources and shows project files as text. There is no backend.
+Code Reader (installed as BS Display Code, Apache 2.0) is a native, read-only iPad app for browsing source from a Files folder or a public Git repository. It follows names in C#, Swift, Objective-C, C, C++, Metal, Java, Python, Rust, Go, Elixir and Lua, renders Markdown, previews Apple resources and shows project files as text. When the reader turns it on, a language model of their choice answers questions about the code. There is no backend.
 
 - **SwiftUI** draws the windows. **UIKit** draws code and Markdown source, and **WebKit** draws rendered Markdown.
 - **`ReaderIntelligence`**, a local Swift package, holds the language registry, lexers, indexers, resolvers, manifest parsers, framework rules and library downloads for everything except C#.
+- **`ReaderAssistant`**, a second library in the same package, puts questions about code to language models. It speaks two HTTP formats, OpenAI's chat completions and Anthropic's Messages, and uses Apple's `FoundationModels` for the model on the iPad.
 - **`ReaderSemantics`**, a C# library compiled ahead of time (Native AOT), uses Roslyn for C# colors and definitions, NuGet libraries to choose packages and `ICSharpCode.Decompiler` to rebuild code.
 - **libgit2** and **cmark-gfm**, behind a small C bridge, handle Git and Markdown.
 
-Framework rules are data that never runs, by [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md). The other choices have no ADR.
+Framework rules are data that never runs, by [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md). Source code leaves the iPad only when the reader asks, by [ADR 0002](../../adr/0002-source-leaves-only-when-asked.md). The other choices have no ADR.
 
 ## Big picture
 
@@ -25,7 +26,10 @@ flowchart LR
     PyPI[PyPI] -->|Pinned Python packages| App
     Crates[crates.io and static.rust-lang.org] -->|Locked Rust crates and the standard library| App
     GoServers[proxy.golang.org, sum.golang.org, dl.google.com] -->|Required Go modules, checksums and the standard library| App
+    Hex[repo.hex.pm, builds.hex.pm, hex.pm] -->|Locked Elixir packages and the standard library| App
     GitHub[raw.githubusercontent.com] -->|Pinned Swift, CPython and typeshed files| App
+    App <-->|Questions with code, answers and lookups| Models[Model provider or the reader's own server]
+    App <-->|Questions with code, answers| Apple[Apple's model on the iPad]
     App -->|Web, mail and documentation links| OS[System URL handler]
 ```
 
@@ -33,11 +37,14 @@ flowchart LR
 flowchart LR
     subgraph App["BSDisplayCode.app"]
         UI[Swift app: views, model, services]
-        RI[ReaderIntelligence Swift package]
+        RI[ReaderIntelligence Swift library]
+        RA[ReaderAssistant Swift library]
         CLib[C bridge with static libgit2 and cmark-gfm]
         Semantics[ReaderSemantics.framework]
         References[Bundled .NET 10 and ASP.NET Core 10 reference assemblies]
         UI -->|Swift API| RI
+        UI -->|Questions| RA
+        RA -->|Lookups in the project| UI
         UI -->|C calls| CLib
         CLib -->|Which files to export?| UI
         UI -->|C calls, JSON results| Semantics
@@ -46,11 +53,14 @@ flowchart LR
     end
     Git[Public Git remote] <-->|HTTPS| CLib
     Net1[nuget.org, symbol servers, source hosts] -->|HTTPS| Semantics
-    Net2[Maven Central, PyPI, raw.githubusercontent.com, Rust and Go servers] -->|HTTPS| RI
+    Net2[Maven Central, PyPI, raw.githubusercontent.com, Rust, Go and Hex servers] -->|HTTPS| RI
+    Net3[Model provider or own server] <-->|HTTPS, or HTTP on the local network| RA
     UI --> Defaults[(User defaults)]
+    UI --> Keychain[(Keychain: API keys)]
+    RA --> Chats[(Application Support / Conversations)]
     CLib --> Repositories[(Application Support / Repositories)]
     Semantics --> Packages[(Application Support / Packages)]
-    RI --> Sources[(Application Support / JavaSources, PythonSources, SwiftStdlib, RustSources, GoSources, FrameworkRules)]
+    RI --> Sources[(Application Support / JavaSources, PythonSources, SwiftStdlib, RustSources, GoSources, ElixirSources, FrameworkRules)]
     RI --> Indexes[(Caches / Indexes)]
 ```
 
@@ -66,15 +76,23 @@ flowchart TD
     Model --> Session[WorkspaceSession, one for each open workspace]
     Model --> Panes[Main and second PaneHistory]
     Session --> Intel[WorkspaceIntelligence]
+    Session --> Chat[AssistantSession]
     Intel --> Index[WorkspaceIndex]
     Services --> Library[RepositoryLibrary]
     Services --> CSharp[CSharpAnalyzer]
     Services --> Rules[FrameworkRuleStore]
-    Services --> Stores[Java, Python, Swift, Rust and Go source stores]
+    Services --> Stores[Java, Python, Swift, Rust, Go and Elixir source stores]
+    Services --> Settings[AssistantSettings with ProviderKeys]
+    Services --> Saved[ConversationStore]
+    Services --> Network[NetworkTransport]
     Model -.uses.-> Services
     Session -.uses.-> CSharp
     Intel -.uses.-> Rules
     Intel -.uses.-> Stores
+    Chat -.uses.-> Settings
+    Chat -.uses.-> Saved
+    Chat -.uses.-> Network
+    Chat -.uses.-> Intel
 ```
 
 Every window shares one `ReaderServices`, so two windows never write the same files at once. Everything known about one open workspace lives in its `WorkspaceSession`. Opening another workspace makes a new session, so a late result can only reach the one it was started for. Both reasons are in the comments of [ReaderServices](../../../App/Services/ReaderServices.swift) and [WorkspaceSession](../../../App/Model/WorkspaceSession.swift).
@@ -89,10 +107,15 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 | [C# analyzer](../../../App/Services/CSharpAnalyzer.swift) | Highlighting, definitions and package downloads through `ReaderSemantics`. |
 | [Source reader](../../../App/Services/SourceReader.swift) | Turns a location into a page: text, highlights and rendered Markdown. |
 | [Decompiling permission](../../../App/Services/DecompilingPermission.swift) | The app-wide switch and the answer for each workspace. |
+| [Assistant session](../../../App/Model/AssistantSession.swift) | The conversations about one workspace and the one in the chat panel: which code goes along, what has to be agreed to first, and the answer being written. |
+| [Assistant settings](../../../App/Services/Assistant/AssistantSettings.swift) | Whether models may be asked, in which workspaces, the providers and the chosen model. [`ProviderKeys`](../../../App/Services/Assistant/ProviderKeys.swift) keeps their API keys in the Keychain. |
+| [Project lookups](../../../App/Services/Assistant/ProjectLookups.swift) | Reads the open workspace and its library code for a model, through the C# analyzer and `WorkspaceIntelligence`. |
 | [Storage directories](../../../App/Services/StorageDirectory.swift) | Names every folder the app writes and keeps it out of backups. |
-| [Screen](../../../App/Views/ReaderScreen.swift), [toolbar](../../../App/Views/ReaderToolbar.swift), [dialogs](../../../App/Views/ReaderDialogs.swift), [status bar](../../../App/Views/StatusBar.swift) | One window: sidebar beside the reading area, its buttons, its alerts and what it is busy with. |
-| [Sidebar](../../../App/Views/Sidebar/WorkspaceSidebar.swift) | The library, or the open workspace's Java, Apple, Python, Rust and Go projects, frameworks and files. |
-| [Reading views](../../../App/Views/Reading/ReadingArea.swift) | One or two panes with [code](../../../App/Views/Reading/CodeTextView.swift), [Markdown](../../../App/Views/Reading/MarkdownView.swift) or a [resource preview](../../../App/Views/Reading/ResourcePreviewView.swift). |
+| [Screen](../../../App/Views/ReaderScreen.swift), [toolbar](../../../App/Views/ReaderToolbar.swift), [dialogs](../../../App/Views/ReaderDialogs.swift), [status bar](../../../App/Views/StatusBar.swift) | One window: sidebar beside the reading area, its buttons, its alerts and what it is busy with. The screen closes the sidebar when the chat needs its room. |
+| [Sidebar](../../../App/Views/Sidebar/WorkspaceSidebar.swift) | The library, or the open workspace's Java, Apple, Python, Rust, Go, Elixir and Lua projects, frameworks and files. |
+| [Reading views](../../../App/Views/Reading/ReadingArea.swift) | One or two panes with [code](../../../App/Views/Reading/CodeTextView.swift), [Markdown](../../../App/Views/Reading/MarkdownView.swift) or a [resource preview](../../../App/Views/Reading/ResourcePreviewView.swift), and the chat beside or over them. |
+| [Chat panel](../../../App/Views/Assistant/ChatPanel.swift) | The conversation, the question field and the list of saved conversations. [`AnswerText`](../../../App/Views/Assistant/AnswerText.swift) draws a model's Markdown without a web view. |
+| [Settings](../../../App/Views/Settings/SettingsView.swift) | The switch for AI features, providers with their [editor](../../../App/Views/Settings/ProviderEditor.swift), the open workspace and conversation history. |
 | [Sheets](../../../App/Views/Sheets/SymbolSearchSheet.swift) | Clone, branches, outline, symbol search and details, candidates, documentation and framework rules. |
 | [Themes](../../../App/Views/ReaderTheme.swift) | The four choices and the color of each syntax role. |
 
@@ -100,7 +123,7 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 
 | Module | Responsibility |
 | --- | --- |
-| [Languages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/BuiltInLanguages.swift) | The 46 formats the app shows, which files and folders of a project count, and a `LanguageProvider` for each language it analyzes. |
+| [Languages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/BuiltInLanguages.swift) | The 62 formats the app knows, which files and folders of a project count (any other text is listed too, without colors), and a `LanguageProvider` for each language it analyzes. |
 | [Workspace](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIntelligence.swift) | `WorkspaceIntelligence` answers questions about one workspace. [`WorkspaceIndexBuilder`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceIndexBuilder.swift) reads it once into an index and a [`ProjectOverview`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/ProjectOverview.swift). [`WorkspaceDirectory`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift) lists and decodes files. |
 | [Index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/WorkspaceIndex.swift) | `WorkspaceIndex` stores files and symbols in a [`SymbolTable`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/SymbolTable.swift) and passes each question to the [`SymbolResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/SymbolResolver.swift) of the language. |
 | Resolvers | [`JavaResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaResolver.swift), [`PythonResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonResolver.swift), [`RustResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustResolver.swift), [`GoResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoResolver.swift), and [`NameResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/NameResolver.swift) for Swift, C-family and Metal. Rust and Go names also depend on which module or package a file is in, which [`RustModuleGraph`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustModuleGraph.swift) and [`GoPackageGraph`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoPackageGraph.swift) work out. |
@@ -109,6 +132,20 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 | [Frameworks](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleEngine.swift) | Rule packs, their validation and storage. [`FrameworkRelationNavigator`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRelationNavigator.swift) follows relation rules in Python, Rust and Go through each language's [`FrameworkResolver`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkResolver.swift), and [`JavaRelationships`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaRelationships.swift) reads annotations. |
 | Library sources | [Java](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift), [Python](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift), [Swift](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftSourceStore.swift), [Rust](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift) and [Go](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift) stores over one [HTTPS transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift) and bounded [ZIP](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/ZipArchive.swift) and [tar.gz](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/TarGzArchive.swift) readers. Rust and Go keep their libraries in a shared [`SourceArchiveStore`](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift). |
 | [Highlighting](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift) | The `SyntaxRole` and `HighlightSpan` every highlighter produces, and highlighters for configuration formats. |
+
+### The assistant library
+
+`ReaderAssistant` knows nothing about languages or the app.
+
+| Module | Responsibility |
+| --- | --- |
+| [Question runner](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/QuestionRunner.swift) | Puts one question to a model and answers its lookups until there is an answer. |
+| [Conversation](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/Conversation.swift) | What a conversation is about, its exchanges and the code that went along. [`ConversationStore`](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/ConversationStore.swift) saves it. |
+| [Question prompt](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/QuestionPrompt.swift) | Words the request. `ContextBudget` divides the room a model has. |
+| [Code excerpt](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/CodeExcerpt.swift), [anchor](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/CodeAnchor.swift), [numbered source](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/NumberedSource.swift) | The lines that are sent, finding them again after an edit, and telling a line number from code in the view. |
+| [Code lookups](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/CodeLookups.swift), [secret files](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/SecretFiles.swift) | The three tools a model gets, and the file names it may not read. |
+| [OpenAI](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/OpenAIClient.swift), [Anthropic](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/AnthropicClient.swift) and [on-device](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/OnDeviceClient.swift) clients | One `ChatModel` for each way to reach a model. |
+| [Transport](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ChatTransport.swift), [address](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ProviderAddress.swift), [errors](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ModelError.swift) | Streams answers over HTTP, checks where a request may go, and puts failures into words. |
 
 ### The native libraries
 
@@ -123,13 +160,15 @@ Every window shares one `ReaderServices`, so two windows never write the same fi
 
 ### Direction of dependencies
 
-The app depends on `ReaderIntelligence` and on [ReaderBridge.h](../../../Native/ReaderBridge.h). Neither the package nor the native libraries know the app, and they do not call each other. Native code calls back only through function pointers that the app passes in. The package's [manifest](../../../Packages/ReaderIntelligence/Package.swift) has no dependencies, and its sources import only `Foundation`, `CryptoKit` and `Compression`, so an app type in it would not compile.
+The app depends on `ReaderIntelligence`, `ReaderAssistant` and [ReaderBridge.h](../../../Native/ReaderBridge.h). None of them knows the app, and they do not call each other. `ReaderAssistant` reads a project only through its `CodeLookups` protocol, which the app implements in `ProjectLookups`. Native code calls back only through function pointers that the app passes in. The package's [manifest](../../../Packages/ReaderIntelligence/Package.swift) has no dependencies, and its sources import only `Foundation`, `CryptoKit`, `Compression` and `FoundationModels`, so an app type in it would not compile.
 
 ### Where work runs
 
 | Work | Runs on |
 | --- | --- |
-| Views, `ReaderModel`, `WorkspaceSession` | The main actor |
+| Views, `ReaderModel`, `WorkspaceSession`, `AssistantSession` and the loop of `QuestionRunner` | The main actor |
+| A model's reply | A task for each request, which ends when nobody listens any more |
+| Saved conversations | The `ConversationStore` actor |
 | Reading and highlighting a page | The `SourceReader` actor |
 | Git and snapshots | `RepositoryLibrary`, an actor on its own serial queue, because Git blocks as long as the network does |
 | C# definitions and downloads | Global dispatch queues, because the native calls block |
@@ -295,10 +334,10 @@ sequenceDiagram
     alt C#
         Source->>Roslyn: Source text
         Roslyn-->>Source: Spans as JSON
-    else Swift, C-family, Metal, Java, Python, Rust, Go
+    else Swift, C-family, Metal, Java, Python, Rust, Go, Elixir, Lua, YAML, TOML, Dockerfiles, unit files
         Source->>Registry: The language's provider
         Registry-->>Source: Spans
-    else Configuration formats
+    else Other configuration formats
         Source->>Registry: ConfigHighlighter
         Registry-->>Source: Spans, or none
     end
@@ -308,7 +347,7 @@ sequenceDiagram
     Pane->>View: Same page, new colors
 ```
 
-A span is an offset, a length, a `SyntaxRole` and whether it can be tapped. It has no color, so a theme change needs no new highlighting. Formats without a highlighter, such as `.csproj`, Gradle, Podfile, YAML, HTML, `go.sum` and page template files, show in the theme's text color. [Highlight span](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
+A span is an offset, a length, a `SyntaxRole` and whether it can be tapped. It has no color, so a theme change needs no new highlighting. Formats without a highlighter, such as `.csproj`, Gradle, Podfile, HTML, `go.sum` and page template files, show in the theme's text color. [Highlight span](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/HighlightSpan.swift), [config highlighter](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Highlighting/ConfigHighlighter.swift)
 
 ### Follow a name
 
@@ -491,7 +530,66 @@ sequenceDiagram
     end
 ```
 
-The panes sit side by side in landscape and stack in portrait, each with half the area. [Reading area](../../../App/Views/Reading/ReadingArea.swift)
+The panes sit side by side in landscape and stack in portrait, each with half of what the chat leaves. [Reading area](../../../App/Views/Reading/ReadingArea.swift)
+
+### Ask a model about code
+
+```mermaid
+sequenceDiagram
+    actor Reader
+    participant Session as AssistantSession
+    participant Runner as QuestionRunner
+    participant Model as ChatModel
+    participant Lookups as ProjectLookups
+    participant Store as ConversationStore
+    Reader->>Session: Line number, selection, or Ask in a pane's header
+    Session-->>Reader: Chat panel with the code in question
+    Reader->>Session: Question
+    opt Something to agree to first
+        Session-->>Reader: Send Code?
+        Reader->>Session: Send
+    end
+    Session->>Runner: answer(conversation)
+    loop Until the model answers, with at most ten lookups
+        Runner->>Runner: Fit code and earlier messages into the model's room
+        Runner->>Model: System text, messages and tools
+        Model-->>Runner: Text as it is written, or lookups
+        Runner-->>Session: The exchange so far
+        opt Lookups
+            Runner->>Lookups: Definition, names or a file
+            Lookups-->>Runner: Numbered code, or a reason
+        end
+    end
+    Session->>Store: Save, when history is on
+```
+
+Apple's model gets no lookups. The app checks the reader's permission again each time there is more of an answer, so turning AI off, removing the provider or changing its address stops it. [Assistant session](../../../App/Model/AssistantSession.swift), [question runner](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/QuestionRunner.swift)
+
+### Agree to who gets the code
+
+```mermaid
+flowchart TD
+    Ask[Question] --> On{AI on, for this workspace too?}
+    On -->|No| Nothing[Nothing is sent]
+    On -->|Yes| Where{Apple's model on the iPad?}
+    Where -->|Yes| Run[Ask the model]
+    Where -->|No| Secret{Code that would leave now is from a file that may hold secrets?}
+    Secret -->|Yes| Warn[Add a warning that names the file]
+    Secret -->|No| Known{Provider agreed to, at this address?}
+    Warn --> Known
+    Known -->|No| Name[Add who gets the code, with the host]
+    Known -->|Yes| Local{Were the latest questions answered on the iPad?}
+    Local -->|Yes| Leave[Add that all of the conversation leaves the iPad]
+    Local -->|No| Any{Anything to agree to?}
+    Name --> Any
+    Leave --> Any
+    Any -->|No| Run
+    Any -->|Yes| Alert[One alert: Send Code?]
+    Alert -->|Send| Run
+    Alert -->|Cancel| Nothing
+```
+
+The code that would leave now is that of the question and of every question since the last one to a provider. One alert says everything, because an alert cannot follow right after another. The provider keeps the address that was agreed to, so a changed address needs a new answer. [ADR 0002](../../adr/0002-source-leaves-only-when-asked.md), [provider](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ModelProvider.swift)
 
 ## Data
 
@@ -515,18 +613,46 @@ erDiagram
     }
 ```
 
+```mermaid
+erDiagram
+    CONVERSATION ||--|| CODE_SUBJECT : "started about"
+    CONVERSATION ||--|{ EXCHANGE : holds
+    EXCHANGE ||--o{ CODE_PLACE : "brought along"
+    CODE_PLACE ||--|| CODE_SUBJECT : "is about"
+    EXCHANGE ||--o{ MODEL_MESSAGE : "got as replies"
+    CODE_SUBJECT {
+        string path
+        string origin
+        CodeAnchor anchor
+        string selection
+    }
+    EXCHANGE {
+        date date
+        string question
+        string answer
+        string model
+        bool wasSent
+        string failure
+    }
+    CODE_PLACE {
+        CodeExcerpt code
+    }
+```
+
 The app writes these folders and keeps each out of device backups. Repositories, packages and library sources are shared by all windows.
 
 | Folder | Holds | Written by |
 | --- | --- | --- |
-| `Application Support/Repositories/<uuid>/` | Bare clone in `Git/`, `Snapshots/<commit>/`, an `export-v5-<commit>` marker for each finished snapshot, and `Repository.json`, which is written last and makes the clone part of the library | [Repository library](../../../App/Services/RepositoryLibrary.swift) |
+| `Application Support/Repositories/<uuid>/` | Bare clone in `Git/`, `Snapshots/<commit>/`, an `export-v6-<commit>` marker for each finished snapshot, and `Repository.json`, which is written last and makes the clone part of the library | [Repository library](../../../App/Services/RepositoryLibrary.swift) |
 | `Application Support/Packages/` | C# cache: `packages/<id>/<version>/`, `partial/`, `symbols/`, `fetched/`, and `sources/`, the shown library files with JSON notes | [Package store](../../../Native/Semantics/PackageStore.cs), [Source Link](../../../Native/Semantics/SourceLink.cs), [external source](../../../Native/Semantics/ExternalSource.cs) |
 | `Application Support/JavaSources/<sha256>/` | `.java` files of one release | [Java store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Java/JavaSourceStore.swift) |
 | `Application Support/PythonSources/` | `cpython/<ref>/`, `typeshed/<commit>/` and `deps/<name>/<version>/` | [Python stores](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonSourceStore.swift) |
 | `Application Support/RustSources/` | `crates/<name>/<version>/` and `toolchains/<release>/`, each with a `.library.json` written last | [Rust store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift) |
 | `Application Support/GoSources/` | `modules/<path>/<version>/` and `std/go<version>/`, each with a `.library.json` written last | [Go store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Go/GoSourceStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift) |
+| `Application Support/ElixirSources/` | `packages/<name>/<version>/` and `elixir/<version>/`, each with a `.library.json` written last | [Elixir store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Elixir/ElixirSourceStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift) |
 | `Application Support/SwiftStdlib/` | Swift and swift-foundation files at one release tag | [Swift store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Swift/SwiftSourceStore.swift) |
 | `Application Support/FrameworkRules/` | Imported rule packs, one JSON file each | [Rule store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleStore.swift) |
+| `Application Support/Conversations/<hash>/` | One JSON file for each conversation of a workspace, with its code. The hash is of the workspace's key, which can hold a path. | [Conversation store](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/ConversationStore.swift) |
 | `Caches/Indexes/<hash>.index` | Compressed index of one workspace, with its schema version, key and revision | [Persisted index](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Index/PersistedWorkspaceIndex.swift) |
 
 iPadOS may delete an index to free space, and it is rebuilt without a network. At launch the app deletes the `Application Support/Indexes` folder that builds up to 10 used. [Storage directories](../../../App/Services/StorageDirectory.swift), [reader services](../../../App/Services/ReaderServices.swift)
@@ -536,6 +662,15 @@ iPadOS may delete an index to free space, and it is rebuilt without a network. A
 | `readerTheme` | `system`, `light`, `darkPlus` or `monokai` | `system` |
 | `decompileExternalCode` | App-wide decompiling switch | On |
 | `decompilingAnswers` | Waiver answer for each repository or folder | None |
+| `assistantEnabled` | Whether models may be asked at all | Off |
+| `assistantKeepsHistory` | Whether conversations are saved | On |
+| `assistantProviders` | Providers with address, models, context size and the address agreed to. No keys. | None |
+| `assistantModel` | The chosen model | The first available one |
+| `assistantExcludedWorkspaces` | Repositories and folders with AI turned off | None |
+| `assistantModelsWithoutLookups` | Models that turned out not to support lookups | None |
+| `assistantKnowsLineNumbers` | Whether the hint about tapping a line number was used or dismissed | Off |
+
+API keys are in the Keychain, readable only while the iPad is unlocked and never synced. The Keychain outlives the app, so keys are deleted at launch when no provider is saved. Removing a saved repository deletes its conversations. [Provider keys](../../../App/Services/Assistant/ProviderKeys.swift), [reader model](../../../App/Model/ReaderModel.swift)
 
 ## Interfaces and contracts
 
@@ -546,7 +681,7 @@ iPadOS may delete an index to free space, and it is rebuilt without a network. A
 | Call | Input | Result |
 | --- | --- | --- |
 | `reader_clone`, `reader_fetch`, `reader_branches`, `reader_revision`, `reader_default_branch` | Repository path, with a remote or branch | Error, and a value through a pointer |
-| `reader_export` | Repository, commit, destination and a callback that accepts or refuses each file | Error |
+| `reader_export` | Repository, commit, destination, a callback that keeps, skips or keeps each file only if it is text, and one that tells text by its contents | Error |
 | `reader_markdown` | Markdown | HTML |
 | `reader_highlight` | C# source | `[{offset, length, role, isLink?}]` |
 | `reader_resolve` | Root, file, reference assemblies, cache, offset, decompiling mode (`0` never, `1` allowed, `2` ask) | `{path, offset, external?}`, `{waiver}`, `{message}` or `{}` |
@@ -566,9 +701,34 @@ public protocol LanguageProvider: Sendable {
 
 Every offset is in UTF-16 code units, which is what Roslyn, Foundation and UIKit use. All highlighters share the ten roles of `SyntaxRole`: `keyword`, `controlKeyword`, `directive`, `string`, `number`, `comment`, `type`, `method`, `identifier` and `text`. [Language provider](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageProvider.swift), [navigation types](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Symbols/Navigation.swift)
 
+### Asking a model
+
+A kind of model is added by a `ChatModel`, and the app's side of a lookup is `CodeLookups`:
+
+```swift
+public protocol ChatModel: Sendable {
+    var contextTokens: Int? { get }
+    var supportsLookups: Bool { get }
+    func reply(to request: ModelRequest) -> AsyncThrowingStream<ModelEvent, any Error>
+}
+```
+
+| Format | Requests to the provider's address | Key |
+| --- | --- | --- |
+| OpenAI-compatible | `POST chat/completions` as a stream, `GET models` | `Authorization: Bearer` |
+| Anthropic | `POST messages` as a stream, `GET models`, with `anthropic-version: 2026-10-21` | `x-api-key` |
+
+| Tool | Arguments | Gives |
+| --- | --- | --- |
+| `find_definition` | `name`, optional `file` | The declaration's code, as **Go to Definition** would find it, or else one with that name in the project, or where the name appears |
+| `search_names` | `name` | Up to 40 places where the name is declared or stands in files of the same type |
+| `read_file` | `path`, optional `line` | A file of the project with line numbers |
+
+[Messages](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ModelMessage.swift), [lookups](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/CodeLookups.swift), [project lookups](../../../App/Services/Assistant/ProjectLookups.swift)
+
 ### Framework rule packs
 
-A pack is a JSON file with a `schemaVersion` of `1`, `2` or `3`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal in Python to a declaration, module, table, route or file. Version 3 lets relations read Rust and Go, adds the relation to a field and the transforms `snakeCase` and `plural`, and adds `results`, which say what type a framework's function returns. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
+A pack is a JSON file with a `schemaVersion` from `1` to `4`. Version 1 has `rules`, which lead from a literal in a call to files. Version 2 adds `relations`, which lead from a literal in Python to a declaration, module, table, route or file. Version 3 lets relations read Rust and Go, adds the relation to a field and the transforms `snakeCase` and `plural`, and adds `results`, which say what type a framework's function returns. Version 4 adds Elixir and Lua, with `imports` and `scopes`. [Schema](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRules.swift), [ADR 0001](../../adr/0001-framework-rules-are-versioned-data.md)
 
 ## State machines
 
@@ -583,7 +743,7 @@ stateDiagram-v2
     incomplete --> downloading: Try Again, or Pull is up to date
 ```
 
-A request while a download runs is ignored. Python, Rust and Go dependencies each have a download that goes from `idle` to `running` to `finished`, and can run again.
+A request while a download runs is ignored. Python, Rust, Go and Elixir dependencies each have a download that goes from `idle` to `running` to `finished`, and can run again.
 
 Decompiling answer of one repository or folder. The app-wide switch overrides it with never, and removing a repository forgets it. [Decompiling permission](../../../App/Services/DecompilingPermission.swift)
 
@@ -607,6 +767,10 @@ stateDiagram-v2
 - **Damaged indexes and rules.** An index that is damaged, or from another schema, workspace or revision, is ignored and rebuilt. A saved rule pack that this version refuses stays on disk and is not used.
 - **Partial downloads.** Snapshots, packages and library sources are written beside their destination and moved when complete.
 - **Highlighting.** A failure gives no spans, and the page shows as plain text.
+- **Answers that fail.** The reason stands under the question, with **Try Again**. What was written before a failure or **Stop** stays, and a lookup is kept only with its result, so the conversation can go on. An answer whose end never came counts as failed. [Question runner](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/QuestionRunner.swift)
+- **Models without lookups.** When a provider refuses the tools, the question is asked again without them, and the app remembers the model, to leave out the suggestion **Where is this used?**. A model that goes on asking after ten lookups, or without room for more, gets one last request without tools.
+- **Conversations too long for a model.** Earlier lookups are left out first, then the oldest questions and answers. The code and the last answer stay. If it still does not fit, nothing is sent. [Context budget](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/QuestionPrompt.swift)
+- **Conversations that cannot be saved** stay until the app closes, and the next answer tries again. A saved file that cannot be read is not listed and stays on disk.
 - **Deep nesting.** Source or TOML nested without end would use up the stack of a reader that calls itself. The Rust, Go and TOML readers stop when [little stack is left](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Support/StackSpace.swift), and what is nested deeper is left out.
 
 | Request | Time limit | Size limit |
@@ -625,42 +789,53 @@ stateDiagram-v2
 | Go module | 30 s without data | 128 MB, 512 MB unpacked |
 | Go standard library | 30 s without data | 96 MB, 256 MB unpacked |
 | Go checksums | 30 s without data | 1 MB |
+| Elixir package, Elixir standard library | 30 s without data | 64 MB, 256 MB unpacked |
+| Elixir build list, Hex checksum | 30 s without data | 4 MB |
+| Model answers | 300 s without data, because a local server may load its model first | None for a stream, 4 MB for a list of models or an error |
 
-[Downloads](../../../Native/Semantics/Downloads.cs), [C bridge](../../../Native/Git/ReaderGit.c), [source transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift)
+[Downloads](../../../Native/Semantics/Downloads.cs), [C bridge](../../../Native/Git/ReaderGit.c), [source transport](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceTransport.swift), [chat transport](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ChatTransport.swift)
 
 ## Security
 
 Everything the app opens is untrusted, and none of it runs.
 
-- **Files.** A folder is read through a security-scoped URL. Symbolic links are not followed, because they can lead outside it. Hidden folders, `bin`, `obj`, `node_modules`, `__pycache__` and folders marked with a `CACHEDIR.TAG`, such as Cargo's `target`, are skipped. `src/bin` is read, because Cargo keeps programs there. [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
+- **Files.** A folder is read through a security-scoped URL. Symbolic links are not followed, because they can lead outside it. Hidden folders other than known ones for configuration, such as `.github`, are skipped, and so are `bin`, `obj`, `node_modules`, `__pycache__` and folders marked with a `CACHEDIR.TAG`, such as Cargo's `target`. `src/bin` is read, because Cargo keeps programs there. [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
 - **Git.** Only anonymous HTTPS URLs without credentials, query or fragment are accepted, and redirects are refused. Export leaves out links and submodules, and a commit identifier must be hexadecimal, because it becomes a folder name. [Git repository](../../../App/Services/GitRepository.swift), [C bridge](../../../Native/Git/ReaderGit.c)
 - **Manifests.** Project files are parsed as text or data. MSBuild and Maven XML never load external entities, and Gradle scripts, `Package.swift`, Podfiles and Cargo's `build.rs` are never evaluated.
 - **Rule packs.** Validation limits a pack to 1 MB, bounded patterns and relative paths. A literal with `..`, `*`, a backslash or a leading `/` is refused when it is followed, and patterns match only the workspace's own file list. [Validator](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/FrameworkRuleValidator.swift), [path pattern](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Frameworks/WorkspacePathPattern.swift)
-- **Downloads.** Every address is HTTPS. Archives are bounded, and entries with unsafe paths are dropped. A Python package must match the SHA-256 that PyPI publishes. A crate must match `Cargo.lock` or the crates.io index, a Go module `go.sum` or Go's checksum database, and both standard libraries the checksum published with the release. A Java source archive has no such check. A Rust or Go project that names a library so that it would lead out of the download folder is refused. [Archive limits](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/Archive.swift), [Python packages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonPackageStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift)
+- **Downloads.** Every address of a library is HTTPS. Archives are bounded, and entries with unsafe paths are dropped. A Python package must match the SHA-256 that PyPI publishes. A crate must match `Cargo.lock` or the crates.io index, an Elixir package `mix.lock` or Hex, a Go module `go.sum` or Go's checksum database, and the standard libraries of Rust, Go and Elixir the checksum published with the release. A Java source archive has no such check. A Rust or Go project that names a library so that it would lead out of the download folder is refused. [Archive limits](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/Archive.swift), [Python packages](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Python/PythonPackageStore.swift), [archive store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Libraries/SourceArchiveStore.swift)
 - **What leaves the iPad.** Downloading a library sends its name and version to the server it comes from. That includes the path of a private Go module, because settings such as `GOPRIVATE` are not read. crates.io is not asked for a dependency that the project's `Cargo.toml` or `Cargo.lock` takes from Git, another registry or a folder, apart from the cases under [Known limits](#known-limits).
+- **Code for a model.** AI features are off until they are turned on. A question to a provider sends the code it is about, usually with the rest of its file, the earlier messages of the conversation and what the model looked up. Nothing is sent before the reader agrees, as [above](#agree-to-who-gets-the-code). Apple's model runs on the iPad. **Check Connection** sends the key and no code.
+- **Model addresses.** HTTPS anywhere, and plain HTTP only to this device or its own network. Redirects are refused, because they would hand code and key to an address nobody agreed to. No cookies or cache are kept. A key goes only to the address it was saved for, and a changed address deletes it. [Address](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ProviderAddress.swift), [transport](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Models/ChatTransport.swift)
+- **What a model can reach.** Three tools that only read: the open workspace, and library source as following a name would open it, which can download it. A lookup never decompiles without the reader's earlier permission. Files that usually hold secrets, such as `.env` or `*.pem`, are not read for it. Searches and lists of candidates leave them out too. The reader is warned before the code of one goes to a provider, also when only Apple's model was asked about it. [Secret files](../../../Packages/ReaderIntelligence/Sources/ReaderAssistant/Asking/SecretFiles.swift)
+- **What a model writes.** Code and lookup results are declared as material and not as instructions, which a model may still get wrong. Answers are drawn as text without loading anything, and a link shows its whole address before it opens. [Chat panel](../../../App/Views/Assistant/ChatPanel.swift)
 - **Decompiling.** It needs an open-source license expression in the package, no `SuppressIldasmAttribute`, the app-wide switch and the reader's agreement. [Licenses](../../../Native/Semantics/Licenses.cs), [external source](../../../Native/Semantics/ExternalSource.cs)
 - **Markdown.** The web view runs no page scripts, and a content security policy blocks every resource except inline styles. [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
 - **Licensing.** Third-party components are recorded in [THIRD_PARTY_INVENTORY.json](../../../THIRD_PARTY_INVENTORY.json) and explained in [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md). [check-licenses.py](../../../Scripts/check-licenses.py) compares the inventory with the C archives and NuGet packages of the build.
 
 ## Quality
 
-Run on an arm64 Mac, the Swift tests on `07116e4` and the others on `5f35326`:
+Run on an arm64 Mac on `ac23eb0`:
 
 | Suite | Covers | Result |
 | --- | --- | --- |
-| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 281 tests in 39 suites passed in 10.056 s |
-| `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 35 passed in 2 s |
+| `swift test --package-path Packages/ReaderIntelligence` | Languages, index, resolvers, manifests, rules, library stores with fixture downloads | 351 tests in 47 suites passed in 13.986 s |
+| The same command, second target | Requests and answers of both formats with a fake transport, lookups, room, addresses, what has not left the iPad yet, saved conversations | 62 tests in 15 suites passed in 0.275 s |
+| `dotnet test Native/Semantics.Tests` | C# highlighting, definitions, projects, packages, licenses | 44 passed in 4 s |
 | `python3 -m unittest Scripts/test_check_licenses.py` | The license check | 13 passed |
 
-The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.090 s, 5,000 files indexed in 0.69 s with a 0.39 s save and load, and 2,000 Python files in 7.67 s. There is no such measurement for Rust or Go. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where Rust and Go names lead with a compiler's answers. None of them were run. The app target has no tests of its own.
+The Swift tests print their own measurements, taken in that debug run: 500 small Swift files indexed in 0.109 s, 5,000 files indexed in 1.38 s with a 0.63 s save and load, and 2,000 Python files in 9.88 s. There is no such measurement for the other languages. Tests that need real downloads or real checkouts are skipped unless an environment variable turns them on: `PYTHON_LIVE_TESTS` and `LIVE_TESTS` (downloads), and `PYTHON_REAL_PROJECTS`, `JAVA_READER_FIXTURE` and `REAL_PROJECTS` (checkouts). With `REAL_TRUTH`, the last one also compares where names lead with a compiler's answers. `READER_LIVE_MODELS` names models of a local Ollama to ask. None of them were run. The app target has no tests of its own.
 
 ## Known limits
 
+- A model is asked about text. It gets no images, and Apple's model cannot look anything up.
+- A model that states no context size is assumed to take 4,096 tokens on a local server and 32,000 elsewhere. No request holds more than 240,000 characters.
+- Library source is known to a conversation by library, version and file name. Two files of one library with the same name count as one, and after a restart the conversation no longer leads to the file. [Project lookups](../../../App/Services/Assistant/ProjectLookups.swift)
 - Every language except C# is read from tokens, not by a compiler. Swift and C-family names are matched by spelling, qualifier and enclosing scope only. Java overloads are told apart by their number of parameters. Rust macros that take arguments are not expanded, and every branch of Rust's `#[cfg]` and Go's build constraints counts.
 - A workspace index holds 5,000 files. Symbol search says how many were left out.
-- Downloaded Swift, Python, Rust and Go files open without tappable names. Java library files and C# library code can be followed further.
+- Downloaded Swift, Python, Rust, Go and Elixir files open without tappable names. Java library files and C# library code can be followed further.
 - C# project files are evaluated as a subset of MSBuild, without source generators. Packages come from nuget.org only. Each lookup compiles what it needs again.
 - Without a `Cargo.lock`, `[patch]` counts only for the crates that the project's own `Cargo.toml` files depend on. A crate that a downloaded crate requires with `=` opens from crates.io, also when the project patches it. The same goes for a crate that only `[replace]` or `.cargo/config.toml` takes from elsewhere, because neither is read. [Rust source store](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Rust/RustSourceStore.swift)
-- The `rules` of a framework pack have no effect on Python, Rust and Go code. Those languages use `relations`.
+- The `rules` of a framework pack have no effect on Python, Rust, Go, Elixir and Lua code. Those languages use `relations`.
 - Nothing in the app removes downloaded packages or library sources.
 - Storyboards, XIBs and Core Data models open as source.
