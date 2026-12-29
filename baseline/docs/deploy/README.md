@@ -13,15 +13,17 @@ flowchart LR
     Mac -->|Signed build or archive| Device[iPad]
     Sim --> Data[(App container)]
     Device --> Data
-    Online[Git remotes, nuget.org, symbol servers, Maven Central, PyPI, crates.io, static.rust-lang.org, Go servers, raw.githubusercontent.com] -->|HTTPS at run time| Sim
+    Online[Git remotes, nuget.org, symbol servers, Maven Central, PyPI, crates.io, static.rust-lang.org, Go and Hex servers, raw.githubusercontent.com] -->|HTTPS at run time| Sim
     Online -->|HTTPS at run time| Device
+    Models[Model provider or own server, if the reader adds one] <-->|HTTPS, or HTTP on the local network| Sim
+    Models <-->|HTTPS, or HTTP on the local network| Device
 ```
 
-The Go servers are `proxy.golang.org`, `sum.golang.org` and `dl.google.com`. The product is one application bundle, shown on the iPad as **BS Display Code**. There is no backend, and the repository uploads nothing.
+The Go servers are `proxy.golang.org`, `sum.golang.org` and `dl.google.com`, and the Hex servers `repo.hex.pm`, `builds.hex.pm` and `hex.pm`. The product is one application bundle, shown on the iPad as **BS Display Code**. There is no backend, and the repository uploads nothing.
 
 | In the bundle | Comes from |
 | --- | --- |
-| App with `ReaderIntelligence`, libgit2 and cmark-gfm linked in | Xcode, `Packages/`, `Scripts/build-native.sh` |
+| App with `ReaderIntelligence`, `ReaderAssistant`, libgit2 and cmark-gfm linked in | Xcode, `Packages/`, `Scripts/build-native.sh` |
 | `Frameworks/ReaderSemantics.framework` | `Native/Semantics`, published with Native AOT |
 | `DotNetReference/` and `DotNetReference/AspNetCore/` | The newest .NET 10 reference assemblies on the build Mac |
 | `LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.md` | The repository |
@@ -34,7 +36,7 @@ The license files of the NuGet packages inside the framework are not copied. Wha
 
 | Environment | Purpose | How it is created |
 | --- | --- | --- |
-| Package tests | Check languages, index, rules and library stores without Xcode's app build | `swift test`, on macOS 15 or newer |
+| Package tests | Check languages, index, rules, library stores and asking a model, with fakes for the network and the model, without Xcode's app build | `swift test`, on macOS 15 or newer |
 | C# tests | Check the analysis library without an iPad | `dotnet test`, on macOS or Linux |
 | iPad simulator | Run and debug the app | Debug build with the simulator SDK, arm64 |
 | iPad | Use the app | Signed build with the device SDK, arm64, iPadOS 18 or newer |
@@ -43,7 +45,7 @@ The license files of the NuGet packages inside the framework are not copied. Wha
 
 ## Configuration and secrets
 
-There are no secrets in the repository. Signing certificates and profiles belong to the local Xcode.
+There are no secrets in the repository or the bundle. Signing certificates and profiles belong to the local Xcode. API keys of model providers are entered in the app by each reader and kept in the Keychain of that iPad.
 
 | Setting | Purpose | Default | Where set | Secret |
 | --- | --- | --- | --- | --- |
@@ -55,6 +57,8 @@ There are no secrets in the repository. Signing certificates and profiles belong
 | `SWIFT_OPTIMIZATION_LEVEL` | Optimization | `-Onone` in Debug, `-O` in Release | Xcode project | No |
 | `INFOPLIST_FILE`, `GENERATE_INFOPLIST_FILE`, `INFOPLIST_KEY_…` | App metadata and display name | `AppInfo.plist`, plus generated keys | `BuildSettings.xcconfig` | No |
 | `UIFileSharingEnabled`, `UISupportedInterfaceOrientations~ipad` | File sharing, all four orientations | On | [`AppInfo.plist`](../../../AppInfo.plist) | No |
+| `NSAppTransportSecurity` with `NSAllowsLocalNetworking` | Lets the app reach a model server on the local network without HTTPS. Other plain HTTP stays blocked. | On | `AppInfo.plist` | No |
+| `NSLocalNetworkUsageDescription` | What iPadOS says when it asks for access to the local network | Text about a language model in the reader's network | `AppInfo.plist` | No |
 | `ASSETCATALOG_COMPILER_APPICON_NAME` | App icon | `AppIcon` | `BuildSettings.xcconfig` | No |
 | `ENABLE_USER_SCRIPT_SANDBOXING` | Off, so the build phase can reach the network and `.build/` | `NO` | `BuildSettings.xcconfig` | No |
 | `SWIFT_OBJC_BRIDGING_HEADER` | C declarations for Swift | `Native/ReaderBridge.h` | `BuildSettings.xcconfig` | No |
@@ -113,7 +117,7 @@ The phase runs on every build, before compiling. The version is the one in `Buil
 
 ## Deploying and rolling back
 
-Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
+Commands were run on `ac23eb0`, with macOS 27.2.1, Xcode 27.2, .NET SDK 10.0.403 and 11.0.100, and CMake 4.5.1.
 
 1. Check licenses and run both test suites.
 
@@ -124,7 +128,7 @@ Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NE
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `07116e4`: 281 tests in 39 suites passed. Ran on `5f35326`: `license check: 0 errors`; 13 tests OK; 35 tests passed.
+   Ran on `ac23eb0`: `license check: 0 errors`; 13 tests OK; 351 tests in 47 suites and 62 tests in 15 suites passed; 44 tests passed. Suites that need real servers, checkouts or models were skipped.
 2. Build for a simulator, as CI does.
 
    ```sh
@@ -133,7 +137,7 @@ Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NE
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `5f35326`: `BUILD SUCCEEDED`, with C libraries from an earlier build.
+   Ran on `ac23eb0`: `BUILD SUCCEEDED`, with C libraries from an earlier build. On `6afd0ac` it also succeeded without earlier builds.
 3. Build for a device without signing, to check compiling and packaging.
 
    ```sh
@@ -142,7 +146,7 @@ Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NE
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-   Ran on `5f35326`: `BUILD SUCCEEDED`.
+   Ran on `ac23eb0`: `BUILD SUCCEEDED`.
 4. Install on an iPad: open the project in Xcode, choose a signing team and the connected iPad, then **Run**. Not run.
 5. Raise `CURRENT_PROJECT_VERSION` in `BuildSettings.xcconfig` before a build that is uploaded, then choose **Product > Archive**. The repository has no export or upload step. Not run.
 
@@ -150,12 +154,13 @@ Commands were run on the commits named below, with macOS 27.2.1, Xcode 27.2, .NE
 
 - An index from another version is ignored and rebuilt.
 - Builds up to 10 kept indexes in `Application Support/Indexes`. This version deletes that folder, and an older build makes it again.
-- A framework rule pack of schema version 2 is not understood by builds that know only version 1, nor one of version 3 by builds that cannot read Rust and Go.
-- Library sources in `Application Support/RustSources` and `GoSources` stay on the iPad unused, because older builds do not know these folders.
+- A framework rule pack of schema version 2 is not understood by builds that know only version 1, one of version 3 by builds that cannot read Rust and Go, nor one of version 4 by builds that cannot read Elixir and Lua.
+- Library sources in `Application Support/RustSources`, `GoSources` and `ElixirSources` stay on the iPad unused, because older builds do not know these folders.
+- Conversations with models and API keys stay on the iPad too. A build without AI features can neither show nor delete them, and removing a repository in it leaves its conversations behind.
 
 **Updating an installed app.** Indexes are made again by themselves. When the new version exports other files, a saved repository is exported again from its clone on the iPad, without a network, the next time it is opened. [How](../course/02-read-a-saved-repository.md#walkthrough)
 
-Removing the app deletes its repositories, downloads and rules. They are not in device backups, so this cannot be undone.
+Removing the app deletes its repositories, downloads, rules and conversations. They are not in device backups, so this cannot be undone. API keys can outlive the app in the Keychain. The next installation deletes them when it starts without a saved provider.
 
 ## Troubleshooting
 
