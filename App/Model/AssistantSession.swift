@@ -18,7 +18,7 @@ final class AssistantSession {
     struct Confirmation: Identifiable {
         enum Reason {
             case recipient(ModelProvider)
-            case secrets(file: String)
+            case secrets(files: [String], ModelProvider)
             /// Some of the conversation was only on the iPad so far, and would now leave it.
             case leavingDevice(ModelProvider)
         }
@@ -274,17 +274,18 @@ final class AssistantSession {
             return
         }
         guard let provider = settings.provider(id) else { return }
-        let staying = current.exchangesStillOnDevice
-        // Code that Apple's model was asked about goes along with this question, though it is not about it.
-        let places = (question.again?.places ?? added) + staying.flatMap(\.places)
-        var reasons: [Confirmation.Reason] = []
-        if let secret = places.first(where: { SecretFiles.contains($0.subject.path) }) {
-            reasons.append(.secrets(file: secret.subject.fileName))
+        // Earlier code goes along too, and agreeing to send a secret to one provider does not cover the next one. A
+        // question that is asked again is still in the conversation, with its code.
+        let places = current.exchanges(notSentTo: provider.address).flatMap(\.places) + (question.again == nil ? added : [])
+        let secrets = places.map(\.subject.path).filter(SecretFiles.contains).reduce(into: [String]()) { files, file in
+            if !files.contains(file) { files.append(file) }
         }
+        var reasons: [Confirmation.Reason] = []
+        if !secrets.isEmpty { reasons.append(.secrets(files: secrets, provider)) }
         if !provider.isApproved {
             // It names who gets the code, which covers the earlier messages too.
             reasons.append(.recipient(provider))
-        } else if !staying.isEmpty {
+        } else if !current.exchangesStillOnDevice.isEmpty {
             reasons.append(.leavingDevice(provider))
         }
         guard reasons.isEmpty || (isConfirmed && provider.isApproved) else {
@@ -309,10 +310,10 @@ final class AssistantSession {
         var exchange: Exchange
         if let again = question.again {
             conversation.exchanges.removeAll { $0.id == again.id }
-            exchange = Exchange(again: again, model: model, wasSent: provider != nil)
+            exchange = Exchange(again: again, model: model, wasSent: provider != nil, to: provider?.address)
         } else {
             let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            exchange = Exchange(text, about: added, model: model, wasSent: provider != nil)
+            exchange = Exchange(text, about: added, model: model, wasSent: provider != nil, to: provider?.address)
             added = []
         }
         conversation.exchanges.append(exchange)

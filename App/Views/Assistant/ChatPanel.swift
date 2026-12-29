@@ -458,8 +458,11 @@ private extension AssistantSession.Confirmation.Reason {
 
             You are asked once for each provider. You can turn AI off for a repository in Settings.
             """
-        case .secrets(let file):
-            "\(file) may hold passwords or keys, and its contents are sent with your question."
+        case .secrets(let files, let provider):
+            """
+            \(files.formatted(.list(type: .and))) may hold passwords or keys. What is in \(files.count == 1 ? "it" : "them") \
+            will be sent to \(provider.name) with your question.
+            """
         case .leavingDevice(let provider):
             "Some of this conversation has stayed on your iPad so far. All of it will be sent to \(provider.name)."
         }

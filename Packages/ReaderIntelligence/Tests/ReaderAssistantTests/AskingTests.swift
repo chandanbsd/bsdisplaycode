@@ -56,6 +56,25 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
         #expect(conversation(false, true).exchangesStillOnDevice.isEmpty)
         #expect(conversation(false, true, false).exchangesStillOnDevice.map(\.question) == ["2"])
     }
+
+    @Test func knowsWhatAProviderHasNotReceived() throws {
+        let own = URL(string: "http://localhost:11434/v1")!, company = URL(string: "https://api.example.com/v1")!
+        var conversation = Conversation(subject: CodeSubject(path: ".env"))
+        conversation.exchanges = [
+            Exchange("0", model: "m", wasSent: true, to: own), Exchange("1", model: "m", wasSent: false),
+            Exchange("2", model: "m", wasSent: true, to: company), Exchange("3", model: "m", wasSent: true, to: own),
+        ]
+        #expect(conversation.exchanges(notSentTo: own).isEmpty)
+        // The third question took the first two along.
+        #expect(conversation.exchanges(notSentTo: company).map(\.question) == ["3"])
+        conversation.exchanges.removeLast(2)
+        #expect(conversation.exchanges(notSentTo: company).map(\.question) == ["0", "1"])
+
+        let saved = try JSONDecoder().decode(Conversation.self, from: JSONEncoder().encode(conversation))
+        #expect(saved.exchanges(notSentTo: own).map(\.question) == ["1"])
+        // Nobody knows who received what was asked before this was kept.
+        #expect(self.conversation(true).exchanges(notSentTo: own).count == 1)
+    }
 }
 
 @Suite struct NumberedSourceTests {

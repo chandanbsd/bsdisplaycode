@@ -92,7 +92,7 @@ flowchart TB
 - [ ] The model gets the question, the chosen code and the code around it. When a file is too long, it gets the part around the chosen code and the chat says so.
 - [ ] A model that supports it can look up more by itself: open a definition, search names, read a file. The chat lists every file it read.
 - [ ] Lookups read only the open project and the library code the app can show for it. They cannot change anything, search the web or reach another repository. One question allows about ten.
-- [ ] A model cannot look up files that hold secrets, such as `.env`. A reader who asks about such a file is warned first.
+- [ ] A model cannot look up files that hold secrets, such as `.env`. Before one goes to a provider, the reader is warned, once in a conversation for each provider that receives it. The warning names every such file.
 - [ ] Models without lookups, and Apple's on-device model, answer from what they were given, and the chat says so.
 - [ ] Nothing in an answer loads from the web by itself, images included.
 
