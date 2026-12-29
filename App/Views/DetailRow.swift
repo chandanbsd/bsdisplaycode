@@ -9,7 +9,7 @@ struct DetailRow: View {
 
     var body: some View {
         if let systemImage {
-            Label { text } icon: { Image(systemName: systemImage) }
+            Label { text } icon: { Image(systemName: systemImage).foregroundStyle(.tint) }
         } else {
             text
         }

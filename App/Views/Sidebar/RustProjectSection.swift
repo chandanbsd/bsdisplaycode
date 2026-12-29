@@ -84,7 +84,7 @@ struct EntryPointButton: View {
         Button { Task { await model.open(target) } } label: {
             SidebarLabel(target.title, detail: target.filePath, systemImage: "play")
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
         .disabled(!model.isIdle)
     }
 }

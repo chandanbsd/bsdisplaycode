@@ -52,7 +52,7 @@ struct PythonProjectSection: View {
             Button { Task { await model.open(entryPoint, in: manifest) } } label: {
                 SidebarLabel(entryPoint.name, detail: entryPoint.target, systemImage: "play")
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
             .disabled(!model.isIdle)
         }
     }
