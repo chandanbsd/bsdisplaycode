@@ -37,8 +37,15 @@ While the view is split, everything that opens goes to the second pane. The main
    ```
 
 3. Showing a page remembers the current one with its `ReadingPosition`: whether source is shown, and what was at the top. `ReadingPosition` is a `class`, so the view and the history share one object, and scrolling updates both.
-4. `ReadingArea` lays the panes out by the window's orientation. SwiftUI does not report it, so a small UIKit view does. `AnyLayout` changes the arrangement and keeps the same views, and `ForEach` recognizes a pane by its page after a swap. [Reading area](../../../App/Views/Reading/ReadingArea.swift), [orientation reader](../../../App/Views/Reading/InterfaceOrientationReader.swift)
-5. Changing the width wraps lines differently. `PositionedTextView` remembers the character at the top and scrolls back to it after layout. The Markdown page does the same with a text node and a character. [Code view](../../../App/Views/Reading/CodeTextView.swift), [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
+4. `ReadingArea` lays the panes out by the window's orientation. SwiftUI does not report it, so a small UIKit view in the screen does. The area works out a rectangle for each pane, the line between them and the [chat](15-ask-a-model-about-code.md):
+
+   ```swift
+   let halves = isLandscape ? code.divided(atDistance: code.width / 2, from: .minXEdge)
+       : code.divided(atDistance: code.height / 2, from: .minYEdge)
+   ```
+
+   Only the places change while the chat comes and goes, so no page is laid out from scratch. `ForEach` recognizes a pane by its page after a swap. [Reading area](../../../App/Views/Reading/ReadingArea.swift), [orientation reader](../../../App/Views/Reading/InterfaceOrientationReader.swift)
+5. Changing the width wraps lines differently. `PositionedTextView` remembers the character at the top and scrolls back to it after layout. If that hides the lines an open chat is about, it scrolls to them. The Markdown page does the same with a text node and a character. [Code view](../../../App/Views/Reading/CodeTextView.swift), [Markdown view](../../../App/Views/Reading/MarkdownView.swift)
 6. **Make Main** swaps the two pages with their positions. `replace` clears each history, so neither pane has a **Back** afterwards.
 
 ## Alternatives and why this one
