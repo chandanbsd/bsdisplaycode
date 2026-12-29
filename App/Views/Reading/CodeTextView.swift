@@ -13,8 +13,8 @@ struct CodeTextView: UIViewRepresentable {
     struct Conversations {
         /// The lines that have one.
         var markers: Set<Int> = []
-        /// The lines the open one is about.
-        var question: ClosedRange<Int>?
+        /// The lines the open one is about. The last ones are the newest and stay in view.
+        var question: [ClosedRange<Int>] = []
         /// Asks about lines, or about the text selected in them.
         var ask: ((ClosedRange<Int>, _ selection: String?) -> Void)?
         /// Asks which line, for those who cannot tap one.
@@ -117,7 +117,7 @@ struct CodeTextView: UIViewRepresentable {
                 replacing: shown.question, focusedLine: focusedLine, in: textView.textStorage, numbered: numbered
             )
             if shown.question != conversations.question {
-                textView.keepInView(conversations.question.map { numbered.shownStart(ofLine: $0.lowerBound) })
+                textView.keepInView(conversations.question.last.map { numbered.shownStart(ofLine: $0.lowerBound) })
             }
             shown = conversations
         }

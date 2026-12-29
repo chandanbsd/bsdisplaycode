@@ -25,6 +25,13 @@ struct ChatPanel: View {
             }
         }
         .background(Color(uiColor: .systemBackground))
+        .alert("Ask About \(assistant.choice?.subject.title ?? "")?", item: $assistant.choice) { place in
+            Button("Add to This Chat") { assistant.add(place) }
+            Button("New Chat") { assistant.start(about: place) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Add it to ask how it works together with the code this chat is about.")
+        }
         .alert("Send Code?", item: $assistant.confirmation) { confirmation in
             Button("Send") { assistant.accept(confirmation) }
             Button("Cancel", role: .cancel) {}
@@ -119,28 +126,39 @@ struct ChatPanel: View {
 
     private func transcript(_ conversation: Conversation) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            SubjectView(assistant: assistant, subject: conversation.subject)
+            PlaceView(assistant: assistant, subject: conversation.subject, place: conversation.exchanges.isEmpty ? assistant.added.first : nil)
             if settings.choices.isEmpty {
                 ContentUnavailableView(
                     "No Model Yet", systemImage: "text.bubble",
                     description: Text("Add a provider in Settings to ask about this code. \(OnDeviceModel.name): \(OnDeviceModel.unavailability ?? "")")
                 )
             } else if conversation.exchanges.isEmpty {
-                suggestions
+                suggestions(about: conversation.subject)
             }
             ForEach(conversation.exchanges) { exchange in
                 let live = assistant.live.flatMap { $0.id == exchange.id ? $0 : nil }
+                let isLast = exchange.id == conversation.exchanges.last?.id
+                if exchange.id != conversation.exchanges.first?.id {
+                    ForEach(exchange.places) { PlaceView(assistant: assistant, subject: $0.subject, isAdded: true) }
+                }
                 ExchangeView(exchange: live ?? exchange, isAnswering: live != nil, isThinking: live != nil && assistant.isThinking)
+                if isLast, !assistant.isAnswering, exchange.canBeAskedAgain {
+                    Button("Try Again", systemImage: "arrow.clockwise") { assistant.askAgain() }
+                        .font(.footnote)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .disabled(settings.choice == nil)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
     }
 
-    private var suggestions: some View {
+    private func suggestions(about subject: CodeSubject) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(["Explain this", "What could go wrong here?", "Where is this used?"], id: \.self) { question in
-                Button(question) { assistant.ask(question) }
+            ForEach(questions(about: subject), id: \.self) { question in
+                Button(question) { assistant.ask(.init(text: question)) }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
             }
@@ -148,9 +166,32 @@ struct ChatPanel: View {
         .font(.subheadline)
     }
 
+    private func questions(about subject: CodeSubject) -> [String] {
+        var questions = if subject.selection != nil {
+            ["Explain this"]
+        } else if let lines = subject.anchor?.lines {
+            [lines.count == 1 ? "Explain this line" : "Explain these lines", "Explain the method or type around it"]
+        } else {
+            ["Explain this file"]
+        }
+        questions.append("What could go wrong here?")
+        // Without a search, a model can only guess.
+        if settings.choice.map(settings.canSearch) == true { questions.append("Where is this used?") }
+        return questions
+    }
+
     // MARK: - Entry
 
     private func entry(_ conversation: Conversation) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !conversation.exchanges.isEmpty, !assistant.added.isEmpty { AddedPlaces(assistant: assistant) }
+            entryField(conversation)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func entryField(_ conversation: Conversation) -> some View {
         let turn = assistant.sentCount
         return HStack(alignment: .bottom, spacing: 10) {
             // The keyboard can write once more into a field after its text was sent, as dictation does when it finishes.
@@ -173,8 +214,6 @@ struct ChatPanel: View {
         }
         .labelStyle(.iconOnly)
         .imageScale(.large)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private func questionField(_ field: Int, prompt: String) -> some View {
@@ -209,15 +248,20 @@ private extension ScrollGeometry {
     var isAtEnd: Bool { visibleRect.maxY >= contentSize.height - 24 }
 }
 
-/// The code a conversation is about, and whether it is still there.
-private struct SubjectView: View {
+/// A place in the code that a conversation is about, and whether it is still there.
+private struct PlaceView: View {
     let assistant: AssistantSession
     let subject: CodeSubject
+    /// The place while it still waits for its question, to say how much of the file goes along.
+    var place: CodePlace?
+    /// Whether it joined later, and so is not in the title.
+    var isAdded = false
     @Environment(ReaderModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if assistant.codeState == .changed {
+            if isAdded { Label("Added \(assistant.title(of: subject))", systemImage: "plus.bubble").font(.footnote).foregroundStyle(.secondary) }
+            if assistant.codeState(of: subject) == .changed {
                 Label("This code has changed. This is how it was.", systemImage: "clock.arrow.circlepath")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -230,22 +274,65 @@ private struct SubjectView: View {
                 }
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
             }
-            if let file = assistant.file, !model.isOpen(file) {
-                Button("Show in File", systemImage: "arrow.turn.down.right") { Task { await model.showCode(of: assistant) } }
+            if let place, let size = assistant.sizesOfAdded[place.id] {
+                Label(size.description, systemImage: "doc.text").font(.footnote).foregroundStyle(.secondary)
+            }
+            if let file = assistant.file(of: subject), !model.isOpen(file) {
+                Button("Show in File", systemImage: "arrow.turn.down.right") { Task { await model.showCode(of: subject, in: assistant) } }
                     .font(.footnote)
                     .disabled(!model.isIdle)
             }
         }
     }
-}
 
-private extension SubjectView {
     /// The first lines, without the indentation they share.
-    static func preview(of code: String) -> String {
+    private static func preview(of code: String) -> String {
         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).prefix(12)
         let indents = lines.filter { !$0.allSatisfy(\.isWhitespace) }.map { $0.prefix(while: \.isWhitespace).count }
         return lines.map { String($0.dropFirst(min(indents.min() ?? 0, $0.prefix(while: \.isWhitespace).count))) }.joined(separator: "\n")
     }
+}
+
+/// The places that join the conversation with the next question.
+private struct AddedPlaces: View {
+    let assistant: AssistantSession
+
+    var body: some View {
+        let sizes = assistant.sizesOfAdded
+        ForEach(assistant.added) { place in
+            HStack(spacing: 8) {
+                Image(systemName: "plus.bubble").foregroundStyle(.tint).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(assistant.title(of: place.subject)).lineLimit(1)
+                    Text(sizes[place.id]?.description ?? "").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button("Remove \(assistant.title(of: place.subject))", systemImage: "xmark.circle.fill") { assistant.remove(place) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+}
+
+private extension ContextBudget.Shown {
+    /// How much of a file goes along with a question.
+    var description: String {
+        switch self {
+        case .above: "Its code is already in this chat"
+        case .code(let code) where code.isWhole: "Whole file, \(code.lineCount == 1 ? "1 line" : "\(code.lineCount) lines")"
+        case .code(let code): "Lines \(code.lines.lowerBound)–\(code.lines.upperBound) of \(code.lineCount)"
+        }
+    }
+}
+
+private extension Exchange {
+    var canBeAskedAgain: Bool { failure != nil || notes.contains(.stopped) || notes.contains(.declined) }
 }
 
 private struct ExchangeView: View {
@@ -303,7 +390,7 @@ private struct ConversationList: View {
                     Button {
                         dismiss()
                         assistant.open(conversation.id)
-                        Task { await model.showCode(of: assistant) }
+                        Task { await model.showCode(of: conversation.subject, in: assistant) }
                     } label: {
                         DetailRow(
                             title: conversation.exchanges.first?.question ?? "",
@@ -361,8 +448,8 @@ private extension AssistantSession.Confirmation {
         switch reason {
         case .recipient(let provider):
             """
-            Your questions and the code they are about will be sent to \(provider.name) at \(provider.address.host() ?? ""). The \
-            model may also read other files of this project and its libraries to answer.\
+            Your questions will be sent to \(provider.name) at \(provider.address.host() ?? ""), with the code they are about and \
+            usually the rest of its file. The model may also read other files of this project and its libraries to answer.\
             \(provider.isLocal ? "" : " The provider's own terms say what happens to them.")
 
             You are asked once for each provider. You can turn AI off for a repository in Settings.

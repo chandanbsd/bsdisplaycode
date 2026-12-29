@@ -31,6 +31,7 @@ final class AssistantSettings {
         static let providers = "assistantProviders"
         static let choice = "assistantModel"
         static let excluded = "assistantExcludedWorkspaces"
+        static let cannotSearch = "assistantModelsWithoutLookups"
     }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -43,11 +44,14 @@ final class AssistantSettings {
     private var savedChoice: ModelChoice? { didSet { save(savedChoice, forKey: Key.choice) } }
     /// The workspaces that nothing may be asked about.
     private var excluded: Set<String> { didSet { defaults.set(excluded.sorted(), forKey: Key.excluded) } }
+    /// The models that turned out not to support lookups.
+    private var cannotSearch: Set<String> { didSet { defaults.set(cannotSearch.sorted(), forKey: Key.cannotSearch) } }
 
     init() {
         isEnabled = defaults.bool(forKey: Key.isEnabled)
         keepsHistory = defaults.object(forKey: Key.keepsHistory) as? Bool ?? true
         excluded = Set(defaults.stringArray(forKey: Key.excluded) ?? [])
+        cannotSearch = Set(defaults.stringArray(forKey: Key.cannotSearch) ?? [])
         providers = Self.load(from: defaults, forKey: Key.providers) ?? []
         savedChoice = Self.load(from: defaults, forKey: Key.choice)
         if providers.isEmpty { keys.removeAll() }
@@ -87,6 +91,26 @@ final class AssistantSettings {
         case .onDevice: OnDeviceModel.name
         case .provider(let id, let model): "\(model) · \(provider(id)?.name ?? "")"
         }
+    }
+
+    /// How much a model takes in.
+    func contextTokens(of choice: ModelChoice) -> Int? {
+        switch choice {
+        case .onDevice: if #available(iOS 26, *) { OnDeviceClient().contextTokens } else { nil }
+        case .provider(let id, let model): provider(id)?.contextTokens(of: model)
+        }
+    }
+
+    /// Whether a model can look up code by itself, as far as is known.
+    func canSearch(_ choice: ModelChoice) -> Bool {
+        switch choice {
+        case .onDevice: false
+        case .provider(let id, let model): !cannotSearch.contains("\(id)/\(model)")
+        }
+    }
+
+    func setCannotSearch(_ choice: ModelChoice) {
+        if case .provider(let id, let model) = choice { cannotSearch.insert("\(id)/\(model)") }
     }
 
     func provider(_ id: UUID) -> ModelProvider? { providers.first { $0.id == id } }

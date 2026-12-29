@@ -298,12 +298,12 @@ final class ReaderModel {
         }
     }
 
-    /// Opens the file that the chat is about, at its code if that is still there.
-    func showCode(of assistant: AssistantSession) async {
-        guard let session, let file = assistant.file, !isOpen(file) else { return }
+    /// Opens the file of a place that the chat is about, at its code if that is still there.
+    func showCode(of subject: CodeSubject, in assistant: AssistantSession) async {
+        guard let session, let file = assistant.file(of: subject), !isOpen(file) else { return }
         await perform(.opening) {
             var location = ReadingLocation(file: file)
-            if let lines = assistant.current?.subject.anchor?.locate(in: try session.workspace.text(of: file)) {
+            if let lines = subject.anchor?.locate(in: try session.workspace.text(of: file)) {
                 let source = try session.workspace.text(of: file)
                 location.offset = NumberedSource(source).lineStarts[lines.lowerBound - 1]
             }

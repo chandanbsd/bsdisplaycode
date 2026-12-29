@@ -75,7 +75,7 @@ struct CodeText {
     /// Shows which lines have a conversation, with a dot after their number, and which lines the open one is about.
     /// The text keeps its length, so the page stays where it is.
     static func show(
-        markers: Set<Int>, replacing oldMarkers: Set<Int>, question: ClosedRange<Int>?, replacing oldQuestion: ClosedRange<Int>?,
+        markers: Set<Int>, replacing oldMarkers: Set<Int>, question: [ClosedRange<Int>], replacing oldQuestion: [ClosedRange<Int>],
         focusedLine: Int?, in text: NSMutableAttributedString, numbered: NumberedSource
     ) {
         text.beginEditing()
@@ -87,8 +87,8 @@ struct CodeText {
             text.replaceCharacters(in: place, with: NSAttributedString(string: markers.contains(line) ? "•" : " ", attributes: attributes))
         }
         guard question != oldQuestion else { return }
-        if let oldQuestion { text.removeAttribute(.backgroundColor, range: range(of: oldQuestion, in: text, numbered: numbered)) }
-        for lines in [focusedLine.map { $0...$0 }, question].compactMap({ $0 }) { highlight(lines, in: text, numbered: numbered) }
+        for lines in oldQuestion { text.removeAttribute(.backgroundColor, range: range(of: lines, in: text, numbered: numbered)) }
+        for lines in (focusedLine.map { [$0...$0] } ?? []) + question { highlight(lines, in: text, numbered: numbered) }
     }
 
     private static func highlight(_ lines: ClosedRange<Int>, in text: NSMutableAttributedString, numbered: NumberedSource) {

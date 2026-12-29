@@ -6,6 +6,14 @@ import ReaderIntelligence
 /// The conversations about one open workspace, and the one in the chat panel.
 @Observable @MainActor
 final class AssistantSession {
+    struct Question {
+        let text: String
+        /// Whether it comes from the field, which is empty once it was sent.
+        var isTyped = false
+        /// The exchange it takes the place of, when it is asked again.
+        var again: Exchange?
+    }
+
     /// Something to agree to before a question is sent.
     struct Confirmation: Identifiable {
         enum Reason {
@@ -17,8 +25,7 @@ final class AssistantSession {
 
         let id = UUID()
         let reason: Reason
-        let question: String
-        let isTyped: Bool
+        let question: Question
     }
 
     /// Whether the code of a conversation is still in its file.
@@ -38,7 +45,11 @@ final class AssistantSession {
     /// The conversation in the panel, which is a new one until something is asked.
     private(set) var current: Conversation?
     private(set) var isShown = false
-    private(set) var codeState = CodeState.unknown
+    private var codeStates: [CodeSubject: CodeState] = [:]
+    /// The code that goes along with the next question: all of it for the first one, and what was added for others.
+    private(set) var added: [CodePlace] = []
+    /// A place that may join the open conversation or start a new one, for the person to choose.
+    var choice: CodePlace?
     /// The answer that is being written. It is apart from its conversation, so that only the chat is drawn again for
     /// each word, and not the code with its markers.
     private(set) var live: Exchange?
@@ -49,8 +60,8 @@ final class AssistantSession {
     /// How many typed questions were sent. Each one gets a new field, see `ChatPanel`.
     private(set) var sentCount = 0
 
-    /// The file as it was when the conversation was opened from it.
-    @ObservationIgnored private var opened: (file: SourceFile, source: String)?
+    /// The files as they were when they were asked about, by their path. Library files are found only here.
+    @ObservationIgnored private var opened: [String: (file: SourceFile, source: String)] = [:]
     @ObservationIgnored private var answering: Task<Void, Never>?
 
     init(workspace: SourceWorkspace, intelligence: WorkspaceIntelligence, services: ReaderServices) {
@@ -64,9 +75,16 @@ final class AssistantSession {
     var isAnswering: Bool { live != nil }
 
     var title: String {
-        guard let subject = current?.subject else { return "" }
-        return if case .present(let lines) = codeState { subject.title(at: lines) } else { subject.title }
+        guard let subjects = current?.subjects, let first = subjects.first else { return "" }
+        return title(of: first) + (subjects.count > 1 ? " + \(subjects.count - 1)" : "")
     }
+
+    /// The title of a place, with the lines it is at now.
+    func title(of subject: CodeSubject) -> String {
+        if case .present(let lines) = codeState(of: subject) { subject.title(at: lines) } else { subject.title }
+    }
+
+    func codeState(of subject: CodeSubject) -> CodeState { codeStates[subject] ?? .unknown }
 
     // MARK: - Opening and closing
 
@@ -83,44 +101,72 @@ final class AssistantSession {
         conversations = previous.conversations
         savedIDs = previous.savedIDs
         current = previous.current
+        added = previous.added
         isShown = previous.isShown
         draft = previous.draft
         findCode()
     }
 
-    /// Opens the conversation about a line, or starts one.
+    /// Opens the conversation about a line, starts one, or lets the person choose whether the place joins the open one.
     func ask(about lines: ClosedRange<Int>?, selection: String?, in page: ReadingPage) {
-        opened = (page.file, page.source)
+        opened[page.file.subjectPath] = (page.file, page.source)
         if selection == nil, let lines, let id = markers(in: page)[lines.lowerBound] {
             open(id)
             return
         }
-        stop()
-        discardIfNotKept()
-        current = Conversation(subject: CodeSubject(
+        let subject = CodeSubject(
             path: page.file.subjectPath, origin: page.file.external?.title,
             anchor: lines.map { CodeAnchor(lines: $0, in: page.source) }, selection: selection
-        ))
-        codeState = lines.map { .present($0) } ?? .unknown
+        )
         isShown = true
+        guard let current else { return start(about: CodePlace(subject, source: page.source)) }
+        guard !(current.subjects + added.map(\.subject)).contains(subject) else { return }
+        let place = CodePlace(subject, source: page.source)
+        if current.exchanges.isEmpty { start(about: place) } else { choice = place }
     }
+
+    /// Starts a conversation, which is kept once something is asked.
+    func start(about place: CodePlace) {
+        stop()
+        discardIfNotKept()
+        current = Conversation(subject: place.subject)
+        added = [place]
+        isShown = true
+        findCode()
+    }
+
+    func add(_ place: CodePlace) {
+        added.append(place)
+        findCode()
+    }
+
+    func remove(_ place: CodePlace) { added.removeAll { $0.id == place.id } }
 
     func open(_ id: Conversation.ID) {
         if current?.id != id {
             stop()
             discardIfNotKept()
             current = conversations.first { $0.id == id }
+            added = []
         }
         isShown = true
         findCode()
     }
 
-    /// Starts again about the same code.
+    /// Starts again about the same code, as it is now if it is still there.
     func startOver() {
-        guard let subject = current?.subject else { return }
-        stop()
-        discardIfNotKept()
-        current = Conversation(subject: subject)
+        guard let current else { return }
+        let subject = current.subject
+        if let file = file(of: subject), let source = source(of: file) {
+            let lines = subject.anchor.map { $0.locate(in: source) }
+            if lines != .some(nil) {
+                return start(about: CodePlace(CodeSubject(
+                    path: subject.path, origin: subject.origin, anchor: lines?.map { CodeAnchor(lines: $0, in: source) },
+                    selection: subject.selection
+                ), source: source))
+            }
+        }
+        if let place = current.exchanges.first?.places.first { start(about: place) }
     }
 
     /// Makes room for the code. The conversation, what is typed and an answer that is being written stay.
@@ -132,6 +178,7 @@ final class AssistantSession {
         discardIfNotKept()
         isShown = false
         current = nil
+        added = []
         draft = ""
     }
 
@@ -163,65 +210,81 @@ final class AssistantSession {
         guard isAvailable else { return [:] }
         let path = page.file.subjectPath
         return conversations.reversed().reduce(into: [:]) { markers, conversation in
-            guard conversation.subject.path == path, let anchor = conversation.subject.anchor,
-                  let lines = anchor.locate(in: page.source) else { return }
-            markers[lines.lowerBound] = conversation.id
+            for subject in conversation.subjects where subject.path == path {
+                if let lines = subject.anchor?.locate(in: page.source) { markers[lines.lowerBound] = conversation.id }
+            }
         }
     }
 
-    /// The lines of a page that the open conversation is about.
-    func linesInQuestion(in page: ReadingPage) -> ClosedRange<Int>? {
-        guard isVisible, let subject = current?.subject, subject.path == page.file.subjectPath else { return nil }
-        return subject.anchor?.locate(in: page.source)
+    /// The lines of a page that the open conversation is about, in the order they were added.
+    func linesInQuestion(in page: ReadingPage) -> [ClosedRange<Int>] {
+        guard isVisible, let current else { return [] }
+        return (current.subjects + added.map(\.subject)).reduce(into: []) { lines, subject in
+            guard subject.path == page.file.subjectPath, let place = subject.anchor?.locate(in: page.source),
+                  !lines.contains(place) else { return }
+            lines.append(place)
+        }
     }
 
-    /// The file the open conversation is about, while the workspace has it.
-    var file: SourceFile? {
-        guard let path = current?.subject.path else { return nil }
-        return workspace.file(at: path) ?? (opened?.file.subjectPath == path ? opened?.file : nil)
+    /// The file of a place, while the workspace has it.
+    func file(of subject: CodeSubject) -> SourceFile? { workspace.file(at: subject.path) ?? opened[subject.path]?.file }
+
+    private func source(of file: SourceFile) -> String? {
+        if let opened = opened[file.subjectPath], opened.file == file { opened.source } else { try? workspace.text(of: file) }
     }
 
     private func findCode() {
-        codeState = .unknown
-        guard let id = current?.id, let anchor = current?.subject.anchor, let file else {
-            if current?.subject.anchor != nil, current?.subject.origin == nil { codeState = .changed }
-            return
-        }
-        Task { [workspace] in
-            let lines = await Task.detached { (try? workspace.text(of: file)).flatMap(anchor.locate) }.value
-            if current?.id == id { codeState = lines.map { .present($0) } ?? .changed }
+        guard let current else { return }
+        for subject in current.subjects + added.map(\.subject) {
+            guard let anchor = subject.anchor else { continue }
+            guard let file = file(of: subject) else {
+                codeStates[subject] = subject.origin == nil ? .changed : .unknown
+                continue
+            }
+            Task { [workspace] in
+                let lines = await Task.detached { (try? workspace.text(of: file)).flatMap(anchor.locate) }.value
+                codeStates[subject] = lines.map { .present($0) } ?? .changed
+            }
         }
     }
 
     // MARK: - Asking
 
+    /// How much of its file each place that was added brings along to the chosen model.
+    var sizesOfAdded: [CodePlace.ID: ContextBudget.Shown] {
+        let budget = ContextBudget(contextTokens: settings.choice.flatMap(settings.contextTokens))
+        return budget.show((current?.exchanges.flatMap(\.places) ?? []) + added)
+    }
+
     /// Asks what was typed.
-    func askDraft() { ask(draft, isTyped: true) }
+    func askDraft() { ask(Question(text: draft, isTyped: true)) }
+
+    /// Asks the last question once more, in place of an answer that failed or was stopped.
+    func askAgain() {
+        guard let last = current?.exchanges.last else { return }
+        ask(Question(text: last.question, again: last))
+    }
 
     /// Asks the chosen model, after everything that needs an answer first has one.
-    func ask(_ question: String, isTyped: Bool = false, confirmed: Set<String> = []) {
-        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isAnswering, isAvailable, let current, let choice = settings.choice else { return }
+    func ask(_ question: Question, confirmed: Set<String> = []) {
+        guard !question.text.allSatisfy(\.isWhitespace), !isAnswering, isAvailable, let current, let choice = settings.choice else { return }
         guard case .provider(let id, let model) = choice else {
             // Nothing leaves the iPad, so there is nothing to agree to.
-            if #available(iOS 26, *) {
-                run(question, isTyped: isTyped, with: OnDeviceClient(), model: OnDeviceModel.name, provider: nil)
-            }
+            if #available(iOS 26, *) { run(question, with: OnDeviceClient(), model: OnDeviceModel.name, choice: choice) }
             return
         }
         guard let provider = settings.provider(id) else { return }
-        func confirm(_ reason: Confirmation.Reason) {
-            confirmation = Confirmation(reason: reason, question: question, isTyped: isTyped)
-        }
-        if current.exchanges.isEmpty, SecretFiles.contains(current.subject.path), !confirmed.contains("secrets") {
-            return confirm(.secrets(file: current.subject.fileName))
+        func confirm(_ reason: Confirmation.Reason) { confirmation = Confirmation(reason: reason, question: question) }
+        let places = question.again?.places ?? added
+        if let secret = places.first(where: { SecretFiles.contains($0.subject.path) }), !confirmed.contains("secrets") {
+            return confirm(.secrets(file: secret.subject.fileName))
         }
         guard provider.isApproved else { return confirm(.recipient(provider)) }
         if !current.exchanges.isEmpty, current.hasStayedOnDevice, !confirmed.contains("leaving") {
             return confirm(.leavingDevice(provider))
         }
         let client = provider.client(for: model, key: settings.key(for: provider.id), transport: services.chatTransport)
-        run(question, isTyped: isTyped, with: client, model: "\(model) · \(provider.name)", provider: provider)
+        run(question, with: client, model: "\(model) · \(provider.name)", choice: choice, provider: provider)
     }
 
     /// Goes on with a question after the person agreed.
@@ -235,35 +298,45 @@ final class AssistantSession {
             confirmed.insert("leaving")
         case .leavingDevice: confirmed.insert("leaving")
         }
-        ask(confirmation.question, isTyped: confirmation.isTyped, confirmed: confirmed)
+        ask(confirmation.question, confirmed: confirmed)
     }
 
     /// Asks a model. `provider` is who gets the code, or `nil` when it stays on the iPad.
-    private func run(_ question: String, isTyped: Bool, with client: any ChatModel, model: String, provider: ModelProvider?) {
+    private func run(
+        _ question: Question, with client: any ChatModel, model: String, choice: ModelChoice, provider: ModelProvider? = nil
+    ) {
         guard var conversation = current else { return }
-        let source = file.flatMap { file in
-            opened.flatMap { $0.file == file ? $0.source : nil } ?? (try? workspace.text(of: file))
-        }
-        // The first question brings the code along. Later ones have it from there, also when the file is gone.
-        guard source != nil || !conversation.exchanges.isEmpty else { return }
-        let places = conversation.exchanges.isEmpty ? [CodePlace(conversation.subject, source: source ?? "")] : []
-        var exchange = Exchange(question, about: places, model: model, wasSent: provider != nil)
-        let shown = ContextBudget(contextTokens: client.contextTokens).show(places)
-        if places.contains(where: { if case .code(let code)? = shown[$0.id] { !code.isWhole } else { false } }) {
-            exchange.notes = [.partOfFile]
+        var exchange: Exchange
+        if let again = question.again {
+            conversation.exchanges.removeAll { $0.id == again.id }
+            exchange = Exchange(again: again, model: model, wasSent: provider != nil)
+        } else {
+            let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            exchange = Exchange(text, about: added, model: model, wasSent: provider != nil)
+            added = []
         }
         conversation.exchanges.append(exchange)
-        if isTyped {
+        let shown = ContextBudget(contextTokens: client.contextTokens).show(conversation.exchanges.flatMap(\.places))
+        if exchange.places.contains(where: { if case .code(let code)? = shown[$0.id] { !code.isWhole } else { false } }) {
+            exchange.notes = [.partOfFile]
+            conversation.exchanges[conversation.exchanges.count - 1] = exchange
+        }
+        if question.isTyped {
             draft = ""
             sentCount += 1
         }
-        let lookups = file.map { file in
-            ProjectLookups(workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: source ?? "")
+        // Names are looked up from the file that joined last. Without a file there is nowhere to start from.
+        let lookups = conversation.subjects.last.flatMap(file).flatMap { file in
+            source(of: file).map {
+                ProjectLookups(workspace: workspace, intelligence: intelligence, csharp: services.csharp, file: file, source: $0)
+            }
         }
-        start(conversation, with: client, lookups: lookups, provider: provider)
+        start(conversation, with: client, lookups: lookups, choice: choice, provider: provider)
     }
 
-    private func start(_ conversation: Conversation, with client: any ChatModel, lookups: ProjectLookups?, provider: ModelProvider?) {
+    private func start(
+        _ conversation: Conversation, with client: any ChatModel, lookups: ProjectLookups?, choice: ModelChoice, provider: ModelProvider?
+    ) {
         guard var exchange = conversation.exchanges.last else { return }
         current = conversation
         conversations.removeAll { $0.id == conversation.id }
@@ -281,6 +354,7 @@ final class AssistantSession {
             }
             keep(exchange, in: conversation.id)
             if live?.id == exchange.id { live = nil }
+            if lookups != nil, exchange.notes.contains(.withoutLookups) { settings.setCannotSearch(choice) }
             await save(conversation.id)
         }
     }
