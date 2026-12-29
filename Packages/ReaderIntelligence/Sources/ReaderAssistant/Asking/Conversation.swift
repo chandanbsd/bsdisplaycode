@@ -2,7 +2,7 @@ import Foundation
 
 /// What a question is about: a file, some of its lines, or a piece of text in them.
 public struct CodeSubject: Codable, Hashable, Sendable {
-    /// Relative to the workspace, or absolute for library code.
+    /// Relative to the workspace. For library code, the library with its version and the name of the file.
     public let path: String
     /// Where library code comes from and in what form it is shown, such as `Decompiled · Newtonsoft.Json 13.0.3`.
     public let origin: String?
@@ -129,6 +129,9 @@ public struct Conversation: Codable, Hashable, Identifiable, Sendable {
         exchanges.flatMap(\.places).map(\.subject).reduce(into: [subject]) { if !$0.contains($1) { $0.append($1) } }
     }
     public var lastDate: Date { exchanges.last?.date ?? .distantPast }
-    /// Whether every answer so far came from the iPad itself.
-    public var hasStayedOnDevice: Bool { !exchanges.contains(where: \.wasSent) }
+    /// The latest questions, if they were answered on the iPad itself. Each request to a provider takes everything before
+    /// it along, so only what came after the last one has not left yet.
+    public var exchangesStillOnDevice: [Exchange] {
+        Array(exchanges.suffix(from: (exchanges.lastIndex(where: \.wasSent) ?? -1) + 1))
+    }
 }

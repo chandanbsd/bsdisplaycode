@@ -444,8 +444,12 @@ private extension Exchange.Note {
 }
 
 private extension AssistantSession.Confirmation {
+    var message: String { reasons.map(\.message).joined(separator: "\n\n") }
+}
+
+private extension AssistantSession.Confirmation.Reason {
     var message: String {
-        switch reason {
+        switch self {
         case .recipient(let provider):
             """
             Your questions will be sent to \(provider.name) at \(provider.address.host() ?? ""), with the code they are about and \
@@ -457,7 +461,7 @@ private extension AssistantSession.Confirmation {
         case .secrets(let file):
             "\(file) may hold passwords or keys, and its contents are sent with your question."
         case .leavingDevice(let provider):
-            "This conversation has stayed on your iPad so far. All of it will be sent to \(provider.name)."
+            "Some of this conversation has stayed on your iPad so far. All of it will be sent to \(provider.name)."
         }
     }
 }

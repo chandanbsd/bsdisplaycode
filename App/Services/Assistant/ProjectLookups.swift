@@ -77,7 +77,7 @@ struct ProjectLookups: CodeLookups {
             let name = "\(location.packageName) \(location.version)/\(location.fileURL.lastPathComponent)"
             return .code(name: name, source: text, offset: location.offset)
         case .candidates(let targets, let reason):
-            let places = targets.prefix(8).map { "\(Self.shownPath($0.filePath)):\($0.line) \($0.title)" }
+            let places = targets.filter { !SecretFiles.contains($0.filePath) }.prefix(8).map { "\(Self.shownPath($0.filePath)):\($0.line) \($0.title)" }
             return .explanation("\(reason)\n\(places.joined(separator: "\n"))")
         case .documentation(let fallback): return .explanation("\(fallback.symbolName): \(fallback.reason)")
         case .unavailable: return nil
@@ -108,7 +108,9 @@ struct ProjectLookups: CodeLookups {
     }
 
     private func declarations(named name: String) async -> [SymbolDeclaration] {
-        await intelligence.symbols(matching: name).filter { $0.name == name && workspace.file(at: $0.filePath) != nil }
+        await intelligence.symbols(matching: name).filter {
+            $0.name == name && workspace.file(at: $0.filePath) != nil && !SecretFiles.contains($0.filePath)
+        }
     }
 
     private func mentions(of name: String) -> [String] {
