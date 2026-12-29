@@ -43,14 +43,18 @@ Notice that `Repository.json` is written after the files it describes. A folder 
    ```
 
    The library opens the remote's default branch, or `main`, `master` or the first one. [Git repository](../../../App/Services/GitRepository.swift), [C bridge](../../../Native/Git/ReaderGit.c)
-3. The export walks the commit's tree in C and asks Swift about each file through a function pointer. The answer comes from the same `LanguageRegistry` that lists a Files folder, plus DLLs for C# lookups and images for asset previews.
+3. The export walks the commit's tree in C and asks Swift about each file through a function pointer. For a file of unknown format, a second one looks at the contents and keeps it only if it is text. The answer comes from the same `LanguageRegistry` that lists a Files folder, plus DLLs for C# lookups and images for asset previews.
 
    ```swift
-   return LanguageRegistry.builtIn.shouldExport(path: folder + name) ? 1 : 0
+   return switch LanguageRegistry.builtIn.exportVisibility(ofPath: folder + name) {
+   case .shown: Int32(READER_KEEP_FILE)
+   case .shownIfText: Int32(READER_KEEP_IF_TEXT)
+   case .hidden: Int32(READER_SKIP_FILE)
+   }
    ```
 
    [Git repository](../../../App/Services/GitRepository.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
-4. Files go into a temporary folder, which is then moved to `Snapshots/<commit>/`. An empty marker named `export-v5-<commit>` is written last. When a new version of the app exports other files, its number is raised, and old snapshots are made again from the local clone the next time they are opened. The marker sits outside the snapshot, so a repository cannot contain it.
+4. Files go into a temporary folder, which is then moved to `Snapshots/<commit>/`. An empty marker named `export-v6-<commit>` is written last. When a new version of the app exports other files, its number is raised, and old snapshots are made again from the local clone the next time they are opened. The marker sits outside the snapshot, so a repository cannot contain it.
 5. **Refresh Branches** fetches and updates the list. **Pull** fetches and moves the current branch to the remote's commit. The leading `+` lets Git accept a rewritten branch:
 
    ```c
@@ -58,8 +62,8 @@ Notice that `Repository.json` is written after the files it describes. A folder 
    ```
 
    Selecting a branch that was opened before stays at the commit it was read at, so it works offline.
-6. After a switch or Pull, only commits that some branch points to in `cachedRevisions` keep their snapshot. The model shows the workspace in a new session and reopens the main pane's file if it still exists. [Reader model](../../../App/Model/ReaderModel.swift)
-7. **Remove** deletes the repository's folder, its decompiling answer and its saved index. Downloaded packages and library sources stay, because other projects may use them.
+6. After a switch or Pull, only commits that some branch points to in `cachedRevisions` keep their snapshot. The model shows the workspace in a new session and reopens the main pane's file if it still exists. The new session takes over the open [chat](15-ask-a-model-about-code.md) from the old one, whose answer is stopped. [Reader model](../../../App/Model/ReaderModel.swift)
+7. **Remove** deletes the repository's folder, its decompiling answer, its saved index, its conversations with models and the choice to leave it out of AI features. Downloaded packages and library sources stay, because other projects may use them.
 
 ## Alternatives and why this one
 

@@ -1,5 +1,5 @@
 # Course
-covers: the course index, one chapter per outcome the reader can reach, from opening a folder to reading library source
+covers: the course index, one chapter per outcome the reader can reach, from opening a folder to asking a language model about code
 
 ## Chapters
 
@@ -17,3 +17,4 @@ covers: the course index, one chapter per outcome the reader can reach, from ope
 12. [Navigate a Python project](12-navigate-a-python-project.md) through imports, classes, framework routes and pinned library source.
 13. [Navigate a Rust project](13-navigate-a-rust-project.md) through crates, modules, traits, framework routes and pinned crates.
 14. [Navigate a Go project](14-navigate-a-go-project.md) through packages, embedding, interfaces, framework routes and required modules.
+15. [Ask a model about code](15-ask-a-model-about-code.md), agree to who gets it, and let the model look up more.

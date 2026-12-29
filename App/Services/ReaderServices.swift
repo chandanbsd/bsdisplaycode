@@ -1,4 +1,5 @@
 import Foundation
+import ReaderAssistant
 import ReaderIntelligence
 
 /// What every window shares. One library and one set of downloads serve them all, so two windows never write the
@@ -9,6 +10,9 @@ final class ReaderServices {
     let csharp = CSharpAnalyzer()
     let rules = FrameworkRuleStore(directory: StorageDirectory.frameworkRules.url)
     let libraries: LibrarySources
+    let assistant = AssistantSettings()
+    let conversations = ConversationStore(directory: StorageDirectory.conversations.url)
+    let chatTransport = NetworkTransport()
 
     init() {
         let transport = HTTPSSourceTransport()
@@ -23,7 +27,7 @@ final class ReaderServices {
         // A folder that cannot be made now is reported by the download or save that needs it.
         for directory in [
             StorageDirectory.javaSources, .pythonSources, .swiftSources, .rustSources, .goSources, .elixirSources,
-            .frameworkRules, .indexes,
+            .frameworkRules, .conversations, .indexes,
         ] { _ = try? directory.create() }
         // Builds up to 10 kept indexes here, where nothing would ever delete them.
         try? FileManager.default.removeItem(at: .applicationSupportDirectory.appending(path: "Indexes"))

@@ -3,7 +3,7 @@ covers: opening two reading panes in one workspace and navigating, swapping, or 
 
 ## What it is and why
 
-Split View keeps a main document visible while you read another file, look up a definition or follow a Markdown heading. The panes sit side by side in landscape and stack in portrait. The main pane is on the left or at the top.
+Split View keeps a main document visible while you read another file, look up a definition or follow a Markdown heading. The panes sit side by side in landscape and stack in portrait. The main pane is on the left or at the top. An open [chat](ask-a-model.md) is on the right of both.
 
 ## Who can use it
 

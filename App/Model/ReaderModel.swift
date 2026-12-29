@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ReaderAssistant
 import ReaderIntelligence
 
 /// Places that fit a name equally well, for the person to choose from.
@@ -112,6 +113,8 @@ final class ReaderModel {
             try await services.library.remove(saved)
             DecompilingPermission.setAnswer(nil, for: saved.identity)
             WorkspaceIntelligence.discardIndex(ofWorkspace: saved.identity.key, in: StorageDirectory.indexes.url)
+            services.assistant.setExcluded(false, saved.identity)
+            try await services.conversations.deleteAll(of: saved.identity.key)
             repositories = try await services.library.entries()
         }
     }
@@ -170,6 +173,9 @@ final class ReaderModel {
     }
 
     private func show(_ session: WorkspaceSession?, page: ReadingPage?) {
+        if let session, let previous = self.session, previous.workspace.identity.key == session.workspace.identity.key {
+            session.assistant.adopt(previous.assistant)
+        }
         self.session?.close()
         self.session = session
         main.replace(with: page.map { ReadingPane(page: $0, position: ReadingPosition()) })
@@ -265,6 +271,44 @@ final class ReaderModel {
             return
         }
         await open(file, fragment: isSplit && file.isMarkdown ? url.fragment(percentEncoded: false) : nil)
+    }
+
+    // MARK: - Asking a model
+
+    /// The chat, while it is open and AI is on for this workspace.
+    var chat: AssistantSession? { session.flatMap { $0.assistant.isVisible ? $0.assistant : nil } }
+
+    /// Opens the chat about lines of a pane, or about its whole file.
+    func ask(about lines: ClosedRange<Int>? = nil, selection: String? = nil, in pane: ReadingPane) {
+        guard let assistant = session?.assistant, assistant.isAvailable, isVisible(pane.id) else { return }
+        assistant.ask(about: lines, selection: selection, in: pane.page)
+    }
+
+    func hideChat() { session?.assistant.hide() }
+
+    /// Shows the chat as it was left, or a new one about the file on screen, or hides it.
+    func toggleChat() {
+        guard let assistant = session?.assistant, assistant.isAvailable else { return }
+        if assistant.isVisible {
+            assistant.hide()
+        } else if assistant.current != nil {
+            assistant.show()
+        } else if let pane = mainPane {
+            ask(in: pane)
+        }
+    }
+
+    /// Opens the file of a place that the chat is about, at its code if that is still there.
+    func showCode(of subject: CodeSubject, in assistant: AssistantSession) async {
+        guard let session, let file = assistant.file(of: subject), !isOpen(file) else { return }
+        await perform(.opening) {
+            var location = ReadingLocation(file: file)
+            if let lines = subject.anchor?.locate(in: try session.workspace.text(of: file)) {
+                let source = try session.workspace.text(of: file)
+                location.offset = NumberedSource(source).lineStarts[lines.lowerBound - 1]
+            }
+            try await show(location, in: session.workspace)
+        }
     }
 
     // MARK: - Following names

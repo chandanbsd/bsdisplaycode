@@ -7,10 +7,10 @@ covers: opening a Files folder, listing its readable files, and displaying the f
 flowchart LR
     Import[Open Folder] --> Access[Hold access to the folder]
     Access --> Scan[List readable files]
-    Scan --> First[Read README.md or the first file]
+    Scan --> First[Read README.md or the first known file]
     First --> Session[New WorkspaceSession]
     Session --> Tree[Sidebar tree]
-    Session --> Background[Index and download beside reading]
+    Session --> Background[Index, download and load conversations beside reading]
     Tree --> Select[Select another file]
     Select --> Page[Read and show the page]
 ```
@@ -45,16 +45,18 @@ Notice that the first page is read before the session exists. A folder that cann
 3. `WorkspaceDirectory` walks the folder and asks `LanguageRegistry` about each entry. iPadOS treats some folders, such as `.xcodeproj` and `.xcassets`, as single documents. The registry lists the ones worth entering.
 
    ```swift
-   guard !name.hasPrefix("."), isRustPrograms || !skippedDirectoryNames.contains(name) else { return false }
+   guard !name.hasPrefix(".") || configurationFolders.contains(name), isRustPrograms || !skippedDirectoryNames.contains(name) else { return false }
    return !isPackage || readablePackageExtensions.contains((name as NSString).pathExtension.lowercased())
    ```
 
    `bin` usually holds build output, but `src/bin` is where Cargo keeps programs, so it is entered. A folder with a `CACHEDIR.TAG` file, such as Cargo's `target`, is not: tools use that file to mark what they can make again.
 
+   A file in a format that the registry does not know is listed as plain text if it is at most 2 MB and its first 8,000 bytes look like text.
+
    [Workspace directory](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Workspace/WorkspaceDirectory.swift), [language registry](../../../Packages/ReaderIntelligence/Sources/ReaderIntelligence/Languages/LanguageRegistry.swift)
-4. The model reads `README.md` at the root, in any letter case, or else the first file by name. Then it creates a `WorkspaceSession`, which arranges the files into a tree for SwiftUI's `OutlineGroup`. [Session](../../../App/Model/WorkspaceSession.swift), [file tree](../../../App/Model/FileNode.swift)
+4. The model reads `README.md` at the root, in any letter case, or else another README, or else the first file in a known format. Then it creates a `WorkspaceSession`, which arranges the files into a tree for SwiftUI's `OutlineGroup`. [Session](../../../App/Model/WorkspaceSession.swift), [file tree](../../../App/Model/FileNode.swift)
 5. `SourceReader` is an actor, a type whose methods run one at a time and off the main thread. It decodes the text by its byte order mark or as UTF-8, colors it, and returns a `ReadingPage`. [Source reader](../../../App/Services/SourceReader.swift)
-6. `start()` begins two background tasks: [downloading C# packages](07-download-what-a-workspace-needs.md) and indexing. Indexing covers [Swift and C-family](09-navigate-swift-and-apple-code.md), [Java](11-navigate-a-java-project.md), [Python](12-navigate-a-python-project.md), [Rust](13-navigate-a-rust-project.md) and [Go](14-navigate-a-go-project.md). Its result reaches the sidebar as one value:
+6. `start()` begins three background tasks: [downloading C# packages](07-download-what-a-workspace-needs.md), loading the saved [conversations with models](15-ask-a-model-about-code.md), and indexing. Indexing covers [Swift and C-family](09-navigate-swift-and-apple-code.md), [Java](11-navigate-a-java-project.md), [Python](12-navigate-a-python-project.md), [Rust](13-navigate-a-rust-project.md) and [Go](14-navigate-a-go-project.md). Its result reaches the sidebar as one value:
 
    ```swift
    background.append(Task { [weak self, intelligence] in
@@ -71,7 +73,7 @@ Notice that the first page is read before the session exists. A folder that cann
 
 ## Pitfalls and failure modes
 
-- Hidden files are skipped, except known names such as `.python-version` and `.go-version`. Folders named `bin`, `obj`, `node_modules` or `__pycache__`, folders with a `CACHEDIR.TAG`, and all symbolic links are skipped too. The one exception is `src/bin`. With nothing left, the window shows **No Source Files**.
+- Hidden folders are skipped, except known ones for configuration such as `.github`. Folders named `bin`, `obj`, `node_modules` or `__pycache__`, folders with a `CACHEDIR.TAG`, and all symbolic links are skipped too. The one exception is `src/bin`. With nothing left, the window shows **No Files to Read**.
 - The file list is made once. A file added later appears when the folder is opened again.
 - A folder is not added to **Downloaded**. That list holds repositories only.
 

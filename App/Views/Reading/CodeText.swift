@@ -1,11 +1,16 @@
-import UIKit
+import ReaderAssistant
 import ReaderIntelligence
+import UIKit
 
 /// A page of code as attributed text: colors, links on names and a gutter of line numbers.
 struct CodeText {
     let text: NSAttributedString
+    /// Where the lines are in `text`, which has a gutter in front of each.
+    let numbered: NumberedSource
     /// Where the page's location is in `text`, which the gutter has pushed along.
     let focus: Int?
+    /// The line of that location, which is highlighted.
+    let focusedLine: Int?
 
     private static let symbolScheme = "reader-symbol"
     private static let highlightOpacity: CGFloat = 0.13
@@ -22,27 +27,27 @@ struct CodeText {
         Self.color(text, with: page.highlights, theme: theme, font: font)
 
         let source = page.source as NSString
-        let lineStarts = Self.lineStarts(in: source)
-        let gutterWidth = String(lineStarts.count).count + 2
-        focus = page.location.offset.flatMap { offset in
+        let numbered = NumberedSource(page.source)
+        self.numbered = numbered
+        focusedLine = page.location.offset.flatMap { offset in
             guard (0..<source.length).contains(offset) else { return nil }
-            let line = source.lineRange(for: NSRange(location: offset, length: 0))
-            text.addAttribute(
-                .backgroundColor, value: UIColor.systemBlue.withAlphaComponent(Self.highlightOpacity), range: line
-            )
-            let lineIndex = lineStarts.firstIndex(of: line.location) ?? 0
-            return offset + (lineIndex + 1) * gutterWidth
+            return numbered.line(at: offset)
+        }
+        focus = focusedLine.flatMap { line in
+            page.location.offset.map { $0 + line * numbered.gutterWidth }
         }
 
         // From the last line to the first, so an insertion does not move the lines that are still to come.
-        for (index, start) in lineStarts.enumerated().reversed() {
+        let gutter: [NSAttributedString.Key: Any] = [
+            .font: font, .paragraphStyle: paragraph,
+            .foregroundColor: UIColor(rgb: theme.lineNumber).withAlphaComponent(Self.lineNumberOpacity),
+        ]
+        for (index, start) in numbered.lineStarts.enumerated().reversed() {
             let number = String(index + 1)
-            let padding = String(repeating: " ", count: gutterWidth - number.count - 2)
-            text.insert(NSAttributedString(string: "\(padding)\(number)  ", attributes: [
-                .font: font, .paragraphStyle: paragraph,
-                .foregroundColor: UIColor(rgb: theme.lineNumber).withAlphaComponent(Self.lineNumberOpacity),
-            ]), at: start)
+            let padding = String(repeating: " ", count: numbered.gutterWidth - number.count - 2)
+            text.insert(NSAttributedString(string: "\(padding)\(number)  ", attributes: gutter), at: start)
         }
+        if let focusedLine { Self.highlight(focusedLine...focusedLine, in: text, numbered: numbered) }
         self.text = text
     }
 
@@ -65,17 +70,38 @@ struct CodeText {
         }
     }
 
-    /// The offset of every line, including the empty one after a final line break.
-    private static func lineStarts(in source: NSString) -> [Int] {
-        var starts = [0]
-        var offset = 0
-        while offset < source.length {
-            var end = 0
-            var contentsEnd = 0
-            source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 0))
-            if contentsEnd < end { starts.append(end) }
-            offset = end
+    // MARK: - Conversations
+
+    /// Shows which lines have a conversation, with a dot after their number, and which lines the open one is about.
+    /// The text keeps its length, so the page stays where it is.
+    static func show(
+        markers: Set<Int>, replacing oldMarkers: Set<Int>, question: [ClosedRange<Int>], replacing oldQuestion: [ClosedRange<Int>],
+        focusedLine: Int?, in text: NSMutableAttributedString, numbered: NumberedSource
+    ) {
+        text.beginEditing()
+        defer { text.endEditing() }
+        for line in markers.symmetricDifference(oldMarkers) where (1...numbered.lineStarts.count).contains(line) {
+            let place = NSRange(location: numbered.shownStart(ofLine: line) + numbered.gutterWidth - 2, length: 1)
+            var attributes = text.attributes(at: place.location - 1, effectiveRange: nil)
+            if markers.contains(line) { attributes[.foregroundColor] = UIColor.tintColor }
+            text.replaceCharacters(in: place, with: NSAttributedString(string: markers.contains(line) ? "•" : " ", attributes: attributes))
         }
-        return starts
+        guard question != oldQuestion else { return }
+        for lines in oldQuestion { text.removeAttribute(.backgroundColor, range: range(of: lines, in: text, numbered: numbered)) }
+        for lines in (focusedLine.map { [$0...$0] } ?? []) + question { highlight(lines, in: text, numbered: numbered) }
+    }
+
+    private static func highlight(_ lines: ClosedRange<Int>, in text: NSMutableAttributedString, numbered: NumberedSource) {
+        text.addAttribute(
+            .backgroundColor, value: UIColor.systemBlue.withAlphaComponent(highlightOpacity),
+            range: range(of: lines, in: text, numbered: numbered)
+        )
+    }
+
+    private static func range(of lines: ClosedRange<Int>, in text: NSAttributedString, numbered: NumberedSource) -> NSRange {
+        let count = numbered.lineStarts.count
+        let start = numbered.shownStart(ofLine: min(lines.lowerBound, count))
+        let end = lines.upperBound < count ? numbered.shownStart(ofLine: lines.upperBound + 1) : text.length
+        return NSRange(location: start, length: max(0, end - start))
     }
 }
