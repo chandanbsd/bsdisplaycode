@@ -170,6 +170,27 @@
   </div>
 </section>
 
+<!-- The picture that a link to the repository shows, uploaded under Settings, Social preview on GitHub. -->
+<section id="social" data-size="1280x640" style="width:1280px; height:640px; --back: var(--ink); --front: var(--paper)">
+  <svg class="brace" style="left:0; top:0; width:1280px; height:640px" viewBox="0 0 1280 640" stroke-width="42">
+    <path d="M176 84C136 84 125 103 125 141V253C125 290 111 320 78 320C111 320 125 350 125 387V499C125 537 136 556 176 556"/>
+  </svg>
+  <svg style="position:absolute; left:222px; top:104px; width:132px; height:125px"><use href="#bull"/></svg>
+  <h1 style="left:222px; top:250px; font-size:82px">BS Display<br>Code</h1>
+  <p style="left:224px; top:440px; font-size:33px">Read and navigate<br>source code on your iPad</p>
+  <div class="device" style="--x:680px; --y:84px; --w:760px; --rim:#4a4b41">
+    <div class="screen">
+      <img src="captures/hexyl-definition.png">
+      <svg class="marks" viewBox="0 0 1366 1024">
+        <rect x="142" y="632" width="194" height="30" rx="9" stroke="#f92672" stroke-width="6"/>
+        <rect x="868" y="172" width="194" height="30" rx="9" stroke="#f92672" stroke-width="6"/>
+        <path d="M343 640C600 600 652 470 655 330C657 240 668 187 698 187" stroke="#f92672" stroke-width="12"/>
+        <path d="M677 162L702 187L677 212" stroke="#f92672" stroke-width="12"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
 <script>
   const wanted = new URLSearchParams(location.search).get('slide')
   if (wanted) { document.body.classList.add('single'); document.getElementById(wanted).classList.add('shown') }
