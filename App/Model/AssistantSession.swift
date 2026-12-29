@@ -14,17 +14,17 @@ final class AssistantSession {
         var again: Exchange?
     }
 
-    /// Something to agree to before a question is sent.
+    /// What to agree to before a question is sent, all at once: an alert cannot follow right after another one.
     struct Confirmation: Identifiable {
         enum Reason {
             case recipient(ModelProvider)
             case secrets(file: String)
-            /// Answers so far came from the iPad itself, and would now leave it.
+            /// Some of the conversation was only on the iPad so far, and would now leave it.
             case leavingDevice(ModelProvider)
         }
 
         let id = UUID()
-        let reason: Reason
+        let reasons: [Reason]
         let question: Question
     }
 
@@ -265,8 +265,8 @@ final class AssistantSession {
         ask(Question(text: last.question, again: last))
     }
 
-    /// Asks the chosen model, after everything that needs an answer first has one.
-    func ask(_ question: Question, confirmed: Set<String> = []) {
+    /// Asks the chosen model, once the person agreed to everything that needs it.
+    func ask(_ question: Question, isConfirmed: Bool = false) {
         guard !question.text.allSatisfy(\.isWhitespace), !isAnswering, isAvailable, let current, let choice = settings.choice else { return }
         guard case .provider(let id, let model) = choice else {
             // Nothing leaves the iPad, so there is nothing to agree to.
@@ -274,14 +274,22 @@ final class AssistantSession {
             return
         }
         guard let provider = settings.provider(id) else { return }
-        func confirm(_ reason: Confirmation.Reason) { confirmation = Confirmation(reason: reason, question: question) }
-        let places = question.again?.places ?? added
-        if let secret = places.first(where: { SecretFiles.contains($0.subject.path) }), !confirmed.contains("secrets") {
-            return confirm(.secrets(file: secret.subject.fileName))
+        let staying = current.exchangesStillOnDevice
+        // Code that Apple's model was asked about goes along with this question, though it is not about it.
+        let places = (question.again?.places ?? added) + staying.flatMap(\.places)
+        var reasons: [Confirmation.Reason] = []
+        if let secret = places.first(where: { SecretFiles.contains($0.subject.path) }) {
+            reasons.append(.secrets(file: secret.subject.fileName))
         }
-        guard provider.isApproved else { return confirm(.recipient(provider)) }
-        if !current.exchanges.isEmpty, current.hasStayedOnDevice, !confirmed.contains("leaving") {
-            return confirm(.leavingDevice(provider))
+        if !provider.isApproved {
+            // It names who gets the code, which covers the earlier messages too.
+            reasons.append(.recipient(provider))
+        } else if !staying.isEmpty {
+            reasons.append(.leavingDevice(provider))
+        }
+        guard reasons.isEmpty || (isConfirmed && provider.isApproved) else {
+            confirmation = Confirmation(reasons: reasons, question: question)
+            return
         }
         let client = provider.client(for: model, key: settings.key(for: provider.id), transport: services.chatTransport)
         run(question, with: client, model: "\(model) · \(provider.name)", choice: choice, provider: provider)
@@ -289,16 +297,8 @@ final class AssistantSession {
 
     /// Goes on with a question after the person agreed.
     func accept(_ confirmation: Confirmation) {
-        var confirmed: Set<String> = ["secrets"]
-        switch confirmation.reason {
-        case .secrets: break
-        case .recipient(let provider):
-            settings.approve(provider.id)
-            // The question named who gets the code, which covers the earlier messages too.
-            confirmed.insert("leaving")
-        case .leavingDevice: confirmed.insert("leaving")
-        }
-        ask(confirmation.question, confirmed: confirmed)
+        for case .recipient(let provider) in confirmation.reasons { settings.approve(provider.id) }
+        ask(confirmation.question, isConfirmed: true)
     }
 
     /// Asks a model. `provider` is who gets the code, or `nil` when it stays on the iPad.

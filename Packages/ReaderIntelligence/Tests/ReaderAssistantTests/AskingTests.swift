@@ -40,6 +40,24 @@ private let source = (1...200).map { "let value\($0) = \($0)" }.joined(separator
     }
 }
 
+@Suite struct ConversationTests {
+    private func conversation(_ wasSent: Bool...) -> Conversation {
+        var conversation = Conversation(subject: CodeSubject(path: "a.cs"))
+        conversation.exchanges = wasSent.enumerated().map { Exchange("\($0)", model: "m", wasSent: $1) }
+        return conversation
+    }
+
+    @Test func knowsWhatHasNotLeftTheDevice() {
+        #expect(conversation().exchangesStillOnDevice.isEmpty)
+        #expect(conversation(false, false).exchangesStillOnDevice.map(\.question) == ["0", "1"])
+        // The earlier answer from a provider does not cover what the iPad answered after it.
+        #expect(conversation(true, false).exchangesStillOnDevice.map(\.question) == ["1"])
+        // The second question took the first one along.
+        #expect(conversation(false, true).exchangesStillOnDevice.isEmpty)
+        #expect(conversation(false, true, false).exchangesStillOnDevice.map(\.question) == ["2"])
+    }
+}
+
 @Suite struct NumberedSourceTests {
     /// Shown as `1  ab\n2  c😀d\n3  `.
     private let numbered = NumberedSource("ab\r\nc😀d\n")
