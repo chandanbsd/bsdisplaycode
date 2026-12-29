@@ -40,6 +40,20 @@ import Testing
         #expect(!provider.isApproved)
     }
 
+    @Test func assumesAContextWhenNobodySays() {
+        func context(_ address: String, reported: Int? = nil, own: Int? = nil) -> Int {
+            ModelProvider(
+                name: "Test", format: .openAI, address: URL(string: address)!, models: [ModelInfo(id: "m", contextTokens: reported)],
+                contextTokens: own
+            ).contextTokens(of: "m")
+        }
+        #expect(context("http://localhost:11434/v1") == 4096)
+        #expect(context("https://api.openai.com/v1") == 128_000)
+        #expect(context("https://api.example.com/v1") == 32_000)
+        #expect(context("https://api.openai.com/v1", reported: 16_000) == 16_000)
+        #expect(context("https://api.openai.com/v1", reported: 16_000, own: 8000) == 8000)
+    }
+
     @Test func presetsAreValid() throws {
         for preset in ProviderPreset.all {
             #expect(try ProviderAddress.url(from: preset.address, format: preset.format).absoluteString == preset.address)

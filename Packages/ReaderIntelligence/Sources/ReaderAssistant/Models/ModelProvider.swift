@@ -33,9 +33,10 @@ public struct ModelProvider: Codable, Hashable, Identifiable, Sendable {
     public var isLocal: Bool { address.host().map(ProviderAddress.isLocal) ?? false }
 
     /// What to assume when nobody says. Servers like Ollama load a model with little room unless told otherwise, and
-    /// cut the start of a longer conversation off without a word.
+    /// cut the start of a longer conversation off without a word. OpenAI does not say either, and its current chat models
+    /// take at least this much.
     public func contextTokens(of model: String) -> Int {
-        contextTokens ?? models.first { $0.id == model }?.contextTokens ?? (isLocal ? 4096 : 32_000)
+        contextTokens ?? models.first { $0.id == model }?.contextTokens ?? (isLocal ? 4096 : address.host() == "api.openai.com" ? 128_000 : 32_000)
     }
 }
 
