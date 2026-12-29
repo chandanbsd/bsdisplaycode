@@ -111,7 +111,7 @@ struct SettingsView: View {
         } header: {
             Text("History")
         } footer: {
-            Text("Conversations are saved on this iPad only, without backups. When this is off, they last until you close them.")
+            Text("Conversations are saved on this iPad only, without backups. When this is off, a conversation lasts until you start another one or leave the project.")
         }
     }
 

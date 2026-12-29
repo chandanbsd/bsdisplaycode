@@ -18,6 +18,13 @@ struct ReaderToolbar: ToolbarContent {
     @Binding var themeChoice: ThemeChoice
 
     var body: some ToolbarContent {
+        // First of the buttons on the right, because the last ones move into a menu when there is little room.
+        if model.mainPane != nil, model.session?.assistant.isAvailable == true {
+            ToolbarItem(placement: .topBarTrailing) {
+                let isShown = model.chat != nil
+                Button(isShown ? "Hide Chat" : "Chat", systemImage: isShown ? "bubble.right.fill" : "bubble.right") { model.toggleChat() }
+            }
+        }
         if model.canGoBack {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Back", systemImage: "chevron.backward") { Task { await model.goBack() } }
