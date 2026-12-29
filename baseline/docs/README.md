@@ -47,7 +47,7 @@ The first build needs a network for the C sources and NuGet packages.
    dotnet test Native/Semantics.Tests
    ```
 
-   Ran on `ac23eb0`: 351 tests in 47 suites and 62 tests in 15 suites passed, then 44 tests passed.
+   The Swift tests ran on `c87ea03`: 351 tests in 47 suites and 64 tests in 15 suites passed. The .NET tests ran on `ac23eb0`: 44 tests passed.
 3. Build the app for a simulator.
 
    ```sh
@@ -67,7 +67,7 @@ The first build needs a network for the C sources and NuGet packages.
    Not run. You can also open `BSDisplayCode.xcodeproj` in Xcode and choose **Run**.
 5. Tap **Open Folder** or **Clone Repository**. To ask a model about code, turn on **AI Features** in **Settings** first. The [feature pages](features/README.md) show what to try next.
 
-Before a pull request, also run `python3 Scripts/check-licenses.py` (ran on `ac23eb0`: `0 errors`), and `python3 baseline/check.py` if you changed `baseline/`.
+Before a pull request, also run `python3 Scripts/check-licenses.py` (ran on `c87ea03`: `0 errors`), and `python3 baseline/check.py` if you changed `baseline/`.
 
 ## Repo map
 
