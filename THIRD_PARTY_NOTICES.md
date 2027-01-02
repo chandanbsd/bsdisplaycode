@@ -19,6 +19,7 @@ The machine-readable inventory in [`THIRD_PARTY_INVENTORY.json`](THIRD_PARTY_INV
 | --- | --- | --- | --- | --- | --- |
 | `libgit2` | `1.9.7` | Direct (C) | GPL-2.0 with Linking Exception (`GPL-2.0-only WITH GCC-exception-2.0`) | Approved exception | Approved exception |
 | `cmark-gfm` | `0.29.0.gfm.14` | Direct (C) | BSD-2-Clause (with portions under permissive notices) | Approved | Approved |
+| `mermaid` | `13.0.0` | Direct (npm, one script) | MIT (its notices for bundled code ship with it) | Approved | Approved |
 | `ICSharpCode.Decompiler` | `11.2.0.10050` | Direct (NuGet) | MIT | Approved | Approved |
 | `Microsoft.CodeAnalysis.CSharp` | `5.3.0` | Direct (NuGet) | MIT | Approved | Approved |
 | `Microsoft.CodeAnalysis.Common` | `5.3.0` | Transitive (NuGet) | MIT | Approved | Approved |
