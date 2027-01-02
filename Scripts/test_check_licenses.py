@@ -166,6 +166,57 @@ class LicenseCheckTests(unittest.TestCase):
                 check_licenses.check_repository(root), ["libgit2: manifest 'Scripts/moved.sh' does not exist."]
             )
 
+    def _mermaid_fixture(self, root: Path, inventory_version: str, inventory_sha256: str) -> list:
+        inv = _base_inventory()
+        inv["components"].append(
+            {
+                "name": "mermaid",
+                "ecosystem": "npm-dist",
+                "version": inventory_version,
+                "dependencyKind": "direct",
+                "license": "MIT",
+                "sourceUrl": "https://example.invalid/mermaid",
+                "integrity": {"algorithm": "sha256", "value": inventory_sha256},
+                "manifest": "Scripts/build-native.sh",
+                "distributionReview": {"sourceDistribution": "approved", "appStoreDistribution": "approved"},
+            }
+        )
+        _create_fixture(root, inv)
+        script = root / "Scripts" / "build-native.sh"
+        script.write_text(
+            script.read_text(encoding="utf-8")
+            + 'mermaid_version=13.0.0\n'
+            + 'source_archive mermaid "$mermaid_version" "https://example.invalid/mermaid.tgz" \\\n'
+            + '    ' + ("d" * 64) + '\n',
+            encoding="utf-8",
+        )
+        return check_licenses.check_repository(root)
+
+    def test_matching_mermaid_pin_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._mermaid_fixture(Path(tmp), "13.0.0", "d" * 64), [])
+
+    def test_mermaid_pin_drift_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = self._mermaid_fixture(Path(tmp), "12.0.0", "e" * 64)
+            self.assertTrue(any("mermaid: inventory version" in err for err in errors), errors)
+            self.assertTrue(any("mermaid: inventory sha256 does not match" in err for err in errors), errors)
+
+    def test_mermaid_missing_from_inventory_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_fixture(root, _base_inventory())
+            script = root / "Scripts" / "build-native.sh"
+            script.write_text(
+                script.read_text(encoding="utf-8")
+                + 'mermaid_version=13.0.0\n'
+                + 'source_archive mermaid "$mermaid_version" "https://example.invalid/mermaid.tgz" \\\n'
+                + '    ' + ("d" * 64) + '\n',
+                encoding="utf-8",
+            )
+            errors = check_licenses.check_repository(root)
+            self.assertTrue(any("Native archive 'mermaid'" in err for err in errors), errors)
+
     def test_this_repository_has_pins_to_compare(self) -> None:
         releases, typeshed = check_licenses.parse_python_pins(MODULE_PATH.parent.parent / check_licenses.PYTHON_PINS_PATH)
         self.assertTrue(releases)

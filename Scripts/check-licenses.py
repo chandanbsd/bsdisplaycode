@@ -36,6 +36,7 @@ def parse_build_native_archives(path: Path) -> Dict[str, Tuple[str, str]]:
     versions = {
         "libgit2": _match_group(text, r'git_version=([0-9A-Za-z.\-]+)'),
         "cmark-gfm": _match_group(text, r'markdown_version=([0-9A-Za-z.\-]+)'),
+        "mermaid": _match_group(text, r'mermaid_version=([0-9A-Za-z.\-]+)'),
     }
     archives: Dict[str, Tuple[str, str]] = {}
     pattern = re.compile(

@@ -10,6 +10,7 @@ struct ReadingPaneView: View {
     @AppStorage(ThemeChoice.storageKey) private var themeChoice = ThemeChoice.system
     @State private var isChoosingLine = false
     @State private var chosenLine = ""
+    @State private var diagram: MarkdownDiagram?
     @AppStorage("assistantKnowsLineNumbers") private var knowsLineNumbers = false
 
     var body: some View {
@@ -19,6 +20,7 @@ struct ReadingPaneView: View {
             if !knowsLineNumbers, !isSecond, showsLineNumbers, model.session?.assistant.isAvailable == true { lineNumberHint }
             content
         }
+        .fullScreenCover(item: $diagram) { DiagramSheet(diagram: $0) }
         .alert("Ask About a Line", isPresented: $isChoosingLine) {
             TextField("Line Number", text: $chosenLine).keyboardType(.numberPad)
             Button("Cancel", role: .cancel) {}
@@ -61,7 +63,7 @@ struct ReadingPaneView: View {
     @ViewBuilder
     private var content: some View {
         if pane.file.isMarkdown, !pane.position.showsSource {
-            MarkdownView(pane: pane, routesLocalLinks: model.isSplit, onLink: follow)
+            MarkdownView(pane: pane, routesLocalLinks: model.isSplit, onLink: follow, onDiagram: { diagram = $0 })
         } else if pane.file.hasPreview, !pane.position.showsSource, let workspace = model.workspace {
             ResourcePreviewView(file: pane.file, source: pane.page.source, workspace: workspace)
         } else {

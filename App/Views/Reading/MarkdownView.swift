@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 
 /// Rendered Markdown in a web view that runs none of the document's own scripts and loads nothing from the network.
+/// Mermaid blocks are drawn by the app's own scripts, in a content world the document cannot see.
 struct MarkdownView: UIViewRepresentable {
     /// Marks links to other files of the workspace.
     static let documentScheme = "reader-doc"
@@ -9,13 +10,15 @@ struct MarkdownView: UIViewRepresentable {
     let pane: ReadingPane
     let routesLocalLinks: Bool
     let onLink: (URL) -> Void
+    let onDiagram: (MarkdownDiagram) -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var colorScheme
 
     private var page: ReadingPage { pane.page }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(pane: pane, onLink: onLink)
+        Coordinator(pane: pane, onLink: onLink, onDiagram: onDiagram)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -24,10 +27,9 @@ struct MarkdownView: UIViewRepresentable {
         let userContent = configuration.userContentController
         // The handler is held weakly, because the web view would otherwise keep its own coordinator alive.
         userContent.add(WeakMessageHandler(context.coordinator), contentWorld: .defaultClient, name: "readingPosition")
-        userContent.addUserScript(WKUserScript(
-            source: Self.positionScript, injectionTime: .atDocumentEnd,
-            forMainFrameOnly: true, in: .defaultClient
-        ))
+        userContent.add(
+            WeakMessageHandler(context.coordinator), contentWorld: .defaultClient, name: MarkdownDiagrams.tapMessage
+        )
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.isOpaque = false
@@ -40,8 +42,15 @@ struct MarkdownView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onLink = onLink
+        coordinator.onDiagram = onDiagram
         coordinator.routesLocalLinks = routesLocalLinks
-        guard coordinator.page != page.id || coordinator.textSize != textSize else { return }
+        let isDark = colorScheme == .dark
+        let changedAppearance = coordinator.isDark != isDark
+        coordinator.isDark = isDark
+        guard coordinator.page != page.id || coordinator.textSize != textSize else {
+            if changedAppearance { coordinator.drawDiagrams(in: view) }
+            return
+        }
         coordinator.page = page.id
         coordinator.textSize = textSize
 
@@ -52,7 +61,26 @@ struct MarkdownView: UIViewRepresentable {
         base.path = "/" + page.file.path
         coordinator.document = base.url
         let html = page.markdown?.html ?? "<p>This Markdown document could not be rendered.</p>"
+        coordinator.hasDiagrams = MarkdownDiagrams.appears(in: html)
+        coordinator.isLoaded = false
+        installScripts(in: view, drawsDiagrams: coordinator.hasDiagrams)
         coordinator.navigation = view.loadHTMLString(Self.document(html, fontSize: fontSize), baseURL: base.url)
+    }
+
+    /// The scripts run in order at the end of each page: the reading position, and for a page with diagrams Mermaid
+    /// and the script that draws them. The reading position counts the page's text before any diagram is drawn.
+    private func installScripts(in view: WKWebView, drawsDiagrams: Bool) {
+        let userContent = view.configuration.userContentController
+        userContent.removeAllUserScripts()
+        func add(_ source: String) {
+            userContent.addUserScript(WKUserScript(
+                source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
+            ))
+        }
+        add(Self.positionScript)
+        guard drawsDiagrams else { return }
+        if let library = MarkdownDiagrams.library { add(library) }
+        add(MarkdownDiagrams.script)
     }
 
     private static func document(_ html: String, fontSize: CGFloat) -> String {
@@ -78,6 +106,9 @@ struct MarkdownView: UIViewRepresentable {
             table { display: block; overflow-x: auto; border-collapse: collapse; }
             th, td { border: 1px solid light-dark(#d1d5dc, #44454a); padding: .4em .65em; text-align: start; }
             hr { border: 0; border-bottom: 1px solid light-dark(#d1d5dc, #44454a); }
+            .reader-diagram { margin: 1em 0; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+            .reader-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+            .reader-diagram-note { margin: 1em 0 -.4em; color: light-dark(#595c63, #a8abb3); font-size: .87em; }
           </style>
         </head>
         <body><article>\(html)</article></body>
@@ -93,24 +124,47 @@ struct MarkdownView: UIViewRepresentable {
         var document: URL?
         var textSize: DynamicTypeSize?
         var navigation: WKNavigation?
+        var onDiagram: (MarkdownDiagram) -> Void
+        var isDark = false
+        var hasDiagrams = false
+        var isLoaded = false
 
-        init(pane: ReadingPane, onLink: @escaping (URL) -> Void) {
+        init(pane: ReadingPane, onLink: @escaping (URL) -> Void, onDiagram: @escaping (MarkdownDiagram) -> Void) {
             self.pane = pane
             self.onLink = onLink
+            self.onDiagram = onDiagram
+        }
+
+        /// Draws the diagrams of a loaded page in the theme of the current appearance.
+        func drawDiagrams(in webView: WKWebView, then finish: (() -> Void)? = nil) {
+            guard hasDiagrams, isLoaded else { return }
+            webView.callAsyncJavaScript(
+                "await readerDiagrams(dark)", arguments: ["dark": isDark], in: nil, in: .defaultClient
+            ) { _ in finish?() }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard navigation === self.navigation else { return }
-            let bookmark: Any = pane.position.markdown?.scriptValue ?? NSNull()
-            let fragment: Any = pane.page.location.fragment ?? NSNull()
-            webView.callAsyncJavaScript(
-                "readerRestore(bookmark, fragment)", arguments: ["bookmark": bookmark, "fragment": fragment],
-                in: nil, in: .defaultClient, completionHandler: nil
-            )
+            isLoaded = true
+            // Diagrams change the height of the page, so the reading position comes back after they are drawn.
+            let restore = { [self] in
+                guard navigation === self.navigation else { return }
+                let bookmark: Any = pane.position.markdown?.scriptValue ?? NSNull()
+                let fragment: Any = pane.page.location.fragment ?? NSNull()
+                webView.callAsyncJavaScript(
+                    "readerRestore(bookmark, fragment)", arguments: ["bookmark": bookmark, "fragment": fragment],
+                    in: nil, in: .defaultClient, completionHandler: nil
+                )
+            }
+            if hasDiagrams { drawDiagrams(in: webView, then: restore) } else { restore() }
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            if let bookmark = MarkdownBookmark(message: message.body) { pane.position.markdown = bookmark }
+            if message.name == MarkdownDiagrams.tapMessage {
+                if let svg = message.body as? String { onDiagram(MarkdownDiagram(svg: svg)) }
+            } else if let bookmark = MarkdownBookmark(message: message.body) {
+                pane.position.markdown = bookmark
+            }
         }
 
         /// Lets the page show itself and nothing else. A link that was tapped goes to the reader, except one to a

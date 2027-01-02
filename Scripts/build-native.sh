@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the native libraries the app links: libgit2 and cmark-gfm from pinned sources, and the C# analysis in
-# Native/Semantics. As an Xcode build phase it also puts the framework, reference assemblies and licenses in the app.
+# Native/Semantics. It also fetches the pinned Mermaid script for rendered Markdown. As an Xcode build phase it also puts
+# the framework, reference assemblies, Mermaid and licenses in the app.
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,6 +28,7 @@ for dependency in "$cmake_bin" "$dotnet_bin"; do
     fi
 done
 
+# Every archive holds one top-level folder, whatever its name (npm calls it package). It is unpacked as name-version.
 source_archive() {
     local name="$1" version="$2" url="$3" checksum="$4"
     local archive="$sources/$name-$version.tar.gz"
@@ -36,16 +38,23 @@ source_archive() {
             mv "$archive.part" "$archive"
         fi
         printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 --check --status
-        tar -xzf "$archive" -C "$sources"
+        rm -rf "$sources/$name-$version.part"
+        mkdir "$sources/$name-$version.part"
+        tar -xzf "$archive" -C "$sources/$name-$version.part" --strip-components=1
+        mv "$sources/$name-$version.part" "$sources/$name-$version"
     fi
 }
 
 git_version=1.9.7
 markdown_version=0.29.0.gfm.14
+mermaid_version=13.0.0
 source_archive libgit2 "$git_version" "https://codeload.github.com/libgit2/libgit2/tar.gz/refs/tags/v$git_version" \
     1a4fbe7589e814777ae76b64734ad80f4ecad22cd33a22682a2aaea4ae5375e7
 source_archive cmark-gfm "$markdown_version" "https://codeload.github.com/github/cmark-gfm/tar.gz/refs/tags/$markdown_version" \
     1c1acf50c5e9939e170b6e017ec06fcf94abeb383670b819d091a285b7ba11fe
+# Rendered Markdown draws Mermaid diagrams with this file. It is copied into the app and never loaded from a network.
+source_archive mermaid "$mermaid_version" "https://registry.npmjs.org/mermaid/-/mermaid-$mermaid_version.tgz" \
+    b53f1c4cf2da9c6c17fc1f09c47e5468a53df95b946bf971de53fcd675e0400f
 
 cmake_flags=(
     -DCMAKE_SYSTEM_NAME=iOS
@@ -127,6 +136,9 @@ if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" 
     copy_references Microsoft.AspNetCore.App.Ref Microsoft.AspNetCore.dll "$resource_dir/DotNetReference/AspNetCore"
     cp "$sources/libgit2-$git_version/COPYING" "$resource_dir/libgit2-license.txt"
     cp "$sources/cmark-gfm-$markdown_version/COPYING" "$resource_dir/cmark-gfm-license.txt"
+    cp "$sources/mermaid-$mermaid_version/dist/mermaid.min.js" "$resource_dir/mermaid.min.js"
+    cp "$sources/mermaid-$mermaid_version/LICENSE" "$resource_dir/mermaid-license.txt"
+    cp "$sources/mermaid-$mermaid_version/THIRD_PARTY_NOTICES" "$resource_dir/mermaid-third-party-notices.txt"
     cp "$project_dir/LICENSE" "$resource_dir/LICENSE.txt"
     cp "$project_dir/NOTICE" "$resource_dir/NOTICE.txt"
     cp "$project_dir/THIRD_PARTY_NOTICES.md" "$resource_dir/THIRD_PARTY_NOTICES.md"

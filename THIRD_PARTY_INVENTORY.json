@@ -42,6 +42,26 @@
       }
     },
     {
+      "name": "mermaid",
+      "ecosystem": "npm-dist",
+      "version": "13.0.0",
+      "dependencyKind": "direct",
+      "license": "MIT",
+      "licenseSummary": "MIT. The bundled file also carries code of its own dependencies; upstream lists the notices it requires in THIRD_PARTY_NOTICES.",
+      "sourceUrl": "https://www.npmjs.com/package/mermaid/v/13.0.0",
+      "integrity": {
+        "algorithm": "sha256",
+        "value": "b53f1c4cf2da9c6c17fc1f09c47e5468a53df95b946bf971de53fcd675e0400f"
+      },
+      "manifest": "Scripts/build-native.sh",
+      "bundledNotice": "mermaid-license.txt",
+      "distributionReview": {
+        "sourceDistribution": "approved",
+        "appStoreDistribution": "approved",
+        "notes": "Permissive MIT license. dist/mermaid.min.js is fetched at build time from the pinned npm tarball and is not committed. The package's LICENSE and THIRD_PARTY_NOTICES are bundled in app resources as mermaid-license.txt and mermaid-third-party-notices.txt."
+      }
+    },
+    {
       "name": "ICSharpCode.Decompiler",
       "ecosystem": "nuget",
       "version": "11.2.0.10050",
