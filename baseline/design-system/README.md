@@ -42,3 +42,9 @@ A theme colors the code page only. Everything else follows the app appearance th
 ## Links in code
 
 Identifiers that can be tapped carry no underline and no link color. They look like their role.
+
+## Diagrams in rendered Markdown
+
+A ` ```mermaid ` block in rendered Markdown is drawn as a diagram. It uses Mermaid's `default` theme when the app appearance is light and its `dark` theme when it is dark, and switches with the appearance. Colors and styles an author sets in the diagram's own source still apply.
+
+A diagram shrinks to fit the page column and is never stretched past its natural size. Tapping it opens a full-screen sheet with pinch to zoom and a **Done** button. A diagram that cannot be drawn shows the line "Diagram couldn't be drawn." above its original code block.
